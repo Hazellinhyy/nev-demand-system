@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>车型月销量复核 | 45 条高值与 98 条补充核验</title>
+<style>
+:root{--ink:#142f3d;--muted:#486574;--sea:#086b63;--line:#dbe5e6;--paper:#f2f6f6}*{box-sizing:border-box}body{margin:0;font:15px/1.64 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--paper);color:var(--ink);font-variant-numeric:tabular-nums}
+main{max-width:1250px;margin:auto;padding:28px 32px 54px}header{background:#112f40;color:white;padding:32px 36px;border-radius:16px 16px 0 0;display:grid;grid-template-columns:1.7fr 1fr;gap:34px}header p{margin:8px 0 0;color:#d8e6ea;max-width:670px}small{font-size:13px;color:var(--muted)}header small{color:#96e1d6;letter-spacing:1.2px}h1{margin:6px 0 0;font-size:clamp(26px,3vw,36px);line-height:1.32}h2{font-size:20px;margin:0 0 10px}.bar{height:12px;border-radius:4px;margin:15px 0 12px;background:linear-gradient(to right,#50c8b2 0 82.222%,#f0bc69 82.222% 100%)}.legend{display:flex;justify-content:space-between;gap:8px;font-size:14px}.legend span:first-child{color:#8de4d0}.legend span+span{color:#ffcf8c}.summary{align-self:center}.summary b{font-size:22px}.facts{display:grid;grid-template-columns:repeat(4,1fr);background:white;border:1px solid var(--line);border-radius:0 0 16px 16px;padding:20px 8px}.facts div{padding:0 24px;border-right:1px solid var(--line)}.facts div:last-child{border:0}.facts strong{font-size:27px;display:block;color:var(--sea);line-height:1.35}
+aside,section,details{border:1px solid var(--line);border-radius:14px;background:white;margin-top:18px}aside{padding:16px 24px;font-size:14px;color:var(--muted);border-left:4px solid #148678}aside b{color:var(--ink)}section{overflow:hidden}
+.tools{padding:19px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,select,input{font:inherit;font-size:14px;line-height:20px;border:1px solid #bccdd2;background:white;color:var(--ink);border-radius:8px;padding:9px 13px;min-height:40px;max-width:100%}button,select,summary{cursor:pointer}button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}button:hover,select:hover{border-color:var(--sea)}input{flex:1;min-width:180px}#download{background:var(--sea);border-color:var(--sea);color:white}
+.table{max-height:68vh;overflow:auto}table{border-collapse:separate;border-spacing:0;font-size:14px;width:100%;text-align:left;min-width:920px}th,td{padding:14px 17px;border-bottom:1px solid var(--line);vertical-align:top}th{position:sticky;top:0;background:#e7efef;font-size:13px;font-weight:600}td:first-child{white-space:nowrap}td:last-child{width:31%}tr:hover{background:#f7faf9}td small{display:block;margin-top:3px}.tag{display:table;padding:1px 8px;border-radius:5px;background:#dff3ed;color:#07645a;font-size:12px;margin-top:5px}.gold{background:#fff1d9;color:#86540f}#count{padding:12px 22px;color:var(--muted);font-size:13px}
+details{padding:18px 24px;font-size:14px}summary{font-size:16px;font-weight:600}a{color:var(--sea);text-decoration:underline;text-underline-offset:3px}li{margin:7px 0}footer{font-size:13px;color:var(--muted);margin-top:20px}b.new{color:var(--sea)}.empty{text-align:center;padding:28px}#kind[hidden]{display:none}
+@media(max-width:820px){main{padding:12px}header{grid-template-columns:1fr;gap:20px;padding:22px}.facts{grid-template-columns:1fr 1fr;row-gap:15px}.facts div{padding:0 12px}.facts div:nth-child(even){border:0}.facts strong{font-size:22px}.tools{padding:12px;gap:6px}.table{max-height:70vh}aside{padding:13px 15px}}
+@media print{main{padding:0}header{background:white;color:black;padding:0;display:block}header p{color:#203448}.summary,.tools{display:none}.table,section{max-height:none;overflow:visible}table{font-size:10px;min-width:0}th,td{padding:6px}tr{break-inside:avoid}th{position:static}small{font-size:10px}}
+td:last-child{width:47%}td:nth-child(2){min-width:160px}td:nth-child(3),td:nth-child(4){min-width:105px;font-variant-numeric:tabular-nums}td .tag.steady{color:#425a71;background:#ebeff5}td details{font-size:13px;margin-top:7px;border:0;border-radius:0;background:none;padding:0}td summary{font-size:13px;font-weight:500;color:var(--sea)}td a{display:block;margin:5px 0;overflow-wrap:anywhere}.tools+div{padding:0 20px 15px}#count{padding:0}#monthGrid td:last-child{width:auto}#monthGrid{min-width:680px}#monthGrid td{padding:10px 16px}#monthGrid td:nth-child(2){min-width:0}.muted{color:var(--muted)}.exports{display:flex;gap:9px;flex-wrap:wrap;margin-top:17px}td small.s{font-size:12px;line-height:1.5}.tools input{min-width:140px}
+@media(max-width:760px){#grid{display:block;min-width:0}#grid thead{display:none}#body{display:block}#body tr{display:grid;grid-template-columns:1fr 1.5fr;padding:12px 16px;border-top:1px solid var(--line)}#body td{min-width:0;width:100%;padding:5px 0;border:0}#body td:last-child{grid-column:1/-1;white-space:normal}#body td:nth-child(3):before,#body td:nth-child(4):before{display:block;font-size:12px;color:var(--muted)}#body td:nth-child(3):before{content:"原销量（辆）"}#body td:nth-child(4):before{content:"正式表（辆）"}#listing{max-height:none}.tools input{flex-basis:100%}.exports button{flex:1}.summary b{font-size:18px}}
+</style></head><body><main>
+<header><div><small>新能源汽车市场需求预测系统　/　历史数据核验</small><h1>45 条异常高销量，逐月查到哪一步？</h1><p>原表中有 6 款车在 22 个月里出现过单月 10 万辆以上的记录。逐月查阅同车型公开资料，另核对这 6 款车在 2015 至 2016 年的其余 77 条。另查江南 TT 的 21 条记录。</p></div>
+<div class="summary"><b>原 45 条处理结果</b><div class="bar"></div><div class="legend"><span>37 条　修正销量</span><span>8 条　剔除</span></div></div></header>
+<div class="facts"><div><small>核验范围</small><strong>143 条</strong><small>45 条高值，另查 98 条</small></div><div><small>修正销量</small><strong>86 条</strong><small>原 37 条，另查 49 条</small></div><div><small>不进入正式表</small><strong>11 条</strong><small>奥丁 9 条，金刚 2 条</small></div><div><small>原销量相符</small><strong>46 条</strong><small>同车 34 条，江南 TT 12 条</small></div></div>
+<aside><b>如何读表</b>　10 万辆只用于筛查。优先核对车型和厂商，再比较月值、累计和年表。缺少可靠月值时剔除，不填零。正式排名按更正后的月表重新排序。展开每条下方的来源，可联网查看原页。所有筛选与下载均可离线使用。</aside>
+<section>
+<div class="tools"><select id="scope" aria-label="核验范围"><option value="原45条">原 45 条高值</option><option value="同车延伸">同车另查 77 条</option><option value="单列江南TT">江南 TT 21 条</option><option value="">全部 143 条</option></select><select id="kind" aria-label="处理结果"><option value="">所有结果</option><option>修正</option><option>剔除</option><option>一致</option></select><input id="q" type="search" aria-label="搜索年月、车型、厂商或编号" placeholder="查月份、车型、厂商或编号，如 2016-05 金刚"><button id="reset">重置</button></div>
+<div><div id="count" role="status"></div></div>
+<div class="table" id="listing"><table id="grid"><thead><tr><th>年月与处理</th><th>车系与厂商</th><th>原销量（辆）</th><th>正式表（辆）</th><th>采用依据与公开来源</th></tr></thead><tbody id="body"></tbody></table></div>
+</section>
+<div class="exports"><button id="download">下载原 45 条核验 CSV</button><button id="downloadAll">下载全部 143 条核验 CSV</button></div>
+<details><summary>24 个月的整月销量和记录数</summary><p>包括当月所有车型和动力类型。变动量包括修订差额和剔除值。缺少可靠月值的车型未计入，因此合计不能当作全国销量。</p><div class="table"><table id="monthGrid"><thead><tr><th>月份</th><th>记录数变动</th><th>原合计</th><th>修订后合计</th><th>差额（辆）</th><th>修正</th><th>剔除</th></tr></thead><tbody id="monthly"></tbody></table></div></details>
+<details open><summary>有冲突时如何判定</summary><ul>
+<li>2015 年 2 月的奥丁，So.Car 列 38 辆。凤凰汽车 4 月累计 94 辆，扣除 1、3、4 月的 1、52、2 辆得到 39 辆，与另一份车型月档相同。该车 1 至 5 月合计与 GCBC 全年 95 辆相符。另 9 条只有厂商数据或榜单未列，不能据此推定零销量。</li>
+<li>2015 年 1 月金刚出现 7,975、8,123、8,156 辆三种数字。累计数可以核对一种口径的前两月合计，不能确认月间分配。两条原值均超过相应全年统计，因此两条都剔除。</li>
+<li>第三方月榜可能共享数据上游。部分月份可查企业公告，其余使用可追溯的车型月表及累计资料，无法证明所有资料与教师原表采用相同的零售、批发或上牌口径。原表出现偏差的具体环节无法由数值确定。</li>
+</ul></details>
+<footer>核验日期为 2026 年 12 月 22 日。原始值用于追溯，正式销量表采用修订值。同销量保持原相对顺序，原编号不变。CSV 包含完整来源链接。</footer>
+</main><script>
+"use strict";
+const data=/*DATA*/,links=/*LINKS*/,months=/*MONTHS*/;
+const el=id=>document.getElementById(id),num=n=>Number(n).toLocaleString("zh-CN");
+function cell(t,value,tag="span",klass=""){let c=t.insertCell();add(c,tag,value,klass);return c}
+function add(t,tag,v,s=""){let x=document.createElement(tag);x.textContent=v;x.className=s;t.append(x);return x}
+function render(){
+ const terms=el("q").value.trim().toLowerCase().split(/\s+/),scope=el("scope").value,kind=el("kind").value;
+ const rows=data.filter(r=>(!scope||scope===r[0])&&(!kind||kind===r[7])&&terms.every(t=>r.slice(1,12).join(" ").toLowerCase().includes(t)));
+ el("body").replaceChildren();el("listing").scrollTop=0;
+ el("count").textContent="当前 "+rows.length+" 条　"+["修正","剔除","一致"].map(k=>k+" "+rows.filter(r=>r[7]===k).length).join("　");
+ for(const [s,m,car,maker,id,oldpos,old,stat,now,pos,basis,desc,keys]of rows){
+  let tr=el("body").insertRow();
+  add(cell(tr,m),"span",stat,"tag "+(stat==="剔除"?"gold":stat==="一致"?"steady":""));
+  let c=cell(tr,car,"b");add(c,"small",maker);add(c,"small",id+" · "+s,"s");
+  add(cell(tr,num(old),"span","muted"),"small","原第 "+oldpos+" 名");
+  add(cell(tr,now===""?"—":num(now),"b","new"),"small",pos===""?"不计入":"第 "+pos+" 名");
+  c=cell(tr,basis,"b");add(c,"small",desc);
+  let d=add(c,"details","");let ids=keys.split(" ");add(d,"summary","查阅 "+ids.length+" 项来源");
+  ids.forEach((k,i)=>{let v=links[k],u=new URL(v.url);if(u.protocol!=="https:"&&u.protocol!=="http:")return;let a=add(d,"a",(i+1)+"　"+u.hostname.replace(/^www\./,"")+" · "+v.title);a.href=u.href;a.target="_blank";a.rel="noopener noreferrer"})
+ }
+ if(rows.length===0)cell(el("body").insertRow(),"没有匹配的记录。可切换至“全部 143 条”或重置筛选。","span","muted").colSpan=5;
+}
+for(const [m,n1,n2,a,b,c,d] of months){let tr=el("monthly").insertRow();[m,n1+" → "+n2,num(a),num(b),num(b-a),c,d].forEach(x=>cell(tr,x))}
+for(let n of ["scope","kind","q"])el(n).addEventListener("input",render);
+el("reset").onclick=()=>{el("scope").selectedIndex=0;el("kind").value="";el("q").value="";render()};
+function save(blob,f){let a=document.createElement("a");a.href="data:text/csv;base64,"+blob;a.download=f;a.click()}
+el("download").onclick=()=>save("/*CSV*/","45条高值核验.csv");el("downloadAll").onclick=()=>save("/*ALL*/","全部销量复核明细.csv");
+render();
+</script></body></html>

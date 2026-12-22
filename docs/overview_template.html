@@ -1,0 +1,50 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>新能源汽车市场需求预测系统 · 数据与实验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#142c42;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}main{max-width:1140px;margin:auto;padding:24px 20px 60px}header{border-radius:20px;padding:32px;background:linear-gradient(113deg,#102c42,#0e4a55);color:#fff}h1{font-size:clamp(23px,3vw,34px);line-height:1.4;margin:7px 0}header small{font-size:14px;letter-spacing:1px;color:#9fede1}p{margin:8px 0;color:#536477}header p{color:#deebf2}nav,.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}nav{margin-top:18px}a{text-decoration:none;color:#00655a;font-weight:600}a:hover{text-decoration:underline}header a{background:white;border-radius:7px;padding:7px 14px;font-size:14px}header a:first-child{background:#99efdb;color:#10423c}.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:18px}article,section{border:1px solid #dee6ed;border-radius:14px;background:white;padding:20px}section{margin-top:18px}article{font-size:14px;color:#475d72}article b{display:block;color:#183545;font-size:29px;letter-spacing:-.7px}h2{font-size:20px;margin:0 0 12px}input,select,button{border:1px solid #c5d4db;background:white;color:inherit;font:inherit;border-radius:8px;padding:8px 13px;max-width:100%}button{cursor:pointer}button:hover,button.active{color:#045949;border-color:#188672;background:#e7f9f5}#results{max-height:340px;overflow:auto;border:1px solid #e5ebef;border-radius:10px;margin-top:10px}table{font-size:14px;border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}td,th{border-bottom:1px solid #e8eff3;padding:8px 13px}th{position:sticky;top:0;background:#edf4f8}tr:hover, tr.selected{background:#ecfaf5}td button{padding:2px 8px;color:#00675b;border:none;background:transparent;font-weight:600}#chart{overflow-x:auto}#chart svg{min-width:520px;width:100%;display:block}#caption{display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap;margin:22px 0 0}#caption strong{font-size:19px}#sub,#count{font-size:13px;color:#586b7f}#tag{font-size:13px;background:#e4f3f1;color:#166154;padding:4px 9px;border-radius:6px}.foot{font-size:13px;color:#617488}.split{display:grid;grid-template-columns:1fr 1fr;gap:18px}ul{padding-left:1.25rem;margin:8px 0}li{margin:7px 0}summary{cursor:pointer}#warn{color:#875414;background:#fff6e9;border-radius:8px;padding:10px 14px;margin:8px 0 14px}footer{text-align:center;margin-top:14px} @media(max-width:760px){.facts{grid-template-columns:1fr 1fr}.split{display:block}header,section,article{padding:15px}main{padding:12px}.facts{gap:8px}article b{font-size:23px}}
+</style></head><body><main>
+<header><small>实测数据　 /　 2015.01 — 2026.10</small><h1>新能源汽车市场需求预测系统</h1><p>以车系月销量近似观测市场需求。这里可以离线查询销量、检查预测条件和打开实验报告。运行系统后可联网更新和训练模型。</p><nav>
+<a href="历史销量_45条高值核验.html">45 条高值核验</a><a href="历史销量_53组逐月核验.html">历史 53 组逐月核验</a><a href="2026年5月销量_84条差异核验.html">5 月 84 条逐行核验</a><a href="START_HERE_CN.txt">启动说明</a><a href="01_实测报告.html">销量核验与八种算法</a><a href="00_全目录与历史年款核验.html">逐款配置与字段</a><a href="/*FILES*//车型月销量_2015-01至2026-10.csv" download>下载销量表</a><a href="/*FILES*//汽车之家_全部已入库配置.csv" download>下载参数表</a></nav></header>
+<div class="facts"><article>月度销量记录<b>71,717</b>142 个月，含各类动力</article><article>车型参数配置<b>23,064</b>保持原有 1,689 列</article><article>可归类的销量行<b>67.15%</b>48,161 / 71,717 行</article><article>满足外推条件<b>264 个车系</b>152 个也可做算法对比</article></div>
+<section><h2>新能源车系查询</h2>
+<div class="controls"><input type="search" id="q" placeholder="输入车系或厂商" aria-label="搜索车系"><select id="state" aria-label="按状态筛选"><option value="">所有时间条件</option><option>可外推及对比</option><option>可外推</option><option>样本不足</option><option>仅回测</option><option>观测滞后</option></select><button id="clear">全部车系</button><span id="count"></span></div>
+<div id="caption"><strong id="name"></strong><span id="tag"></span></div><div id="sub"></div><div id="chart"></div><div id="warn"></div><div class="controls" id="favorites"></div>
+<div id="results"><table><thead><tr><th>点击车系查看</th><th>末月厂商</th><th>连续区间</th><th>月数</th><th>末月销量（辆）</th><th>时间条件</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="foot">只显示新能源筛选下最近一段连续的实际观测。缺月不补零，末月早于 2026 年 10 月时禁止外推。单模型需至少 8 个月，算法对比需至少 22 个月。这里只核对月份门槛，具体拟合结果以系统运行为准。</p></section>
+<div class="split"><section><h2>两张表如何衔接</h2><p>36 个月的 53 组已核验，42 组按同销量补入缺失车型，11 组按原编号分列。原销量表截至 2026 年 5 月。网页按排名对比，609 个销量值相同，七列完全一致 525 行。5 月处理了 14 组写法差异和 9 个并列位置，ID.7 和比亚迪e2 各计 1 辆。历史报价与网页分开保存。6 至 10 月追加 3,076 行。12 月 22 日复验时，11 月页面明确为空，保留上次有效月份。</p><p>老师的 10,653 行参数经核验后纳入 9,851 款，合并 728 条重复编号，另有 74 条身份未确认。13,284 条在售候选中自动接收 13,213 条，隔离 71 条。</p><nav><a href="/*FILES*//在售配置异常.csv">隔离原因</a><a href="evidence/full/质量异常.csv">字段冲突</a><a href="evidence/high_sales/45条高值核验.csv">历史高值</a><a href="evidence/history_check/53组核验明细.csv">53 组处理明细</a></nav></section>
+<section><h2>解释实验结果</h2><p>正式导出已排除 26 条无车名记录。按车系、厂商与生效月份匹配动力类别。无法识别或油电并存的记录不纳入新能源统计。同名不同编号的 11 组按编号区分。原 45 条高值已修正 37 条、剔除 8 条。同车另查 77 条，修正 40 条、剔除 3 条、34 条相符。另查江南 TT 21 条，修正 9 条，12 条相符。缺口未补零。</p><p>Model Y 留出期内 SARIMA 的 RMSE 最低，为 7,720.543 辆。6 至 10 月样本外检验中，季节性朴素法为 7,874.098 辆，低于 SARIMA 的 10,991.393 辆。样本覆盖和预测表现随车型及时段变化。</p>
+<nav><a href="/*FILES*//新能源预测样本_七列.csv" download>新能源预测样本 · 七列</a><a href="/*FILES*//分析用销量与能源依据.csv" download>逐月能源依据</a><a href="/*FILES*//新能源车系可用月份.csv" download>车系月份清单</a></nav></section></div>
+<footer class="foot">离线快照 · 2026 年 12 月 22 日　|　网页来源为鸥维及汽车之家，历史核验使用第三方公开存档。样本合计不能代表全国全部新能源汽车销量。</footer>
+</main>
+<script>
+const data=/*SNAPSHOT*/;const aliases=/*ALIASES*/;
+const $=id=>document.getElementById(id), fmt=v=>v.toLocaleString("zh-CN"),add=(e,k,t)=>{let p=document.createElement(k);p.textContent=t;e.append(p);return p};
+let selected="";
+function select(r){
+  if(!r)return;
+  selected=r[0];const [name,maker,status,dates,values]=r,n=dates.length;
+  $("name").textContent=name+"  ·  "+fmt(values[n-1])+" 辆";$("tag").textContent=status;
+  $("sub").textContent=maker+"　"+dates[0]+" 至 "+dates[n-1]+"　连续 "+n+" 个月　|　末月销量及历史观测";
+  const max=Math.max(1,...values),x=i=>Math.round(85+887*i/Math.max(n-1,1)),y=v=>Math.round(187-v/max*156),pts=values.map((v,i)=>x(i)+","+y(v)).join(" ");
+  let g='<svg viewBox="0 0 1000 225" aria-label="车系月销量，单位辆" role="img" font-size="13" fill="#546b80">';
+  for(let i=0;i<=4;i++){let v=Math.round(i*max/4);g+='<line x1="85" x2="972" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#e1e9ee"/><text x="74" y="'+(y(v)+5)+'" text-anchor="end">'+fmt(v)+'</text>'}
+  g+='<polygon fill="#d5f5ed" opacity=".63" points="85,187 '+pts+" "+x(n-1)+',187"/><polyline points="'+pts+'" fill="none" stroke="#007766" stroke-linejoin="round" stroke-width="3"/>';
+  let ticks=new Set(Array.from({length:6},(_,i)=>Math.round((n-1)*i/5)));
+  values.forEach((v,i)=>{g+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="'+(i===n-1?5:n>60?2:3)+'" fill="#007766"><title>'+dates[i]+'　'+fmt(v)+' 辆</title></circle>';if(ticks.has(i))g+='<text x="'+x(i)+'" y="212" text-anchor="middle">'+dates[i]+'</text>'});
+  $("chart").innerHTML=g+"</svg>";$("warn").hidden=dates[n-1]==="2026-10"&&n>=8;$("warn").textContent=dates[n-1]!=="2026-10"?"最后观测为 "+dates[n-1]+"，后续缺少记录，不解释为零销量或停售。":"连续记录不足 8 个月，暂不外推。";
+  for(let tr of $("rows").children)tr.classList.toggle("selected",tr.dataset.name===name);
+  for(let b of $("favorites").children)b.classList.toggle("active",b.textContent===name)
+}
+function draw(){
+  const norm=s=>s.toLowerCase().replace(/\s/g,""),q=norm($("q").value),state=$("state").value;
+  let list=data.filter(r=>(!q||norm(r[0]+" "+r[1]+" "+(aliases[r[0]]||"")).includes(q))&&(!state||r[2]===state));
+  $("rows").replaceChildren();$("count").textContent=list.length+" / "+data.length+" 个车系";
+  for(let r of list){const tr=add($("rows"),"tr","");tr.dataset.name=r[0];let b=add(add(tr,"td",""),"button",r[0]);b.onclick=()=>select(r);for(let t of [r[1],r[3][0]+" — "+r[3].at(-1),r[3].length,fmt(r[4].at(-1)),r[2]])add(tr,"td",t)}
+  for(let id of ["caption","chart","sub"]){$(id).style.display=list.length?"":"none"}
+  $("results").scrollTop=0;
+  if(!list.length){$("warn").hidden=false;$("warn").textContent="没有符合条件的车系，请修改筛选条件。";return}
+  select(list.find(r=>r[0]===selected)||list[0])
+}
+function reset(value=""){selected=value;$("q").value=$("state").value="";draw()}
+for(let n of ["星愿","小米SU7","Model Y","哪吒U","大众ID.7 VIZZION","比亚迪e2"])add($("favorites"),"button",n).onclick=()=>reset(n);
+$("q").oninput=draw;$("state").onchange=draw;$("clear").onclick=()=>reset();reset("星愿");
+</script></body></html>

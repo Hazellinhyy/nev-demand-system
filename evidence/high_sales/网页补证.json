@@ -1,0 +1,156 @@
+{
+  "说明": "2026-12-22 按公开网页及报告逐项摘录。金额或图表以外的数据仅用于销量核对，未伪装成程序抓取的原始页。月份为销量所属月。累计指年内累计。",
+  "references": {
+    "cm": {
+      "source": "ChinaMobil 2015 年 11 月中国车型表第 284 位",
+      "url": "https://chinamobil.ru/news/statistika-prodazh-legkovyh-avtomobiley-v-kitae-za-noyabr.html",
+      "model": "沃尔沃S80L",
+      "month": "2015-11",
+      "sales": 567
+    },
+    "boc1501": {
+      "source": "中银国际 2015 年 2 月报告第 7 页，LG-1",
+      "url": "https://pic.bankofchina.com/bocappd/rareport/201502/P020150209356832713152.pdf#page=7",
+      "model": "金刚",
+      "month": "2015-01",
+      "sales": 8123
+    },
+    "h1508": {
+      "source": "映象网 2015 年 8 月车型表",
+      "url": "https://www.hnr.cn/auto/yw/201510/t20151003_2119312.html",
+      "model": "金刚",
+      "month": "2015-08",
+      "sales": 3870
+    },
+    "x1509": {
+      "source": "新能源网转载 2015 年 9 月轿车表第 59 位",
+      "url": "https://www.xny365.com/zhuanjia/article-73279.html",
+      "model": "金刚",
+      "month": "2015-09",
+      "sales": 5112,
+      "ytd": 43482
+    },
+    "x1511": {
+      "source": "新能源网转载轿车表第 75 位",
+      "url": "https://www.xny365.com/zhuanjia/article-71694.html",
+      "model": "金刚",
+      "month": "2015-11",
+      "sales": 4658,
+      "ytd": 52172
+    },
+    "x1512": {
+      "source": "选车网 2015 年 12 月全国轿车表第 74 位",
+      "url": "https://www.chooseauto.com.cn/xlph/car/249246.shtml",
+      "model": "金刚",
+      "month": "2015-12",
+      "sales": 5215,
+      "ytd": 57387
+    },
+    "s1601": {
+      "source": "搜狐汽车 2016 年 1 月 A0 级表第 5 位",
+      "url": "https://www.sohu.com/a/60026991_290112",
+      "model": "金刚",
+      "month": "2016-01",
+      "sales": 10575
+    },
+    "s1603": {
+      "source": "砍柴网 2016 年 3 月吉利销量报道",
+      "url": "https://auto.ikanchai.com/hangye/73811.shtml",
+      "model": "金刚",
+      "month": "2016-03",
+      "sales": 7060
+    },
+    "boc1604": {
+      "source": "中银国际 2016 年 5 月报告第 22 页图表二",
+      "url": "https://pic.bankofchina.com/bocappd/rareport/201605/P020160516348577467977.pdf#page=22",
+      "model": "金刚",
+      "month": "2016-04",
+      "sales": 5219,
+      "ytd": 27844
+    },
+    "hk1605": {
+      "source": "吉利汽车控股月度销量公告，新浪财经转载",
+      "url": "https://stock.finance.sina.com.cn/hkstock/go.php/CompanyNoticeDetail/code/00175/aid/756227/.phtml",
+      "model": "金刚",
+      "month": "2016-05",
+      "sales": 4352
+    },
+    "s1606": {
+      "source": "上海热线 2016 年 6 月销量与半年累计",
+      "url": "https://auto.online.sh.cn/content/2016-07/11/content_7935529.htm",
+      "model": "金刚",
+      "month": "2016-06",
+      "sales": 3757,
+      "ytd": 35953
+    },
+    "ccn1607": {
+      "source": "中国消费者报 2016 年 9 月 1 日第 3 版",
+      "url": "https://zxb.ccn.com.cn/html/zxb/20160901/79299.html",
+      "model": "金刚",
+      "month": "2016-07",
+      "sales": 2538
+    },
+    "s1608": {
+      "source": "吉利汽车跟踪报告第 2 页",
+      "url": "https://xqdoc.imedao.com/156fef7e5f114a43fc2630b9.pdf#page=2",
+      "model": "金刚",
+      "month": "2016-08",
+      "sales": 2283
+    },
+    "s1609": {
+      "source": "选车网 2016 年 9 月环比表第 45 位",
+      "url": "https://www.chooseauto.com.cn/xlph/car/264824_all.shtml",
+      "model": "金刚",
+      "month": "2016-09",
+      "sales": 3700,
+      "previous": 2283
+    },
+    "ttmonth": {
+      "source": "ChinaMobil 江南 TT 月表与年度合计",
+      "url": "https://www.chinamobil.ru/eng/zotye/tt/?view=sales",
+      "model": "江南TT",
+      "monthly": {
+        "2015": [
+          662,
+          1217,
+          830,
+          1236,
+          1271,
+          510,
+          237,
+          536,
+          1023,
+          303,
+          8,
+          1355
+        ],
+        "2016": [
+          307,
+          370,
+          617,
+          1041,
+          185,
+          130,
+          563,
+          308,
+          null,
+          null,
+          null,
+          301
+        ]
+      },
+      "annual": {
+        "2015": 9188,
+        "2016": 3822
+      }
+    },
+    "tt2016": {
+      "source": "选车网 2016 年 12 月 A00 级轿车排名",
+      "url": "https://www.chooseauto.com.cn/xlph/car/269333.shtml",
+      "model": "江南TT",
+      "month": "2016-12",
+      "sales": 301,
+      "ytd": 3822
+    }
+  }
+}

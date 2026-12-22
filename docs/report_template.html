@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>车系销量来源核验与样本外实验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f7;color:#162d43;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1180px;margin:auto;padding:24px}header{background:#102f49;color:white;padding:34px 36px;border-radius:16px}
+header small{color:#85dac9;font-weight:600;letter-spacing:.12em}header p{color:#d4e6f7}h1{font-size:32px;line-height:1.28;margin:12px 0}h2{font-size:21px;margin:0 0 10px}h3{font-size:16px}p{margin:8px 0 13px}header p{margin-bottom:0}
+section,.cards article{background:white;border:1px solid #dee6ed;border-radius:14px;padding:24px;margin-top:16px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.cards article{padding:19px 22px}.cards b{display:block;font-size:27px;color:#056e69}small,.muted{font-size:13px;color:#52677a}.cards small{display:block}
+a{color:#1357a3;text-underline-offset:3px}nav{display:flex;flex-wrap:wrap;gap:18px;font-size:14px;margin-top:12px}
+table{width:100%;font-size:14px;text-align:left;border-spacing:0;white-space:nowrap}td,th{padding:9px 12px;border-bottom:1px solid #edf1f4}th{background:#eff4f9;color:#3b5469;position:sticky;top:0}tr:last-child td{border-bottom:0}tr:hover td{background:#f3fbfb}.wrap{overflow:auto;margin:12px 0}.alert{padding:10px 16px;background:#fff6e5;border-left:4px solid #c08320;border-radius:5px;color:#724608}.flag{color:#a34919;font-weight:600}
+input,button,select{background:#fff;border:1px solid #cdd9e2;padding:9px 14px;color:#183b5b;border-radius:7px;font-size:14px}button{cursor:pointer}button:disabled{opacity:.4}button:hover{background:#ecf6ff}.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.bar{display:block;background:#169687;height:8px;border-radius:8px}.flex2{display:grid;grid-template-columns:1.1fr 1fr;gap:24px}.val{color:#06776c;font-weight:bold}
+@media(max-width:860px){main{padding:12px}.cards{grid-template-columns:1fr 1fr;gap:8px}section,header{padding:17px}h1{font-size:24px}.cards article{padding:12px}.cards b{font-size:22px}.flex2{display:block}}
+@media print{body{background:white;font-size:12px}section,header,.cards article{break-inside:avoid;padding:12px;border:1px solid #bbb;color:black}header p,header small{color:#333}nav,.row{display:none}table{font-size:10px}td,th{white-space:normal;padding:3px}main{padding:0}.wrap{overflow:visible}#details{break-before:page}}
+</style><body><main><nav style="margin:0 0 14px"><a href="00_全目录与历史年款核验.html">查看第二张表 · 汽车之家参数核验 →</a></nav>
+<header><small>新能源汽车市场需求预测系统　 /　 数据核验　 2026.12.22</small>
+<h1>车系月销量能否接续教师原表？</h1>
+<p>公开榜单完整采集了 10 月 629 条、5 月 609 条。5 月各排名销量完全相同，部分车型、厂商和价格存在差异。原始对比保留原值。两个分析版本均应用历史核验和五月校正。</p></header>
+<div class="cards">
+<article><small>10 月 · 32 页</small><b>629 / 629</b>连续排名，末页 9 条</article>
+<article><small>5 月 · 各排名销量相同</small><b>609 / 609</b>合计 1,522,225 辆</article>
+<article><small>车型、厂商、销量相同</small><b>594 / 609</b>保留重复次数，允许调序</article>
+<article><small>按原排名七列相同</small><b>525 / 609</b>84 行至少一处差异</article>
+</div>
+<section><h2>01　公开网页采集记录</h2>
+<p>Playwright 在无登录、无 API Key 的 Chromium 会话中，选择<a href="https://www.oweidata.com/carall" target="_blank" rel="noopener">鸥维所有车型销量排行榜</a>的年份、月份，逐页使用 GO 控件并校验当前页、行内年月、起止排名、页数与总条数。以下数字覆盖榜单内全部动力类型。销量合计按原排名相加。</p>
+<div class="wrap"><table><thead><tr><th>月份</th><th>页数</th><th>排名记录</th><th>销量合计（辆）</th><th>相对规模</th><th>用途</th><th>原始快照</th></tr></thead><tbody id="months"></tbody></table></div>
+<p class="muted" id="coverage"></p>
+<nav><a href="evidence/increment.csv">查看原始增量 CSV</a><a href="evidence/pages.csv">逐页采集记录</a><a href="evidence/screenshots/oct.webp">10 月截图</a><a href="evidence/screenshots/may.webp">5 月截图</a><a href="evidence/screenshots/source.webp">网站来源说明</a></nav>
+</section>
+<section><h2>02　同一销量下的区别</h2>
+<div class="flex2"><div>
+<p>按年月与排名一对一核对，609 行销量都相同，加入车型与厂商后为 586 行。价格区间只统一空格和连接符。老师 5 月表的车型 ID 都为空，网页没有该列，导出时留空。</p>
+<p>分别统计有 14 行车型、19 行厂商、77 行售价不一致。不同字段的差异有重叠。</p>
+</div><div>
+<p>按车型、厂商、销量重新一对一匹配，另有 8 行属于同销量调序，合计 594 行匹配。两侧各剩 15 行。14 组写法差异有 4 月、6 月旁证，另有 1 处重复与缺项。</p>
+<p>第 2 名 Model Y 的售价上限由原表的 31.35 万元变为网页的 36.90 万元。两边销量均为 28,911 辆。</p>
+</div></div>
+<p class="alert">原表第 600、603 名都是大众ID.7 VIZZION，各 1 辆。网页中该车仅有一条，另有比亚迪e2 一条，销量也为 1 辆。修订后两款车各 1 辆。14 组名称采用网页标记，其余按同销量组对齐。修订后 541 行七列相同，另有 68 行保留历史报价。</p>
+<nav><a href="2026年5月销量_84条差异核验.html">84 行判定与修订后去向</a><a href="evidence/comparison_rank.csv">609 行逐排名对比</a><a href="evidence/comparison_model.csv">按车型匹配与两侧未匹配清单</a><a href="evidence/history.csv">137 个月的内部核查</a></nav></section>
+<section id="details"><h2>03　原始差异明细查询</h2>
+<div class="row"><select id="mode" aria-label="明细类型"><option value="diff">按排名 · 仅看差异</option><option value="all">按排名 · 全部</option><option value="open">按车型 · 两侧未配对</option><option value="moved">按车型 · 同销量调序</option></select><input id="search" placeholder="输入车型、厂商或排名"><span id="hits"></span></div>
+<div class="wrap"><table><thead><tr><th>原排名</th><th>网页排名</th><th>原车型 / 厂商</th><th>网页车型 / 厂商</th><th>原表 / 网页销量</th><th>售价区间（万元）</th><th>核对结果</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="row"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+</section>
+<section><h2>04　Model Y 预测与独立检验</h2>
+<p>用 2021 年 2 月至 2025 年 5 月的 52 个观测月训练，在 2025 年 6 月至 2026 年 5 月的 12 个留出月上比较模型。以留出期 RMSE 最小的合格模型为例，使用全部 64 个月重新拟合，一次预测未来 5 个月。随后独立读取网页中“特斯拉中国 / Model Y”的 6 至 10 月销量。</p>
+<div class="wrap"><table><thead><tr><th>模型</th><th>留出 MAE</th><th>留出 RMSE</th><th>留出 MAPE</th><th>样本外 RMSE</th><th>状态</th></tr></thead><tbody id="models"></tbody></table></div>
+<p id="result"></p>
+<div class="wrap"><table><thead><tr><th>月份</th><th>预测销量</th><th>网页销量</th><th>预测 − 网页</th><th>绝对误差</th></tr></thead><tbody id="actual"></tbody></table></div>
+<p class="muted">误差单位为辆，MAPE 为百分比。留出期使用未取整预测评估，样本外使用系统导出的整数预测。本次固定实验中，网页数据只作独立检验。结果为事后回测，不能据此推断全国需求或未来准确率。</p>
+<nav><a href="evidence/benchmark.json">查看模型输出和版本</a><a href="evidence/summary.json">查看销量及清洗参数摘要</a></nav>
+</section>
+<section><h2>05　数据边界</h2>
+<p>另核验 36 个月的 53 组记录。42 组补齐同销量车型，11 组按两种编号分列。鸥维直接可读 5 个月，另 31 个月采用公开存档等资料。<a href="历史销量_53组逐月核验.html">查看处理依据</a></p>
+<p>2015 至 2016 年的 45 条销量高值已修正 37 条、剔除 8 条。同车其余 77 条中，修正 40 条、剔除 3 条、34 条一致。另查江南 TT 21 条，修正 9 条，12 条相符。缺失销量未补零。<a href="历史销量_45条高值核验.html">查看逐车来源和修订依据</a></p>
+<p>教师工作簿包含 2015 年 1 月至 2026 年 5 月的 137 张月表，逐行核对均与汇总表相符。68,678 行中有 26 行缺失车型，另有 11 行销量异常且缺乏可靠月值，建模保留 68,641 行。车型清洗主表有 9,851 条配置，按车系、厂商和月份关联后有 45,681 行销量可以归类，覆盖率 66.55%。无法匹配的记录不推定为新能源。</p>
+<p>鸥维是本次网页数据的直接发布方。网站列示的上游机构不足以证明教师原表的具体来源，也无法据此判断采用零售、批发或上牌口径。教师销量工作簿保持不变，网页增量通过程序校验后直接写入自动更新版。</p>
+<nav><a href="data/raw/monthly_vehicle_sales.xlsx">教师原始工作簿</a><a href="data/raw/autohome_vehicle_specs.csv">汽车之家清洗主表</a><a href="START_HERE_CN.txt">系统启动说明</a></nav></section>
+</main>
+<script>
+const d=/*DATA*/null;
+const $=id=>document.getElementById(id);
+const f=v=>v==null||v===''?'—':v.toLocaleString('zh-CN',{maximumFractionDigits:2});
+function row(id,values){
+ const tr=$(id).insertRow();
+ for(const v of values){let td=tr.insertCell();td.textContent=v===''?'—':v}
+ return tr;
+}
+for(let s of d.months){
+ const tr=row('months',[s.month,s.pages,s.complete?s.count+' / '+s.total:'未取得完整榜单',s.complete?f(s.sales):'—','',!s.complete?'未纳入':s.month==='2026-05'?'重叠核验':'校验入库','']);
+ if(s.complete)tr.cells[4].innerHTML='<i class="bar" style="width:'+Math.round(s.sales/Math.max(...d.months.map(v=>v.sales))*100)+'%"></i>';
+ tr.cells[6].textContent='';
+ for(const ext of s.complete?['csv','json']:['json']){let a=document.createElement('a');a.href='evidence/live/'+s.month+'.'+ext;a.textContent=ext.toUpperCase()+'　';tr.cells[6].append(a)}
+}
+$('coverage').textContent='共校验 '+d.pageTotal+' 页，5 月之后完整采集 '+f(d.newRows)+' 条增量。'+d.months.filter(x=>!x.complete).map(s=>s.month+' 的网页显示 0 条记录，无法判定全国实际销量。该月未入库。').join('');
+let page=0;
+function render(){
+ const mode=$('mode').value, q=$('search').value.trim().toLowerCase();
+ const src=mode==='diff'||mode==='all'?d.detail:d.models;
+ const a=src.filter(r=>(mode==='all'||(mode==='diff'&&r[14]!=='一致')||(mode==='moved'&&r[14]==='同销量调序')||(mode==='open'&&r[14].endsWith('待核')))&&[1,2,4,8,9,11].some(i=>String(r[i]).toLowerCase().includes(q)));
+ $('hits').textContent=a.length+' 行';$('rows').textContent='';
+ const pages=Math.max(1,Math.ceil(a.length/10));page=Math.max(0,Math.min(page,pages-1));
+ for(let r of a.slice(page*10,page*10+10)){
+  const tr=row('rows',[r[1],r[8],(r[2]||'—')+'\n'+r[4],(r[9]||'—')+'\n'+r[11],f(r[3])+' / '+f(r[10]),(r[5]||'—')+'\n'+(r[12]||'—'),r[14]]);
+  for(const i of [2,3,5])tr.cells[i].style.whiteSpace='pre';
+  if(r[14]!=='一致')tr.cells[6].className='flag';
+ }
+ $('prev').disabled=page===0;$('next').disabled=page===pages-1;$('page').textContent=(page+1)+' / '+pages;
+}
+$('mode').onchange=$('search').oninput=()=>{page=0;render()};
+$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};render();
+const e=d.experiment,best=e.results.find(m=>m.algorithm===e.best_by_rmse);
+for(const m of e.results){
+ const tr=row('models',[m.algorithm,f(m.mae),f(m.rmse),m.mape===null?'—':f(m.mape)+'%',f(m.external?.rmse),m.status]);
+ if(m===best)tr.className='val';
+}
+$('result').textContent='按历史留出期选中「'+best.algorithm+'」，在 6 至 10 月的样本外 MAE 为 '+f(best.external.mae)+' 辆，RMSE 为 '+f(best.external.rmse)+' 辆。';
+e.forecast_labels.forEach((m,i)=>{let y=e.external_observations[i],z=best.forecast[i];row('actual',[m,f(z),f(y),f(z-y),f(Math.abs(z-y))])});
+</script></body></html>

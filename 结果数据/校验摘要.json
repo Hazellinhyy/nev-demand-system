@@ -1,0 +1,20 @@
+{
+  "车型月销量_2015-01至2026-10.csv": {
+    "rows": 71717,
+    "columns": 7,
+    "encoding": "utf-8-sig",
+    "sha256": "81c651459b0db623d5262742893ba2b7403b6a8d0cb3bfcb6ac94e83f9d0b547"
+  },
+  "新能源预测样本_七列.csv": {
+    "rows": 17014,
+    "columns": 7,
+    "encoding": "utf-8-sig",
+    "sha256": "7b6c042ba3f65642f6948740a89a9223a7df3b38d4222dea4b3dbf832f32daa2"
+  },
+  "汽车之家_全部已入库配置.csv": {
+    "rows": 23064,
+    "columns": 1689,
+    "encoding": "gb18030",
+    "sha256": "3a13f6c3dec8e62fa0f8627e2a086cd812d0615269b648cc62d7aa4b4adb1a91"
+  }
+}

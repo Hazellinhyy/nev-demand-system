@@ -1,0 +1,109 @@
+{
+  "清洗基线": {
+    "rows": 68641,
+    "resolved": 45681,
+    "percent": 66.55,
+    "nev": 15231,
+    "latest": "2026-05",
+    "latest_rows": 609,
+    "latest_resolved": 490,
+    "latest_nev": 344,
+    "vehicles": 648,
+    "thresholds": {
+      "可外推": 247,
+      "可对比及外推": 146,
+      "末月滞后且至少8月": 119
+    },
+    "examples": {
+      "AION i60": {
+        "months": 7,
+        "last": "2026-05"
+      },
+      "Model Y": {
+        "months": 64,
+        "last": "2026-05"
+      },
+      "哪吒U": {
+        "months": 31,
+        "last": "2023-10"
+      },
+      "大众ID.7 VIZZION": {
+        "months": 30,
+        "last": "2026-05"
+      },
+      "小米SU7": {
+        "months": 26,
+        "last": "2026-05"
+      },
+      "星愿": {
+        "months": 21,
+        "last": "2026-05"
+      },
+      "星途ES": {
+        "months": 30,
+        "last": "2026-05"
+      },
+      "比亚迪e2": {
+        "months": 2,
+        "last": "2026-05"
+      }
+    }
+  },
+  "自动更新版": {
+    "rows": 71717,
+    "resolved": 48161,
+    "percent": 67.15,
+    "nev": 17014,
+    "latest": "2026-10",
+    "latest_rows": 629,
+    "latest_resolved": 503,
+    "latest_nev": 367,
+    "vehicles": 706,
+    "thresholds": {
+      "可外推": 264,
+      "可对比及外推": 152,
+      "末月滞后且至少8月": 134
+    },
+    "examples": {
+      "AION i60": {
+        "months": 12,
+        "last": "2026-10"
+      },
+      "Model Y": {
+        "months": 69,
+        "last": "2026-10"
+      },
+      "哪吒U": {
+        "months": 31,
+        "last": "2023-10"
+      },
+      "大众ID.7 VIZZION": {
+        "months": 30,
+        "last": "2026-05"
+      },
+      "小米SU7": {
+        "months": 31,
+        "last": "2026-10"
+      },
+      "星愿": {
+        "months": 26,
+        "last": "2026-10"
+      },
+      "星途ES": {
+        "months": 35,
+        "last": "2026-10"
+      },
+      "比亚迪e2": {
+        "months": 3,
+        "last": "2026-06"
+      }
+    }
+  },
+  "note": "随包快照在临时数据库自动校验并入库。车型门槛统计按新能源样本最近连续月份计算，并未对所有车系逐一拟合。",
+  "pages": 1462,
+  "config_changes": {
+    "applied": 13213,
+    "skipped": 71
+  },
+  "merged": 23064
+}

@@ -1,0 +1,203 @@
+{
+  "2026-10": {
+    "source": "https://www.oweidata.com/carall",
+    "started": "2026-12-21T21:24:08+08:00",
+    "finished": "2026-12-21T21:25:43+08:00",
+    "http": 200,
+    "total": 629,
+    "complete": true,
+    "unpublished": false,
+    "step": "完成",
+    "sha256": "063889c9a2da99a416cf27aad0f477198a718440139cc2e5a5beafa3f7225020",
+    "error": null,
+    "retries": [],
+    "page_retries": null,
+    "page_count": 32,
+    "same_rows": true
+  },
+  "2026-05": {
+    "source": "https://www.oweidata.com/carall",
+    "started": "2026-12-21T21:25:43+08:00",
+    "finished": "2026-12-21T21:27:25+08:00",
+    "http": 200,
+    "total": 609,
+    "complete": true,
+    "unpublished": false,
+    "step": "完成",
+    "sha256": "0b69576fa1b08bb977df59f93726ad31a2b596a2636b29f5efb0bfb4371d0ed1",
+    "error": null,
+    "retries": [],
+    "page_retries": null,
+    "page_count": 31,
+    "same_rows": true
+  },
+  "2026-11": {
+    "source": "https://www.oweidata.com/carall",
+    "started": "2026-12-21T21:30:13+08:00",
+    "finished": "2026-12-21T21:30:32+08:00",
+    "http": 200,
+    "total": 0,
+    "complete": false,
+    "unpublished": true,
+    "step": "该月暂无数据",
+    "sha256": null,
+    "error": null,
+    "retries": [],
+    "page_retries": null,
+    "page_count": 0,
+    "same_rows": true
+  },
+  "5769": {
+    "url": "https://ai.autohome.com.cn/series/5769/params",
+    "at": "2026-12-21T21:24:17+08:00",
+    "name": "Model Y",
+    "n": 4,
+    "ids": [
+      "79400",
+      "79401",
+      "79402",
+      "78533"
+    ],
+    "same": true,
+    "sha256": "6bbd7dc3c61390cf853a627e4b9f853d0c21c077428b614ba543d668478ce182"
+  },
+  "7806": {
+    "url": "https://ai.autohome.com.cn/series/7806/params",
+    "at": "2026-12-21T21:24:20+08:00",
+    "name": "星愿",
+    "n": 8,
+    "ids": [
+      "77986",
+      "77987",
+      "77984",
+      "77945",
+      "77988",
+      "79766",
+      "79767",
+      "77946"
+    ],
+    "same": true,
+    "sha256": "60f50dad87722c6302e8b1546bb4c7d295e39300c4a9f8756a3f6d3028f04fbc"
+  },
+  "双表更新复验": {
+    "kind": "默认一次检查8个车系，使用独立数据库，原始档案不改动",
+    "sales": {
+      "month": "2026-11",
+      "source": "https://www.oweidata.com/carall",
+      "started": "2026-12-22T10:37:26+08:00",
+      "expected": null,
+      "total": 0,
+      "pages": [],
+      "requests": [
+        {
+          "page": 1,
+          "status": 200,
+          "time": "2026-12-22T10:37:39+08:00"
+        }
+      ],
+      "rows": [],
+      "complete": false,
+      "unpublished": true,
+      "step": "该月暂无数据",
+      "error": null,
+      "chromium": "158.0.8127.0",
+      "http": 200,
+      "finished": "2026-12-22T10:37:39+08:00",
+      "retries": []
+    },
+    "specs": [
+      {
+        "series_id": "7796",
+        "name": "传祺E8",
+        "rows": 1,
+        "at": "2026-12-22T10:37:47+08:00",
+        "issues": 0,
+        "same": 1,
+        "note": "入库 0，主表同款 1，异常 0",
+        "url": "https://ai.autohome.com.cn/series/7796/params",
+        "sha256": "dd8ae4edc9f30499dcd2a7a8bbf64baf844c3bb67bee1c60606373a8a5dca24e"
+      },
+      {
+        "series_id": "6118",
+        "name": "库斯途",
+        "rows": 5,
+        "at": "2026-12-22T10:37:50+08:00",
+        "issues": 0,
+        "same": 5,
+        "note": "入库 0，主表同款 5，异常 0",
+        "url": "https://ai.autohome.com.cn/series/6118/params",
+        "sha256": "1928ab8b4ea14876d6784d6dfa1796c0bea0c0ca2647d1eb0495f989a139f51a"
+      },
+      {
+        "series_id": "6013",
+        "name": "智己LS7",
+        "rows": 3,
+        "at": "2026-12-22T10:37:54+08:00",
+        "issues": 1,
+        "same": 2,
+        "note": "入库 0，主表同款 2，异常 1。69131 身份冲突",
+        "url": "https://ai.autohome.com.cn/series/6013/params",
+        "sha256": "9ea44daa01183fd2a68812ec7548d6e956d09cebbcebd8cf3b98a66f0263d42d"
+      },
+      {
+        "series_id": "4304",
+        "name": "本田UR-V",
+        "rows": 8,
+        "at": "2026-12-22T10:38:35+08:00",
+        "issues": 0,
+        "same": 8,
+        "note": "入库 0，主表同款 8，异常 0",
+        "url": "https://ai.autohome.com.cn/series/4304/params",
+        "sha256": "aaa1f268439e21876d4145406f89d8d2417ebdc218d8ee3582adde0716c67dd2"
+      },
+      {
+        "series_id": "5586",
+        "name": "马自达CX-30",
+        "rows": 5,
+        "at": "2026-12-22T10:38:51+08:00",
+        "issues": 0,
+        "same": 5,
+        "note": "入库 0，主表同款 5，异常 0",
+        "url": "https://ai.autohome.com.cn/series/5586/params",
+        "sha256": "d5970f9fb4c2d9094a8b2c6a7b2877b667330a2dd6495ff8c946c56f85d93a10"
+      },
+      {
+        "series_id": "5371",
+        "name": "比亚迪e3",
+        "rows": 2,
+        "at": "2026-12-22T10:39:01+08:00",
+        "issues": 0,
+        "same": 2,
+        "note": "入库 0，主表同款 2，异常 0",
+        "url": "https://ai.autohome.com.cn/series/5371/params",
+        "sha256": "ce323620679f55a842271f4926e5750af6cbe9f4a49ded4f3383e127212f0103"
+      },
+      {
+        "series_id": "3823",
+        "name": "奔驰V级",
+        "rows": 4,
+        "at": "2026-12-22T10:39:12+08:00",
+        "issues": 0,
+        "same": 4,
+        "note": "入库 0，主表同款 4，异常 0",
+        "url": "https://ai.autohome.com.cn/series/3823/params",
+        "sha256": "ffee980bd16d5362153636b85a0c2563d4ae0a33b05e2b581b030f60fb382c06"
+      },
+      {
+        "series_id": "7198",
+        "name": "曹操60",
+        "rows": 6,
+        "at": "2026-12-22T10:40:07+08:00",
+        "issues": 0,
+        "same": 6,
+        "note": "入库 0，主表同款 6，异常 0",
+        "url": "https://ai.autohome.com.cn/series/7198/params",
+        "sha256": "02f19eea4449361cc2449380908c773a4365815c09c1be66a442ec34b89a9158"
+      }
+    ],
+    "rows": 34,
+    "same": 33,
+    "issues": 1,
+    "merged": 23064
+  }
+}

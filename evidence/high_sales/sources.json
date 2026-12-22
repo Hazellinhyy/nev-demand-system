@@ -1,0 +1,3050 @@
+{
+  "pages": {
+    "soc46544": {
+      "url": "https://www.so.car/news/46544/",
+      "status": 200,
+      "final": "https://www.so.car/news/46544/",
+      "fetched": "2026-12-22T11:50:10+08:00",
+      "sha256": "24476596d7d89837361608a39b4dcbf7375c5aa10e9b91157e54804dd6df06ad",
+      "detail": {
+        "title": "2015年1月SUV销量 - So.Car",
+        "month": "2015-01",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年1月销量（万辆）",
+          "2015年1月累计销量（万辆）"
+        ],
+        "count": 56,
+        "targets": [
+          [
+            28,
+            "一汽丰田",
+            "RAV4荣放",
+            3132,
+            "0.3132"
+          ],
+          [
+            50,
+            "一汽丰田",
+            "普拉多",
+            298,
+            "0.0298"
+          ],
+          [
+            56,
+            "郑州日产",
+            "奥丁",
+            1,
+            "0.0001"
+          ]
+        ]
+      }
+    },
+    "soc46553": {
+      "url": "https://www.so.car/news/46553/",
+      "status": 200,
+      "final": "https://www.so.car/news/46553/",
+      "fetched": "2026-12-22T12:10:33+08:00",
+      "sha256": "94c53e8cfeecc27edc256eadc82870ef2642956b0a31114a8de865008f64710f",
+      "detail": {
+        "title": "2015年1月A00-Sedan销量 - So.Car",
+        "month": "2015-01",
+        "header": [
+          "A00-Sedan",
+          "厂商",
+          "车型",
+          "2015年1月销量（万辆）",
+          "2015年1月累计销量（万辆）"
+        ],
+        "count": 10,
+        "targets": [
+          [
+            9,
+            "众泰汽车",
+            "江南TT",
+            662,
+            "0.0662"
+          ]
+        ]
+      }
+    },
+    "soc46551": {
+      "url": "https://www.so.car/news/46551/",
+      "status": 200,
+      "final": "https://www.so.car/news/46551/",
+      "fetched": "2026-12-22T12:02:04+08:00",
+      "sha256": "4b0c54c5c8659de2a21d1b0da5c8ec5ad1a5a17c6408557722a74eca74168eae",
+      "detail": {
+        "title": "2015年1月A0-Sedan销量 - So.Car",
+        "month": "2015-01",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年1月销量（万辆）",
+          "2015年1月累计销量（万辆）"
+        ],
+        "count": 36,
+        "targets": [
+          [
+            6,
+            "吉利汽车",
+            "金刚",
+            7975,
+            "0.7975"
+          ]
+        ]
+      }
+    },
+    "soc46564": {
+      "url": "https://www.so.car/news/46564/",
+      "status": 200,
+      "final": "https://www.so.car/news/46564/",
+      "fetched": "2026-12-22T11:50:18+08:00",
+      "sha256": "38731ebcf6f074819fee290ee5d9de18e4d1841841caebc8f7381c23b6c5b72d",
+      "detail": {
+        "title": "2015年2月SUV销量 - So.Car",
+        "month": "2015-02",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年2月销量（万辆）",
+          "2015年2月累计销量（万辆）"
+        ],
+        "count": 56,
+        "targets": [
+          [
+            10,
+            "一汽丰田",
+            "RAV4荣放",
+            5540,
+            "0.8672"
+          ],
+          [
+            46,
+            "一汽丰田",
+            "普拉多",
+            307,
+            "0.0605"
+          ],
+          [
+            54,
+            "郑州日产",
+            "奥丁",
+            38,
+            "0.0039"
+          ]
+        ]
+      }
+    },
+    "soc46573": {
+      "url": "https://www.so.car/news/46573/",
+      "status": 200,
+      "final": "https://www.so.car/news/46573/",
+      "fetched": "2026-12-22T12:10:40+08:00",
+      "sha256": "ab7959a488a60bdad8028c299d6be521411e26dbbd16a4fabc5baaa663feb661",
+      "detail": {
+        "title": "2015年2月A00-Sedan销量 - So.Car",
+        "month": "2015-02",
+        "header": [
+          "A00-Sedan",
+          "厂商",
+          "车型",
+          "2015年2月销量（万辆）",
+          "2015年2月累计销量（万辆）"
+        ],
+        "count": 10,
+        "targets": [
+          [
+            5,
+            "众泰汽车",
+            "江南TT",
+            1220,
+            "0.1882"
+          ]
+        ]
+      }
+    },
+    "soc46571": {
+      "url": "https://www.so.car/news/46571/",
+      "status": 200,
+      "final": "https://www.so.car/news/46571/",
+      "fetched": "2026-12-22T12:02:11+08:00",
+      "sha256": "cf08e0534b080b8477fba4eeb6c4ea8f3b46b1623a4f2f98559a31ec030ec8ef",
+      "detail": {
+        "title": "2015年2月A0-Sedan销量 - So.Car",
+        "month": "2015-02",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年2月销量（万辆）",
+          "2015年2月累计销量（万辆）"
+        ],
+        "count": 39,
+        "targets": [
+          [
+            10,
+            "吉利汽车",
+            "金刚",
+            3552,
+            "1.1527"
+          ]
+        ]
+      }
+    },
+    "soc46584": {
+      "url": "https://www.so.car/news/46584/",
+      "status": 200,
+      "final": "https://www.so.car/news/46584/",
+      "fetched": "2026-12-22T11:50:25+08:00",
+      "sha256": "8514ad190ce3aed1023f7f4273eb485d3dbfe375e0b68a2bc66715ed6a87c295",
+      "detail": {
+        "title": "2015年3月SUV销量 - So.Car",
+        "month": "2015-03",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年3月销量（万辆）",
+          "2015年3月累计销量（万辆）"
+        ],
+        "count": 57,
+        "targets": [
+          [
+            10,
+            "一汽丰田",
+            "RAV4荣放",
+            9060,
+            "1.7732"
+          ],
+          [
+            40,
+            "一汽丰田",
+            "普拉多",
+            839,
+            "0.1444"
+          ],
+          [
+            54,
+            "郑州日产",
+            "奥丁",
+            52,
+            "0.0091"
+          ]
+        ]
+      }
+    },
+    "soc46593": {
+      "url": "https://www.so.car/news/46593/",
+      "status": 200,
+      "final": "https://www.so.car/news/46593/",
+      "fetched": "2026-12-22T12:10:48+08:00",
+      "sha256": "8f381e0113ece90ca87b991e3fb4611e5476966798a319c4995a83c6ae8a2c2b",
+      "detail": {
+        "title": "2015年3月A00-Sedan销量 - So.Car",
+        "month": "2015-03",
+        "header": [
+          "A00-Sedan",
+          "厂商",
+          "车型",
+          "2015年3月销量（万辆）",
+          "2015年3月累计销量（万辆）"
+        ],
+        "count": 13,
+        "targets": [
+          [
+            8,
+            "众泰汽车",
+            "江南TT",
+            830,
+            "0.2712"
+          ]
+        ]
+      }
+    },
+    "soc46591": {
+      "url": "https://www.so.car/news/46591/",
+      "status": 200,
+      "final": "https://www.so.car/news/46591/",
+      "fetched": "2026-12-22T11:59:40+08:00",
+      "sha256": "027b17cc27847c2868f7e344ca5b96310f9cbb390fcb69f2442625a4fc595262",
+      "detail": {
+        "title": "2015年3月A0-Sedan销量 - So.Car",
+        "month": "2015-03",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年3月销量（万辆）",
+          "2015年3月累计销量（万辆）"
+        ],
+        "count": 40,
+        "targets": [
+          [
+            9,
+            "吉利汽车",
+            "金刚",
+            6168,
+            "1.7695"
+          ]
+        ]
+      }
+    },
+    "soc46588": {
+      "url": "https://www.so.car/news/46588/",
+      "status": 200,
+      "final": "https://www.so.car/news/46588/",
+      "fetched": "2026-12-22T11:59:47+08:00",
+      "sha256": "58afed1fe07d43ebe68717297c4a8d20a612ac575825bf3ab95947e890342c90",
+      "detail": {
+        "title": "2015年3月A-Sedan销量 - So.Car",
+        "month": "2015-03",
+        "header": [
+          "A-Sedan",
+          "厂商",
+          "车型",
+          "2015年3月销量（万辆）",
+          "2015年3月累计销量（万辆）"
+        ],
+        "count": 81,
+        "targets": [
+          [
+            9,
+            "上汽通用雪佛兰",
+            "科鲁兹",
+            20892,
+            "6.5612"
+          ]
+        ]
+      }
+    },
+    "soc46604": {
+      "url": "https://www.so.car/news/46604/",
+      "status": 200,
+      "final": "https://www.so.car/news/46604/",
+      "fetched": "2026-12-22T11:50:33+08:00",
+      "sha256": "59e6033d4ea3a5e6148049748442b51a70ec36e3e84eac338d64ecdc8ef34e5b",
+      "detail": {
+        "title": "2015年4月SUV销量 - So.Car",
+        "month": "2015-04",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年4月销量（万辆）",
+          "2015年4月累计销量（万辆）"
+        ],
+        "count": 61,
+        "targets": [
+          [
+            10,
+            "一汽丰田",
+            "RAV4荣放",
+            9196,
+            "2.6928"
+          ],
+          [
+            40,
+            "一汽丰田",
+            "普拉多",
+            1506,
+            "0.2950"
+          ],
+          [
+            61,
+            "郑州日产",
+            "奥丁",
+            2,
+            "0.0093"
+          ]
+        ]
+      }
+    },
+    "soc46611": {
+      "url": "https://www.so.car/news/46611/",
+      "status": 200,
+      "final": "https://www.so.car/news/46611/",
+      "fetched": "2026-12-22T11:52:20+08:00",
+      "sha256": "9f4271bba8af27859c2227e146da95a3bfeb74a364197e9f48c9d6755c46b0c0",
+      "detail": {
+        "title": "2015年4月A0-Sedan销量 - So.Car",
+        "month": "2015-04",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年4月销量（万辆）",
+          "2015年4月累计销量（万辆）"
+        ],
+        "count": 37,
+        "targets": [
+          [
+            9,
+            "吉利汽车",
+            "金刚",
+            4843,
+            "2.2538"
+          ]
+        ]
+      }
+    },
+    "soc46624": {
+      "url": "https://www.so.car/news/46624/",
+      "status": 200,
+      "final": "https://www.so.car/news/46624/",
+      "fetched": "2026-12-22T11:50:38+08:00",
+      "sha256": "0adc2e27cd798f5c89f91e1d8fdbfe791c4bafc4f35c2086b57b88f255b5399f",
+      "detail": {
+        "title": "2015年5月SUV销量 - So.Car",
+        "month": "2015-05",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年5月销量（万辆）",
+          "2015年5月累计销量（万辆）"
+        ],
+        "count": 62,
+        "targets": [
+          [
+            8,
+            "一汽丰田",
+            "RAV4荣放",
+            10189,
+            "3.7117"
+          ],
+          [
+            29,
+            "一汽丰田",
+            "普拉多",
+            2683,
+            "0.5633"
+          ]
+        ]
+      }
+    },
+    "soc46633": {
+      "url": "https://www.so.car/news/46633/",
+      "status": 200,
+      "final": "https://www.so.car/news/46633/",
+      "fetched": "2026-12-22T12:10:55+08:00",
+      "sha256": "2e66e80b3cda4bf54a74a024535f74e88bcdf78eadfe5e26116cd6f3fe1dc174",
+      "detail": {
+        "title": "2015年5月A00-Sedan销量 - So.Car",
+        "month": "2015-05",
+        "header": [
+          "A00-Sedan",
+          "厂商",
+          "车型",
+          "2015年5月销量（万辆）",
+          "2015年5月累计销量（万辆）"
+        ],
+        "count": 13,
+        "targets": [
+          [
+            7,
+            "众泰汽车",
+            "江南TT",
+            1271,
+            "0.5219"
+          ]
+        ]
+      }
+    },
+    "soc46631": {
+      "url": "https://www.so.car/news/46631/",
+      "status": 200,
+      "final": "https://www.so.car/news/46631/",
+      "fetched": "2026-12-22T11:51:14+08:00",
+      "sha256": "27bb978b9d4737bd38dfdc703d8a6e270435d81f08a934c51a1d07a01abedc80",
+      "detail": {
+        "title": "2015年5月A0-Sedan销量 - So.Car",
+        "month": "2015-05",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年5月销量（万辆）",
+          "2015年5月累计销量（万辆）"
+        ],
+        "count": 39,
+        "targets": [
+          [
+            8,
+            "吉利汽车",
+            "金刚",
+            4373,
+            "2.6911"
+          ]
+        ]
+      }
+    },
+    "soc46644": {
+      "url": "https://www.so.car/news/46644/",
+      "status": 200,
+      "final": "https://www.so.car/news/46644/",
+      "fetched": "2026-12-22T11:50:43+08:00",
+      "sha256": "ea0a583c5bc1010f6d25b4314395d26356358c5b716bff4b2ed2a8c00a8c26b2",
+      "detail": {
+        "title": "2015年6月SUV销量 - So.Car",
+        "month": "2015-06",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年6月销量（万辆）",
+          "2015年6月累计销量（万辆）"
+        ],
+        "count": 64,
+        "targets": [
+          [
+            8,
+            "一汽丰田",
+            "RAV4荣放",
+            10007,
+            "4.7124"
+          ],
+          [
+            34,
+            "一汽丰田",
+            "普拉多",
+            2111,
+            "0.7744"
+          ]
+        ]
+      }
+    },
+    "soc46653": {
+      "url": "https://www.so.car/news/46653/",
+      "status": 200,
+      "final": "https://www.so.car/news/46653/",
+      "fetched": "2026-12-22T12:11:00+08:00",
+      "sha256": "e2e4b89e657952781946e9a92e9b87b4d406248510127a4ebc68ae4a5df2108c",
+      "detail": {
+        "title": "2015年6月A00-Sedan销量 - So.Car",
+        "month": "2015-06",
+        "header": [
+          "A00-Sedan",
+          "厂商",
+          "车型",
+          "2015年6月销量（万辆）",
+          "2015年6月累计销量（万辆）"
+        ],
+        "count": 12,
+        "targets": [
+          [
+            9,
+            "众泰汽车",
+            "江南TT",
+            510,
+            "0.5729"
+          ]
+        ]
+      }
+    },
+    "soc46651": {
+      "url": "https://www.so.car/news/46651/",
+      "status": 200,
+      "final": "https://www.so.car/news/46651/",
+      "fetched": "2026-12-22T11:51:45+08:00",
+      "sha256": "78a17f7e99284fe1ae8ce669a05b9ee1f12e98efad3999fa8af8db2f19949579",
+      "detail": {
+        "title": "2015年6月A0-Sedan销量 - So.Car",
+        "month": "2015-06",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年6月销量（万辆）",
+          "2015年6月累计销量（万辆）"
+        ],
+        "count": 39,
+        "targets": [
+          [
+            9,
+            "吉利汽车",
+            "金刚",
+            3662,
+            "3.0573"
+          ]
+        ]
+      }
+    },
+    "soc46664": {
+      "url": "https://www.so.car/news/46664/",
+      "status": 200,
+      "final": "https://www.so.car/news/46664/",
+      "fetched": "2026-12-22T11:50:51+08:00",
+      "sha256": "475619ebc678c8c4f8bdc1aba40e9bba2557637c74e1ec7da3a9ecc8df3aac50",
+      "detail": {
+        "title": "2015年7月SUV销量 - So.Car",
+        "month": "2015-07",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年7月销量（万辆）",
+          "2015年7月累计销量（万辆）"
+        ],
+        "count": 64,
+        "targets": [
+          [
+            4,
+            "一汽丰田",
+            "RAV4荣放",
+            11715,
+            "5.8839"
+          ],
+          [
+            28,
+            "一汽丰田",
+            "普拉多",
+            2471,
+            "1.0215"
+          ]
+        ]
+      }
+    },
+    "soc46671": {
+      "url": "https://www.so.car/news/46671/",
+      "status": 200,
+      "final": "https://www.so.car/news/46671/",
+      "fetched": "2026-12-22T11:51:53+08:00",
+      "sha256": "3cef873705c6298fb45304304d65ed98f706aedfab8fe8f98f8aace60c7d205f",
+      "detail": {
+        "title": "2015年7月A0-Sedan销量 - So.Car",
+        "month": "2015-07",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年7月销量（万辆）",
+          "2015年7月累计销量（万辆）"
+        ],
+        "count": 39,
+        "targets": [
+          [
+            9,
+            "吉利汽车",
+            "金刚",
+            2384,
+            "3.2957"
+          ]
+        ]
+      }
+    },
+    "soc46684": {
+      "url": "https://www.so.car/news/46684/",
+      "status": 200,
+      "final": "https://www.so.car/news/46684/",
+      "fetched": "2026-12-22T11:50:59+08:00",
+      "sha256": "c24e4fec5b7b3e369be8acc2057d40167b72e368c6ee52da5ed0da8ccd237a98",
+      "detail": {
+        "title": "2015年8月SUV销量 - So.Car",
+        "month": "2015-08",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年8月销量（万辆）",
+          "2015年8月累计销量（万辆）"
+        ],
+        "count": 67,
+        "targets": [
+          [
+            12,
+            "一汽丰田",
+            "RAV4荣放",
+            8475,
+            "6.7314"
+          ],
+          [
+            37,
+            "一汽丰田",
+            "普拉多",
+            2291,
+            "1.2506"
+          ]
+        ]
+      }
+    },
+    "soc46693": {
+      "url": "https://www.so.car/news/46693/",
+      "status": 200,
+      "final": "https://www.so.car/news/46693/",
+      "fetched": "2026-12-22T12:11:05+08:00",
+      "sha256": "5b5ede8c43ce5c3c9462880ac206ad08b891099029e626e12af9c294eb50e726",
+      "detail": {
+        "title": "2015年8月A00-Sedan销量 - So.Car",
+        "month": "2015-08",
+        "header": [
+          "A00-Sedan",
+          "厂商",
+          "车型",
+          "2015年8月销量（万辆）",
+          "2015年8月累计销量（万辆）"
+        ],
+        "count": 12,
+        "targets": [
+          [
+            6,
+            "众泰汽车",
+            "江南TT",
+            536,
+            "0.6502"
+          ]
+        ]
+      }
+    },
+    "soc46691": {
+      "url": "https://www.so.car/news/46691/",
+      "status": 200,
+      "final": "https://www.so.car/news/46691/",
+      "fetched": "2026-12-22T12:00:32+08:00",
+      "sha256": "0802638d63c3b7646dbdee702f2d48440860dbaeb09c07a0571d460b9d541eaf",
+      "detail": {
+        "title": "2015年8月A0-Sedan销量 - So.Car",
+        "month": "2015-08",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年8月销量（万辆）",
+          "2015年8月累计销量（万辆）"
+        ],
+        "count": 39,
+        "targets": [
+          [
+            9,
+            "吉利汽车",
+            "金刚",
+            3756,
+            "3.6713"
+          ]
+        ]
+      }
+    },
+    "soc46704": {
+      "url": "https://www.so.car/news/46704/",
+      "status": 200,
+      "final": "https://www.so.car/news/46704/",
+      "fetched": "2026-12-22T11:51:07+08:00",
+      "sha256": "66a82ca6dcab2cdc674bf640103be5de6fedb73d933334a7b36568df6e3e9916",
+      "detail": {
+        "title": "2015年9月SUV销量 - So.Car",
+        "month": "2015-09",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年9月销量（万辆）",
+          "2015年9月累计销量（万辆）"
+        ],
+        "count": 68,
+        "targets": [
+          [
+            10,
+            "一汽丰田",
+            "RAV4荣放",
+            12638,
+            "7.9952"
+          ],
+          [
+            43,
+            "一汽丰田",
+            "普拉多",
+            2229,
+            "1.4735"
+          ]
+        ]
+      }
+    },
+    "soc46711": {
+      "url": "https://www.so.car/news/46711/",
+      "status": 200,
+      "final": "https://www.so.car/news/46711/",
+      "fetched": "2026-12-22T12:00:43+08:00",
+      "sha256": "d025b1c16c1a1515c9da634a3a0ed1c0e9235cd333ac469646c64c6d3393b378",
+      "detail": {
+        "title": "2015年9月A0-Sedan销量 - So.Car",
+        "month": "2015-09",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年9月销量（万辆）",
+          "2015年9月累计销量（万辆）"
+        ],
+        "count": 39,
+        "targets": [
+          [
+            8,
+            "吉利汽车",
+            "金刚",
+            5029,
+            "4.1742"
+          ]
+        ]
+      }
+    },
+    "soc46724": {
+      "url": "https://www.so.car/news/46724/",
+      "status": 200,
+      "final": "https://www.so.car/news/46724/",
+      "fetched": "2026-12-22T11:51:14+08:00",
+      "sha256": "df32e49be58f75566c6be78a443a2c0d6e4b5945c308d53a565c362aab78f9bf",
+      "detail": {
+        "title": "2015年10月SUV销量 - So.Car",
+        "month": "2015-10",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年10月销量（万辆）",
+          "2015年10月累计销量（万辆）"
+        ],
+        "count": 74,
+        "targets": [
+          [
+            18,
+            "一汽丰田",
+            "RAV4荣放",
+            9616,
+            "8.9568"
+          ],
+          [
+            46,
+            "一汽丰田",
+            "普拉多",
+            2400,
+            "1.7135"
+          ]
+        ]
+      }
+    },
+    "soc46731": {
+      "url": "https://www.so.car/news/46731/",
+      "status": 200,
+      "final": "https://www.so.car/news/46731/",
+      "fetched": "2026-12-22T12:00:55+08:00",
+      "sha256": "48589822e953cb9afa962b3adcc39ef3ce73173cbda4ddfcc9de0e2e44d441e2",
+      "detail": {
+        "title": "2015年10月A0-Sedan销量 - So.Car",
+        "month": "2015-10",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年10月销量（万辆）",
+          "2015年10月累计销量（万辆）"
+        ],
+        "count": 38,
+        "targets": [
+          [
+            9,
+            "吉利汽车",
+            "金刚",
+            3914,
+            "4.5656"
+          ]
+        ]
+      }
+    },
+    "soc46744": {
+      "url": "https://www.so.car/news/46744/",
+      "status": 200,
+      "final": "https://www.so.car/news/46744/",
+      "fetched": "2026-12-22T11:51:20+08:00",
+      "sha256": "951f028c4499972cef502475e8d8391c05d6709c7bebd520c344492cd18dc8d3",
+      "detail": {
+        "title": "2015年11月SUV销量 - So.Car",
+        "month": "2015-11",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年11月销量（万辆）",
+          "2015年11月累计销量（万辆）"
+        ],
+        "count": 79,
+        "targets": [
+          [
+            11,
+            "一汽丰田",
+            "RAV4荣放",
+            13721,
+            "10.3289"
+          ],
+          [
+            46,
+            "一汽丰田",
+            "普拉多",
+            3144,
+            "2.0279"
+          ]
+        ]
+      }
+    },
+    "soc46751": {
+      "url": "https://www.so.car/news/46751/",
+      "status": 200,
+      "final": "https://www.so.car/news/46751/",
+      "fetched": "2026-12-22T11:51:41+08:00",
+      "sha256": "bf0315229475e2fde9e4657d12e1c74a5ada169b8c51c527910c60c27628d914",
+      "detail": {
+        "title": "2015年11月A0-Sedan销量 - So.Car",
+        "month": "2015-11",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年11月销量（万辆）",
+          "2015年11月累计销量（万辆）"
+        ],
+        "count": 39,
+        "targets": [
+          [
+            10,
+            "吉利汽车",
+            "金刚",
+            4639,
+            "5.0295"
+          ]
+        ]
+      }
+    },
+    "soc46758": {
+      "url": "https://www.so.car/news/46758/",
+      "status": 200,
+      "final": "https://www.so.car/news/46758/",
+      "fetched": "2026-12-22T11:50:53+08:00",
+      "sha256": "c6e73b5ed520bae0764aa9ea42e520f1d8781569fd39722efb0cba56a2a8fc33",
+      "detail": {
+        "title": "2015年11月C-Sedan销量 - So.Car",
+        "month": "2015-11",
+        "header": [
+          "C-Sedan",
+          "厂商",
+          "车型",
+          "2015年11月销量（万辆）",
+          "2015年11月累计销量（万辆）"
+        ],
+        "count": 5,
+        "targets": []
+      }
+    },
+    "soc46764": {
+      "url": "https://www.so.car/news/46764/",
+      "status": 200,
+      "final": "https://www.so.car/news/46764/",
+      "fetched": "2026-12-22T11:51:26+08:00",
+      "sha256": "d0c2069a0ed1cba967463659d80cf1721e52548cc8e7492feab9635edc884774",
+      "detail": {
+        "title": "2015年12月SUV销量 - So.Car",
+        "month": "2015-12",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2015年12月销量（万辆）",
+          "2015年12月累计销量（万辆）"
+        ],
+        "count": 79,
+        "targets": [
+          [
+            14,
+            "一汽丰田",
+            "RAV4荣放",
+            13442,
+            "11.6731"
+          ],
+          [
+            50,
+            "一汽丰田",
+            "普拉多",
+            3452,
+            "2.3731"
+          ]
+        ]
+      }
+    },
+    "soc46771": {
+      "url": "https://www.so.car/news/46771/",
+      "status": 200,
+      "final": "https://www.so.car/news/46771/",
+      "fetched": "2026-12-22T11:54:21+08:00",
+      "sha256": "ffb042d26e11ca7ae9ef625c95fb4a69a187fc11ea82409955fcef38c2be314d",
+      "detail": {
+        "title": "2015年12月A0-Sedan销量 - So.Car",
+        "month": "2015-12",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2015年12月销量（万辆）",
+          "2015年12月累计销量（万辆）"
+        ],
+        "count": 37,
+        "targets": [
+          [
+            10,
+            "吉利汽车",
+            "金刚",
+            5140,
+            "5.5435"
+          ]
+        ]
+      }
+    },
+    "soc46784": {
+      "url": "https://www.so.car/news/46784/",
+      "status": 200,
+      "final": "https://www.so.car/news/46784/",
+      "fetched": "2026-12-22T11:51:32+08:00",
+      "sha256": "6701a38e01b473b647d5647f665377910686f793dad4f04afde98ad2ec3f0a9f",
+      "detail": {
+        "title": "2016年1月SUV销量 - So.Car",
+        "month": "2016-01",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年1月销量（万辆）",
+          "2016年1月累计销量（万辆）"
+        ],
+        "count": 78,
+        "targets": [
+          [
+            30,
+            "一汽丰田",
+            "RAV4荣放",
+            7812,
+            "0.7812"
+          ],
+          [
+            48,
+            "一汽丰田",
+            "普拉多",
+            2495,
+            "0.2495"
+          ]
+        ]
+      }
+    },
+    "soc46791": {
+      "url": "https://www.so.car/news/46791/",
+      "status": 200,
+      "final": "https://www.so.car/news/46791/",
+      "fetched": "2026-12-22T12:01:01+08:00",
+      "sha256": "f86bddb8eb049474d4f3c61393276c6b909982e7fb0a0cef740e705de8f4047d",
+      "detail": {
+        "title": "2016年1月A0-Sedan销量 - So.Car",
+        "month": "2016-01",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年1月销量（万辆）",
+          "2016年1月累计销量（万辆）"
+        ],
+        "count": 35,
+        "targets": [
+          [
+            5,
+            "吉利汽车",
+            "金刚",
+            10522,
+            "1.0522"
+          ]
+        ]
+      }
+    },
+    "soc46804": {
+      "url": "https://www.so.car/news/46804/",
+      "status": 200,
+      "final": "https://www.so.car/news/46804/",
+      "fetched": "2026-12-22T11:51:37+08:00",
+      "sha256": "ceebd593e441fcf338f539eeb8408b00bef2863b90f45bb43a57227f4729c628",
+      "detail": {
+        "title": "2016年2月SUV销量 - So.Car",
+        "month": "2016-02",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年2月销量（万辆）",
+          "2016年2月累计销量（万辆）"
+        ],
+        "count": 80,
+        "targets": [
+          [
+            17,
+            "一汽丰田",
+            "RAV4荣放",
+            6830,
+            "1.4642"
+          ],
+          [
+            48,
+            "一汽丰田",
+            "普拉多",
+            1704,
+            "0.4199"
+          ]
+        ]
+      }
+    },
+    "soc46813": {
+      "url": "https://www.so.car/news/46813/",
+      "status": 200,
+      "final": "https://www.so.car/news/46813/",
+      "fetched": "2026-12-22T12:11:13+08:00",
+      "sha256": "5983858d7a50b689f68cfb0b9bbfdd4dde6e746db50d767b2b72b3dba8022a3c",
+      "detail": {
+        "title": "2016年2月A00-Sedan销量 - So.Car",
+        "month": "2016-02",
+        "header": [
+          "A00-Sedan",
+          "厂商",
+          "车型",
+          "2016年2月销量（万辆）",
+          "2016年2月累计销量（万辆）"
+        ],
+        "count": 12,
+        "targets": [
+          [
+            8,
+            "众泰汽车",
+            "江南TT",
+            379,
+            "0.0940"
+          ]
+        ]
+      }
+    },
+    "soc46811": {
+      "url": "https://www.so.car/news/46811/",
+      "status": 200,
+      "final": "https://www.so.car/news/46811/",
+      "fetched": "2026-12-22T12:01:06+08:00",
+      "sha256": "6bcc5de53eb98a06f34095ddc283ea8eb16062895c5271fe99ab55a2b5aabd48",
+      "detail": {
+        "title": "2016年2月A0-Sedan销量 - So.Car",
+        "month": "2016-02",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年2月销量（万辆）",
+          "2016年2月累计销量（万辆）"
+        ],
+        "count": 35,
+        "targets": [
+          [
+            7,
+            "吉利汽车",
+            "金刚",
+            4820,
+            "1.5342"
+          ]
+        ]
+      }
+    },
+    "soc46808": {
+      "url": "https://www.so.car/news/46808/",
+      "status": 200,
+      "final": "https://www.so.car/news/46808/",
+      "fetched": "2026-12-22T12:01:13+08:00",
+      "sha256": "b25d82d124054519505c6282dece4d8131e700ad5a5f2a64312dd2143f27944b",
+      "detail": {
+        "title": "2016年2月A-Sedan销量 - So.Car",
+        "month": "2016-02",
+        "header": [
+          "A-Sedan",
+          "厂商",
+          "车型",
+          "2016年2月销量（万辆）",
+          "2016年2月累计销量（万辆）"
+        ],
+        "count": 90,
+        "targets": [
+          [
+            8,
+            "上汽通用雪佛兰",
+            "科鲁兹",
+            15697,
+            "3.9989"
+          ]
+        ]
+      }
+    },
+    "soc46824": {
+      "url": "https://www.so.car/news/46824/",
+      "status": 200,
+      "final": "https://www.so.car/news/46824/",
+      "fetched": "2026-12-22T11:51:44+08:00",
+      "sha256": "9c2e6de1be3f3d78569145de612a80a0650fee905aa002f4ae4ac29f4271180a",
+      "detail": {
+        "title": "2016年3月SUV销量 - So.Car",
+        "month": "2016-03",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年3月销量（万辆）",
+          "2016年3月累计销量（万辆）"
+        ],
+        "count": 83,
+        "targets": [
+          [
+            17,
+            "一汽丰田",
+            "RAV4荣放",
+            10338,
+            "2.4980"
+          ],
+          [
+            43,
+            "一汽丰田",
+            "普拉多",
+            3144,
+            "0.7343"
+          ]
+        ]
+      }
+    },
+    "soc46833": {
+      "url": "https://www.so.car/news/46833/",
+      "status": 200,
+      "final": "https://www.so.car/news/46833/",
+      "fetched": "2026-12-22T12:11:19+08:00",
+      "sha256": "a438ce80cec79284d6f01b38b302b3f1862bb000f6a96fbe7efaa591e979adfb",
+      "detail": {
+        "title": "2016年3月A00-Sedan销量 - So.Car",
+        "month": "2016-03",
+        "header": [
+          "A00-Sedan",
+          "厂商",
+          "车型",
+          "2016年3月销量（万辆）",
+          "2016年3月累计销量（万辆）"
+        ],
+        "count": 12,
+        "targets": [
+          [
+            6,
+            "众泰汽车",
+            "江南TT",
+            834,
+            "0.1774"
+          ]
+        ]
+      }
+    },
+    "soc46831": {
+      "url": "https://www.so.car/news/46831/",
+      "status": 200,
+      "final": "https://www.so.car/news/46831/",
+      "fetched": "2026-12-22T12:01:18+08:00",
+      "sha256": "f628db1d725ed75facf2638e803fa99e2578203d2929befe60fea7a858a2502d",
+      "detail": {
+        "title": "2016年3月A0-Sedan销量 - So.Car",
+        "month": "2016-03",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年3月销量（万辆）",
+          "2016年3月累计销量（万辆）"
+        ],
+        "count": 33,
+        "targets": [
+          [
+            6,
+            "吉利汽车",
+            "金刚",
+            6984,
+            "2.2326"
+          ]
+        ]
+      }
+    },
+    "soc46828": {
+      "url": "https://www.so.car/news/46828/",
+      "status": 200,
+      "final": "https://www.so.car/news/46828/",
+      "fetched": "2026-12-22T11:52:40+08:00",
+      "sha256": "4da90f24196131ea5a5b8c0a26d730f69ee409701109138a90204ae0eff91608",
+      "detail": {
+        "title": "2016年3月A-Sedan销量 - So.Car",
+        "month": "2016-03",
+        "header": [
+          "A-Sedan",
+          "厂商",
+          "车型",
+          "2016年3月销量（万辆）",
+          "2016年3月累计销量（万辆）"
+        ],
+        "count": 89,
+        "targets": [
+          [
+            14,
+            "上汽通用雪佛兰",
+            "科鲁兹",
+            16558,
+            "5.6547"
+          ]
+        ]
+      }
+    },
+    "soc46844": {
+      "url": "https://www.so.car/news/46844/",
+      "status": 200,
+      "final": "https://www.so.car/news/46844/",
+      "fetched": "2026-12-22T11:51:50+08:00",
+      "sha256": "44d78e795edf86abeb261532a9a828d9446d7898ec472826312ccf0ca80312c0",
+      "detail": {
+        "title": "2016年4月SUV销量 - So.Car",
+        "month": "2016-04",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年4月销量（万辆）",
+          "2016年4月累计销量（万辆）"
+        ],
+        "count": 89,
+        "targets": [
+          [
+            16,
+            "一汽丰田",
+            "RAV4荣放",
+            9504,
+            "3.4484"
+          ],
+          [
+            45,
+            "一汽丰田",
+            "普拉多",
+            2535,
+            "0.9878"
+          ]
+        ]
+      }
+    },
+    "soc46851": {
+      "url": "https://www.so.car/news/46851/",
+      "status": 200,
+      "final": "https://www.so.car/news/46851/",
+      "fetched": "2026-12-22T11:52:25+08:00",
+      "sha256": "745ae41d5540d765c8f2c96471b7b0e779bf1aa0ccffca084696e4fb5cc4824c",
+      "detail": {
+        "title": "2016年4月A0-Sedan销量 - So.Car",
+        "month": "2016-04",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年4月销量（万辆）",
+          "2016年4月累计销量（万辆）"
+        ],
+        "count": 35,
+        "targets": [
+          [
+            8,
+            "吉利汽车",
+            "金刚",
+            4655,
+            "2.6981"
+          ]
+        ]
+      }
+    },
+    "soc46848": {
+      "url": "https://www.so.car/news/46848/",
+      "status": 200,
+      "final": "https://www.so.car/news/46848/",
+      "fetched": "2026-12-22T11:51:21+08:00",
+      "sha256": "65612e6bbd5058af02e8784a3922318b9b45edfdb9fe6e2e0d835f1844500286",
+      "detail": {
+        "title": "2016年4月A-Sedan销量 - So.Car",
+        "month": "2016-04",
+        "header": [
+          "A-Sedan",
+          "厂商",
+          "车型",
+          "2016年4月销量（万辆）",
+          "2016年4月累计销量（万辆）"
+        ],
+        "count": 92,
+        "targets": [
+          [
+            14,
+            "上汽通用雪佛兰",
+            "科鲁兹",
+            14236,
+            "7.0783"
+          ]
+        ]
+      }
+    },
+    "soc46864": {
+      "url": "https://www.so.car/news/46864/",
+      "status": 200,
+      "final": "https://www.so.car/news/46864/",
+      "fetched": "2026-12-22T11:51:58+08:00",
+      "sha256": "ca7d6978b5b94c31aa918d21dd556a6bcad410472029204529c7e560b9b4a67b",
+      "detail": {
+        "title": "2016年5月SUV销量 - So.Car",
+        "month": "2016-05",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年5月销量（万辆）",
+          "2016年5月累计销量（万辆）"
+        ],
+        "count": 88,
+        "targets": [
+          [
+            18,
+            "一汽丰田",
+            "RAV4荣放",
+            9900,
+            "4.4384"
+          ],
+          [
+            48,
+            "一汽丰田",
+            "普拉多",
+            2746,
+            "1.2624"
+          ]
+        ]
+      }
+    },
+    "soc46871": {
+      "url": "https://www.so.car/news/46871/",
+      "status": 200,
+      "final": "https://www.so.car/news/46871/",
+      "fetched": "2026-12-22T11:51:59+08:00",
+      "sha256": "1de14b57188088e9b7703ddab51a9c9c6027ed5ffd7a17d9babbe8013af14c00",
+      "detail": {
+        "title": "2016年5月A0-Sedan销量 - So.Car",
+        "month": "2016-05",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年5月销量（万辆）",
+          "2016年5月累计销量（万辆）"
+        ],
+        "count": 31,
+        "targets": [
+          [
+            8,
+            "吉利汽车",
+            "金刚",
+            4320,
+            "3.1301"
+          ]
+        ]
+      }
+    },
+    "soc46868": {
+      "url": "https://www.so.car/news/46868/",
+      "status": 200,
+      "final": "https://www.so.car/news/46868/",
+      "fetched": "2026-12-22T12:01:24+08:00",
+      "sha256": "7a1b843c596f7790e6f96053eafb5bdabd38466516d78fbb15b37548f0a70333",
+      "detail": {
+        "title": "2016年5月A-Sedan销量 - So.Car",
+        "month": "2016-05",
+        "header": [
+          "A-Sedan",
+          "厂商",
+          "车型",
+          "2016年5月销量（万辆）",
+          "2016年5月累计销量（万辆）"
+        ],
+        "count": 91,
+        "targets": [
+          [
+            10,
+            "上汽通用雪佛兰",
+            "科鲁兹",
+            16667,
+            "8.7450"
+          ]
+        ]
+      }
+    },
+    "soc46884": {
+      "url": "https://www.so.car/news/46884/",
+      "status": 200,
+      "final": "https://www.so.car/news/46884/",
+      "fetched": "2026-12-22T11:52:03+08:00",
+      "sha256": "e25aa544dcae3d13e7cb99bfc3d9cf2ad2415c7f6cc969628989040f8e558d1b",
+      "detail": {
+        "title": "2016年6月SUV销量 - So.Car",
+        "month": "2016-06",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年6月销量（万辆）",
+          "2016年6月累计销量（万辆）"
+        ],
+        "count": 87,
+        "targets": [
+          [
+            21,
+            "一汽丰田",
+            "RAV4荣放",
+            7902,
+            "5.2286"
+          ],
+          [
+            48,
+            "一汽丰田",
+            "普拉多",
+            2716,
+            "1.5340"
+          ]
+        ]
+      }
+    },
+    "soc46891": {
+      "url": "https://www.so.car/news/46891/",
+      "status": 200,
+      "final": "https://www.so.car/news/46891/",
+      "fetched": "2026-12-22T11:52:34+08:00",
+      "sha256": "b7217586956576eb9edc5af5f94723ac9de27f2b27609e9719533d17d530ce72",
+      "detail": {
+        "title": "2016年6月A0-Sedan销量 - So.Car",
+        "month": "2016-06",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年6月销量（万辆）",
+          "2016年6月累计销量（万辆）"
+        ],
+        "count": 32,
+        "targets": [
+          [
+            8,
+            "吉利汽车",
+            "金刚",
+            3680,
+            "3.4981"
+          ]
+        ]
+      }
+    },
+    "soc46904": {
+      "url": "https://www.so.car/news/46904/",
+      "status": 200,
+      "final": "https://www.so.car/news/46904/",
+      "fetched": "2026-12-22T11:52:09+08:00",
+      "sha256": "84a9237dea3a7986e9f26fecfa67bf2c0f5381410bf4aab647991bc73ceb4abc",
+      "detail": {
+        "title": "2016年7月SUV销量 - So.Car",
+        "month": "2016-07",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年7月销量（万辆）",
+          "2016年7月累计销量（万辆）"
+        ],
+        "count": 90,
+        "targets": [
+          [
+            22,
+            "一汽丰田",
+            "RAV4荣放",
+            6437,
+            "5.8723"
+          ],
+          [
+            42,
+            "一汽丰田",
+            "普拉多",
+            3328,
+            "1.8668"
+          ]
+        ]
+      }
+    },
+    "soc46911": {
+      "url": "https://www.so.car/news/46911/",
+      "status": 200,
+      "final": "https://www.so.car/news/46911/",
+      "fetched": "2026-12-22T11:52:08+08:00",
+      "sha256": "567e9cb39002fd3930303d4f795f3154930f95eae0c04cc52209737bfd66690f",
+      "detail": {
+        "title": "2016年7月A0-Sedan销量 - So.Car",
+        "month": "2016-07",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年7月销量（万辆）",
+          "2016年7月累计销量（万辆）"
+        ],
+        "count": 31,
+        "targets": [
+          [
+            8,
+            "吉利汽车",
+            "金刚",
+            2534,
+            "3.7515"
+          ]
+        ]
+      }
+    },
+    "soc46924": {
+      "url": "https://www.so.car/news/46924/",
+      "status": 200,
+      "final": "https://www.so.car/news/46924/",
+      "fetched": "2026-12-22T11:52:49+08:00",
+      "sha256": "fff7dcfde8a4142d519050cd119bdd744e01f1fa4ce786f3b7b5af9f2e3f61e0",
+      "detail": {
+        "title": "2016年8月SUV销量 - So.Car",
+        "month": "2016-08",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年8月销量（万辆）",
+          "2016年8月累计销量（万辆）"
+        ],
+        "count": 93,
+        "targets": [
+          [
+            14,
+            "一汽丰田",
+            "RAV4荣放",
+            10518,
+            "6.9241"
+          ],
+          [
+            47,
+            "一汽丰田",
+            "普拉多",
+            3558,
+            "2.2226"
+          ]
+        ]
+      }
+    },
+    "soc46933": {
+      "url": "https://www.so.car/news/46933/",
+      "status": 200,
+      "final": "https://www.so.car/news/46933/",
+      "fetched": "2026-12-22T12:11:25+08:00",
+      "sha256": "6a9fad97b9a0e544eed073220648b69230843b63623035e20aceedf421c2030e",
+      "detail": {
+        "title": "2016年8月A00-Sedan销量 - So.Car",
+        "month": "2016-08",
+        "header": [
+          "A00-Sedan",
+          "厂商",
+          "车型",
+          "2016年8月销量（万辆）",
+          "2016年8月累计销量（万辆）"
+        ],
+        "count": 12,
+        "targets": [
+          [
+            7,
+            "众泰汽车",
+            "江南TT",
+            538,
+            "0.4538"
+          ]
+        ]
+      }
+    },
+    "soc46931": {
+      "url": "https://www.so.car/news/46931/",
+      "status": 200,
+      "final": "https://www.so.car/news/46931/",
+      "fetched": "2026-12-22T12:01:33+08:00",
+      "sha256": "acefdea03323e57d219bdc3822c7df5b808526a04172196ac7578d02b9adef2f",
+      "detail": {
+        "title": "2016年8月A0-Sedan销量 - So.Car",
+        "month": "2016-08",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年8月销量（万辆）",
+          "2016年8月累计销量（万辆）"
+        ],
+        "count": 28,
+        "targets": [
+          [
+            9,
+            "吉利汽车",
+            "金刚",
+            2200,
+            "3.9715"
+          ]
+        ]
+      }
+    },
+    "soc46928": {
+      "url": "https://www.so.car/news/46928/",
+      "status": 200,
+      "final": "https://www.so.car/news/46928/",
+      "fetched": "2026-12-22T11:52:14+08:00",
+      "sha256": "8ef12a01b76478b7c82690e86dc617be0a5d3d75ab2943776d6a6ac6a088428a",
+      "detail": {
+        "title": "2016年8月A-Sedan销量 - So.Car",
+        "month": "2016-08",
+        "header": [
+          "A-Sedan",
+          "厂商",
+          "车型",
+          "2016年8月销量（万辆）",
+          "2016年8月累计销量（万辆）"
+        ],
+        "count": 90,
+        "targets": [
+          [
+            11,
+            "上汽通用雪佛兰",
+            "科鲁兹",
+            18708,
+            "14.3125"
+          ]
+        ]
+      }
+    },
+    "soc46944": {
+      "url": "https://www.so.car/news/46944/",
+      "status": 200,
+      "final": "https://www.so.car/news/46944/",
+      "fetched": "2026-12-22T11:52:26+08:00",
+      "sha256": "b54333cea778e4dd853972157accd7ff0763ee98b0def32f0bbe402d0f44f646",
+      "detail": {
+        "title": "2016年9月SUV销量 - So.Car",
+        "month": "2016-09",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年9月销量（万辆）",
+          "2016年9月累计销量（万辆）"
+        ],
+        "count": 93,
+        "targets": [
+          [
+            20,
+            "一汽丰田",
+            "RAV4荣放",
+            10429,
+            "7.9670"
+          ],
+          [
+            51,
+            "一汽丰田",
+            "普拉多",
+            3737,
+            "2.5963"
+          ]
+        ]
+      }
+    },
+    "soc46951": {
+      "url": "https://www.so.car/news/46951/",
+      "status": 200,
+      "final": "https://www.so.car/news/46951/",
+      "fetched": "2026-12-22T12:01:38+08:00",
+      "sha256": "a8f54a64102d2cae5da60d88ea3842a3a5fd2b8333120d71979ce144b02d9d3e",
+      "detail": {
+        "title": "2016年9月A0-Sedan销量 - So.Car",
+        "month": "2016-09",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年9月销量（万辆）",
+          "2016年9月累计销量（万辆）"
+        ],
+        "count": 29,
+        "targets": [
+          [
+            9,
+            "吉利汽车",
+            "金刚",
+            3100,
+            "4.2815"
+          ]
+        ]
+      }
+    },
+    "soc46964": {
+      "url": "https://www.so.car/news/46964/",
+      "status": 200,
+      "final": "https://www.so.car/news/46964/",
+      "fetched": "2026-12-22T11:54:34+08:00",
+      "sha256": "a1a2a23ae28d4911f9b6c4ea821dd29be9f1460fe6a5253b18afa4e98860a669",
+      "detail": {
+        "title": "2016年10月SUV销量 - So.Car",
+        "month": "2016-10",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年10月销量（万辆）",
+          "2016年10月累计销量（万辆）"
+        ],
+        "count": 94,
+        "targets": [
+          [
+            20,
+            "一汽丰田",
+            "RAV4荣放",
+            10904,
+            "9.0574"
+          ],
+          [
+            57,
+            "一汽丰田",
+            "普拉多",
+            2997,
+            "2.8960"
+          ]
+        ]
+      }
+    },
+    "soc46971": {
+      "url": "https://www.so.car/news/46971/",
+      "status": 200,
+      "final": "https://www.so.car/news/46971/",
+      "fetched": "2026-12-22T12:01:43+08:00",
+      "sha256": "ada04c9b90f9e7a89065da25083bf40e0bfd07619bda4cab36d1da1c08efacb7",
+      "detail": {
+        "title": "2016年10月A0-Sedan销量 - So.Car",
+        "month": "2016-10",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年10月销量（万辆）",
+          "2016年10月累计销量（万辆）"
+        ],
+        "count": 28,
+        "targets": [
+          [
+            8,
+            "吉利汽车",
+            "金刚",
+            5238,
+            "4.8053"
+          ]
+        ]
+      }
+    },
+    "soc46984": {
+      "url": "https://www.so.car/news/46984/",
+      "status": 200,
+      "final": "https://www.so.car/news/46984/",
+      "fetched": "2026-12-22T11:52:45+08:00",
+      "sha256": "5ff254008266440b109a40be960903900d1cda018e30e5bf864a00370ba7e41c",
+      "detail": {
+        "title": "2016年11月SUV销量 - So.Car",
+        "month": "2016-11",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年11月销量（万辆）",
+          "2016年11月累计销量（万辆）"
+        ],
+        "count": 95,
+        "targets": [
+          [
+            16,
+            "一汽丰田",
+            "RAV4荣放",
+            13624,
+            "10.4198"
+          ],
+          [
+            50,
+            "一汽丰田",
+            "普拉多",
+            4236,
+            "3.3196"
+          ]
+        ]
+      }
+    },
+    "soc46991": {
+      "url": "https://www.so.car/news/46991/",
+      "status": 200,
+      "final": "https://www.so.car/news/46991/",
+      "fetched": "2026-12-22T12:01:49+08:00",
+      "sha256": "6d6ed5db73de61a8946dcaa47f4ce22dcec0a9a234684d3ee033123f384881cb",
+      "detail": {
+        "title": "2016年11月A0-Sedan销量 - So.Car",
+        "month": "2016-11",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年11月销量（万辆）",
+          "2016年11月累计销量（万辆）"
+        ],
+        "count": 24,
+        "targets": [
+          [
+            8,
+            "吉利汽车",
+            "金刚",
+            4208,
+            "5.2261"
+          ]
+        ]
+      }
+    },
+    "soc47004": {
+      "url": "https://www.so.car/news/47004/",
+      "status": 200,
+      "final": "https://www.so.car/news/47004/",
+      "fetched": "2026-12-22T12:02:00+08:00",
+      "sha256": "b8f22c863f82d874e59926fdc02bd1f83b6b4419e1be7dfa60ee5ab2a622f942",
+      "detail": {
+        "title": "2016年12月SUV销量 - So.Car",
+        "month": "2016-12",
+        "header": [
+          "SUV",
+          "厂商",
+          "车型",
+          "2016年12月销量（万辆）",
+          "2016年12月累计销量（万辆）"
+        ],
+        "count": 94,
+        "targets": [
+          [
+            19,
+            "一汽丰田",
+            "RAV4荣放",
+            12191,
+            "11.6389"
+          ],
+          [
+            57,
+            "一汽丰田",
+            "普拉多",
+            3894,
+            "3.7090"
+          ]
+        ]
+      }
+    },
+    "soc47011": {
+      "url": "https://www.so.car/news/47011/",
+      "status": 200,
+      "final": "https://www.so.car/news/47011/",
+      "fetched": "2026-12-22T11:54:27+08:00",
+      "sha256": "cba8cb7f60062a2c9ae5eebd56de52fcd64bea1d53cd6749483aca3b5348b083",
+      "detail": {
+        "title": "2016年12月A0-Sedan销量 - So.Car",
+        "month": "2016-12",
+        "header": [
+          "A0-Sedan",
+          "厂商",
+          "车型",
+          "2016年12月销量（万辆）",
+          "2016年12月累计销量（万辆）"
+        ],
+        "count": 20,
+        "targets": [
+          [
+            6,
+            "吉利汽车",
+            "金刚",
+            8805,
+            "6.1066"
+          ]
+        ]
+      }
+    },
+    "soc47008": {
+      "url": "https://www.so.car/news/47008/",
+      "status": 200,
+      "final": "https://www.so.car/news/47008/",
+      "fetched": "2026-12-22T12:01:55+08:00",
+      "sha256": "33151cb19121f5292e59b364c49d20c29d39ce57dc00aa0341ccad92a3719c80",
+      "detail": {
+        "title": "2016年12月A-Sedan销量 - So.Car",
+        "month": "2016-12",
+        "header": [
+          "A-Sedan",
+          "厂商",
+          "车型",
+          "2016年12月销量（万辆）",
+          "2016年12月累计销量（万辆）"
+        ],
+        "count": 89,
+        "targets": [
+          [
+            22,
+            "上汽通用雪佛兰",
+            "科鲁兹",
+            10942,
+            "18.9106"
+          ]
+        ]
+      }
+    },
+    "cfrav4": {
+      "url": "https://carfigures.com/china-market-brand/toyota/rav4",
+      "status": 200,
+      "final": "https://carfigures.com/china-market-brand/toyota/rav4",
+      "fetched": "2026-12-22T11:52:59+08:00",
+      "sha256": "14b185973589aeb4c94f0223b644de5854f889b4cafd935f6ea3d73644cf482f",
+      "detail": {
+        "title": "Toyota RAV4 Sales Figures (China) | CarFigures",
+        "monthly": {
+          "2015": [
+            3132,
+            5540,
+            9060,
+            9196,
+            10189,
+            10007,
+            11715,
+            8475,
+            12638,
+            9616,
+            13721,
+            13442
+          ],
+          "2016": [
+            7812,
+            6830,
+            10338,
+            9504,
+            9900,
+            7902,
+            6437,
+            10518,
+            10429,
+            10904,
+            13624,
+            12191
+          ]
+        }
+      }
+    },
+    "cfprado": {
+      "url": "https://carfigures.com/china-market-brand/toyota/prado",
+      "status": 200,
+      "final": "https://carfigures.com/china-market-brand/toyota/prado",
+      "fetched": "2026-12-22T11:53:20+08:00",
+      "sha256": "c02d4dbdfe58ecfe20b8c302df5b2f7994a7361695ee76ecaafc6b21b62756c2",
+      "detail": {
+        "title": "Toyota Prado Sales Figures (China) | CarFigures",
+        "monthly": {
+          "2015": [
+            298,
+            307,
+            839,
+            1506,
+            2683,
+            2111,
+            2471,
+            2291,
+            2229,
+            2400,
+            3144,
+            3452
+          ],
+          "2016": [
+            2495,
+            1704,
+            3144,
+            2535,
+            2746,
+            2716,
+            3328,
+            3558,
+            3737,
+            2997,
+            4236,
+            3894
+          ]
+        }
+      }
+    },
+    "cfs80l": {
+      "url": "https://carfigures.com/china-market-brand/volvo/s80l",
+      "status": 200,
+      "final": "https://carfigures.com/china-market-brand/volvo/s80l",
+      "fetched": "2026-12-22T11:53:06+08:00",
+      "sha256": "8c2f39ed03af91ceaeb3e548f0eb0fee508ff16c20dbc065aa7f56d46b661748",
+      "detail": {
+        "title": "Volvo S80L Sales Figures (China) | CarFigures",
+        "monthly": {
+          "2015": [
+            216,
+            205,
+            308,
+            212,
+            181,
+            152,
+            132,
+            85,
+            130,
+            294,
+            567,
+            493
+          ]
+        }
+      }
+    },
+    "cfcruz": {
+      "url": "https://carfigures.com/china-market-brand/chevrolet/cruz",
+      "status": 200,
+      "final": "https://carfigures.com/china-market-brand/chevrolet/cruz",
+      "fetched": "2026-12-22T11:54:10+08:00",
+      "sha256": "3f5d6c363ed2b3f336f4dcda993a67f92b3b3f2dd3d2e41b94bd364f0a417109",
+      "detail": {
+        "title": "Chevrolet Cruz Sales Figures (China) | CarFigures",
+        "monthly": {
+          "2015": [
+            26200,
+            18520,
+            20892,
+            14558,
+            19153,
+            19919,
+            11878,
+            17523,
+            21486,
+            20931,
+            25445,
+            29583
+          ],
+          "2016": [
+            24292,
+            15697,
+            16558,
+            14236,
+            16667,
+            21009,
+            15958,
+            18708,
+            12557,
+            11191,
+            11291,
+            10942
+          ]
+        }
+      }
+    },
+    "ph1504": {
+      "url": "https://auto.ifeng.com/c/7dO5IgT7snp",
+      "status": 200,
+      "final": "https://auto.ifeng.com/c/7dO5IgT7snp",
+      "fetched": "2026-12-22T11:54:13+08:00",
+      "sha256": "103bdcc3424f12adacb2bfba51aec244b82c647d009174c244661fde9bf9829a",
+      "detail": {
+        "title": "4月汽车销量解读 回归理性/日系微增_凤凰网",
+        "month": "2015-04",
+        "rows": {
+          "丰田RAV4": [
+            9196,
+            9060,
+            26928
+          ],
+          "东风奥丁": [
+            2,
+            52,
+            94
+          ],
+          "吉利金刚": [
+            5074,
+            6555,
+            23624
+          ],
+          "沃尔沃S80L": [
+            212,
+            308,
+            941
+          ],
+          "江南奥拓": [
+            1236,
+            830,
+            3945
+          ]
+        }
+      }
+    },
+    "ph1505": {
+      "url": "https://auto.ifeng.com/c/7dO5IgT7spr",
+      "status": 200,
+      "final": "https://auto.ifeng.com/c/7dO5IgT7spr",
+      "fetched": "2026-12-22T11:51:43+08:00",
+      "sha256": "f00c7ea0b6817ca9996eae3dd6caf78da268251a15e51d11d86559cebb8ec6be",
+      "detail": {
+        "title": "5月汽车销量解读 增速放缓/大众下滑_凤凰网",
+        "month": "2015-05",
+        "rows": {
+          "丰田RAV4": [
+            10189,
+            9196,
+            37117
+          ],
+          "东风奥丁": [
+            1,
+            2,
+            95
+          ],
+          "吉利金刚": [
+            4585,
+            5074,
+            28209
+          ],
+          "沃尔沃S80L": [
+            181,
+            212,
+            1122
+          ],
+          "江南奥拓": [
+            1271,
+            1236,
+            5216
+          ]
+        }
+      }
+    },
+    "ph1506": {
+      "url": "https://auto.ifeng.com/c/7dO6EYAwr40",
+      "status": 200,
+      "final": "https://auto.ifeng.com/c/7dO6EYAwr40",
+      "fetched": "2026-12-22T11:52:10+08:00",
+      "sha256": "8ffd7d3ae7736fb8c6c1363c38ec00cadf644e6b45a8b00d358192a6b50b723b",
+      "detail": {
+        "title": "6月汽车销量解读 整体下滑/日系增长_凤凰网",
+        "month": "2015-06",
+        "rows": {
+          "丰田RAV4": [
+            10007,
+            10189,
+            47124
+          ],
+          "吉利金刚": [
+            3795,
+            4585,
+            32004
+          ],
+          "沃尔沃S80L": [
+            152,
+            181,
+            1274
+          ],
+          "江南奥拓": [
+            510,
+            1271,
+            5726
+          ]
+        }
+      }
+    },
+    "ph1507": {
+      "url": "https://auto.ifeng.com/c/7dO7BPWZ3HP",
+      "status": 200,
+      "final": "https://auto.ifeng.com/c/7dO7BPWZ3HP",
+      "fetched": "2026-12-22T11:52:16+08:00",
+      "sha256": "24bee3cfb189b2655ed360ad2dddf0a819d0d55506003e35d5965316a32a76c2",
+      "detail": {
+        "title": "7月汽车销量解读 日系出头/美系狂降_凤凰网",
+        "month": "2015-07",
+        "rows": {
+          "丰田RAV4": [
+            11715,
+            10007,
+            58839
+          ],
+          "吉利金刚": [
+            2496,
+            3795,
+            34500
+          ],
+          "沃尔沃S80L": [
+            132,
+            152,
+            1406
+          ],
+          "江南奥拓": [
+            237,
+            510,
+            5963
+          ]
+        }
+      }
+    },
+    "gdongfeng-oting": {
+      "url": "https://www.goodcarbadcar.net/dongfeng-oting-sales-figures/",
+      "status": 200,
+      "final": "https://www.goodcarbadcar.net/dongfeng-oting-sales-figures/",
+      "fetched": "2026-12-22T11:52:59+08:00",
+      "sha256": "e6ee165edb995b656f1514b972b22d47b88b2bbaf9ff4b89cb004f813093da56",
+      "detail": {
+        "title": "Dongfeng Oting Sales Figures | GCBC",
+        "annual": {
+          "2015": 95
+        }
+      }
+    },
+    "ggeely-king-kong": {
+      "url": "https://www.goodcarbadcar.net/geely-king-kong-sales-figures/",
+      "status": 200,
+      "final": "https://www.goodcarbadcar.net/geely-king-kong-sales-figures/",
+      "fetched": "2026-12-22T11:53:06+08:00",
+      "sha256": "442f8b3c685fd2966299a74fcce5a47b1aa58d697e4e776ce1bee853b2556b87",
+      "detail": {
+        "title": "Geely King Kong Sales Figures | GCBC",
+        "annual": {
+          "2015": 57387,
+          "2016": 63413
+        }
+      }
+    },
+    "oting-619201502": {
+      "url": "https://autonews.gasgoo.com/autosales/model/oting-619/2015/2.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/oting-619/2015/2.html",
+      "fetched": "2026-12-22T11:54:40+08:00",
+      "sha256": "bcc1761375359a32b6b609672ed5fac4b90e48c701989bdbef19f9706027f549",
+      "detail": {
+        "title": "February, 2015 Sales of Oting - Gasgoo | Gasgoo",
+        "rows": {
+          "Oting": {
+            "Feb-2015": 39,
+            "Jan-2015": 1,
+            "Dec-2014": 6,
+            "2015 Total": 95
+          },
+          "Zhengzhou-Nissan": {
+            "Feb-2015": 1232,
+            "Jan-2015": 2414,
+            "Dec-2014": 3734,
+            "2015 Total": 35253
+          }
+        }
+      }
+    },
+    "oting-619201505": {
+      "url": "https://autonews.gasgoo.com/autosales/model/oting-619/2015/5.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/oting-619/2015/5.html",
+      "fetched": "2026-12-22T11:54:47+08:00",
+      "sha256": "ad736bd37820a3579c1ab0debbb73bea0d84e65dd0e4afc1ccd4645d73704708",
+      "detail": {
+        "title": "May, 2015 Sales of Oting - Gasgoo | Gasgoo",
+        "rows": {
+          "Oting": {
+            "May-2015": 1,
+            "Apr-2015": 2,
+            "Mar-2015": 52,
+            "2015 Total": 95
+          },
+          "Zhengzhou-Nissan": {
+            "May-2015": 3390,
+            "Apr-2015": 5404,
+            "Mar-2015": 3986,
+            "2015 Total": 35253
+          }
+        }
+      }
+    },
+    "oting-619201509": {
+      "url": "https://autonews.gasgoo.com/autosales/model/oting-619/2015/9.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/oting-619/2015/9.html",
+      "fetched": "2026-12-22T11:55:26+08:00",
+      "sha256": "5a3b1191c6591fb9419dad772ff0eb48e0f5c35ec9e207ac1ee56e23965bcb04",
+      "detail": {
+        "title": "September, 2015 Sales of Oting - Gasgoo | Gasgoo",
+        "rows": {
+          "Zhengzhou-Nissan": {
+            "Sep-2015": 2381,
+            "Aug-2015": 1961,
+            "Jul-2015": 2056,
+            "2015 Total": 35253
+          }
+        }
+      }
+    },
+    "oting-619201512": {
+      "url": "https://autonews.gasgoo.com/autosales/model/oting-619/2015/12.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/oting-619/2015/12.html",
+      "fetched": "2026-12-22T11:54:53+08:00",
+      "sha256": "284bc3f7189b64e799af01333fec82269de0ec363b6510ea15667b5b535c0585",
+      "detail": {
+        "title": "December, 2015 Sales of Oting - Gasgoo | Gasgoo",
+        "rows": {
+          "Zhengzhou-Nissan": {
+            "Dec-2015": 3118,
+            "Nov-2015": 3165,
+            "Oct-2015": 2667,
+            "2015 Total": 35253
+          }
+        }
+      }
+    },
+    "oting-619201602": {
+      "url": "https://autonews.gasgoo.com/autosales/model/oting-619/2016/2.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/oting-619/2016/2.html",
+      "fetched": "2026-12-22T11:55:33+08:00",
+      "sha256": "3b0bdf2b53f58d3f0d7638d8c6e036f02abb7d440defa278ba9ff3585c0e5088",
+      "detail": {
+        "title": "February, 2016 Sales of Oting - Gasgoo | Gasgoo",
+        "rows": {
+          "Zhengzhou-Nissan": {
+            "Feb-2016": 1357,
+            "Jan-2016": 2452,
+            "Dec-2015": 3118,
+            "2016 Total": 26215
+          }
+        }
+      }
+    },
+    "oting-619201605": {
+      "url": "https://autonews.gasgoo.com/autosales/model/oting-619/2016/5.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/oting-619/2016/5.html",
+      "fetched": "2026-12-22T11:55:00+08:00",
+      "sha256": "a4eaeba6f56c09223b459bc27fa14a314eaadcf07b150e0004f6689737c9e50d",
+      "detail": {
+        "title": "May, 2016 Sales of Oting - Gasgoo | Gasgoo",
+        "rows": {
+          "Zhengzhou-Nissan": {
+            "May-2016": 1601,
+            "Apr-2016": 1980,
+            "Mar-2016": 2750,
+            "2016 Total": 26215
+          }
+        }
+      }
+    },
+    "oting-619201608": {
+      "url": "https://autonews.gasgoo.com/autosales/model/oting-619/2016/8.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/oting-619/2016/8.html",
+      "fetched": "2026-12-22T11:58:54+08:00",
+      "sha256": "b86cc25db9a44ebe894cc2b9a69b75eeb8c20d61c36046dbd9fa321bffe59311",
+      "detail": {
+        "title": "August, 2016 Sales of Oting - Gasgoo | Gasgoo",
+        "rows": {
+          "Zhengzhou-Nissan": {
+            "Aug-2016": 1710,
+            "Jul-2016": 2496,
+            "Jun-2016": 2013,
+            "2016 Total": 26215
+          }
+        }
+      }
+    },
+    "kingkong-343201503": {
+      "url": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2015/3.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2015/3.html",
+      "fetched": "2026-12-22T11:59:00+08:00",
+      "sha256": "fd5786ec93daf1b88bf07f669a0fa096ba246e63e03c5c9068622b7ff75fbf9a",
+      "detail": {
+        "title": "March, 2015 Sales of Kingkong - Gasgoo | Gasgoo",
+        "rows": {
+          "Kingkong": {
+            "Mar-2015": 6555,
+            "Feb-2015": 3839,
+            "Jan-2015": 8156,
+            "2015 Total": 57387
+          }
+        }
+      }
+    },
+    "gas1505": {
+      "url": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2015/5.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2015/5.html",
+      "fetched": "2026-12-22T11:54:20+08:00",
+      "sha256": "95ebcdeacaaf0b566d23356982121bb9082171e7fde21c714f2f397149a4c44e",
+      "detail": {
+        "title": "May, 2015 Sales of Kingkong - Gasgoo | Gasgoo",
+        "rows": {
+          "Kingkong": {
+            "May-2015": 4585,
+            "Apr-2015": 5074,
+            "Mar-2015": 6555,
+            "2015 Total": 57387
+          }
+        }
+      }
+    },
+    "kingkong-343201507": {
+      "url": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2015/7.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2015/7.html",
+      "fetched": "2026-12-22T11:55:06+08:00",
+      "sha256": "074b84b46e7d63c912afd2c4abbca9a21b817474430a5dd1a0960a21bd4b9342",
+      "detail": {
+        "title": "July, 2015 Sales of Kingkong - Gasgoo | Gasgoo",
+        "rows": {
+          "Kingkong": {
+            "Jul-2015": 2496,
+            "Jun-2015": 3795,
+            "May-2015": 4585,
+            "2015 Total": 57387
+          }
+        }
+      }
+    },
+    "kingkong-343201509": {
+      "url": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2015/9.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2015/9.html",
+      "fetched": "2026-12-22T11:59:08+08:00",
+      "sha256": "0a926e351c7b034d546efdbbf520d663431fab2b645745114db60657af2c9196",
+      "detail": {
+        "title": "September, 2015 Sales of Kingkong - Gasgoo | Gasgoo",
+        "rows": {
+          "Kingkong": {
+            "Sep-2015": 5112,
+            "Aug-2015": 3870,
+            "Jul-2015": 2496,
+            "2015 Total": 57387
+          }
+        }
+      }
+    },
+    "gas1512": {
+      "url": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2015/12.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2015/12.html",
+      "fetched": "2026-12-22T11:54:27+08:00",
+      "sha256": "c28e9523f47f1821aab3874af1cb0ebdef578d7f99f70892a21c54cc678c2cfd",
+      "detail": {
+        "title": "December, 2015 Sales of Kingkong - Gasgoo | Gasgoo",
+        "rows": {
+          "Kingkong": {
+            "Dec-2015": 5215,
+            "Nov-2015": 4658,
+            "Oct-2015": 4032,
+            "2015 Total": 57387
+          }
+        }
+      }
+    },
+    "kingkong-343201603": {
+      "url": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2016/3.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2016/3.html",
+      "fetched": "2026-12-22T11:59:13+08:00",
+      "sha256": "88f3b5e28a2b0b86d8cdb2f3cdb579b6d4f4275b111a84903654dd77bdcfc665",
+      "detail": {
+        "title": "March, 2016 Sales of Kingkong - Gasgoo | Gasgoo",
+        "rows": {
+          "Kingkong": {
+            "Mar-2016": 7060,
+            "Feb-2016": 4990,
+            "Jan-2016": 10575,
+            "2016 Total": 63413
+          }
+        }
+      }
+    },
+    "kingkong-343201605": {
+      "url": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2016/5.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2016/5.html",
+      "fetched": "2026-12-22T11:55:26+08:00",
+      "sha256": "8e029675b990a5b1dd0de8b5406a84b0483b3eec6aa680107db243177a6c0219",
+      "detail": {
+        "title": "May, 2016 Sales of Kingkong - Gasgoo | Gasgoo",
+        "rows": {
+          "Kingkong": {
+            "May-2016": 4352,
+            "Apr-2016": 5219,
+            "Mar-2016": 7060,
+            "2016 Total": 63413
+          }
+        }
+      }
+    },
+    "kingkong-343201607": {
+      "url": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2016/7.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2016/7.html",
+      "fetched": "2026-12-22T11:55:16+08:00",
+      "sha256": "04ef52fe9334088ee6be2123dfc506b2d60c5e4e9f195befa95efe300f8dfaf5",
+      "detail": {
+        "title": "July, 2016 Sales of Kingkong - Gasgoo | Gasgoo",
+        "rows": {
+          "Kingkong": {
+            "Jul-2016": 2538,
+            "Jun-2016": 3757,
+            "May-2016": 4352,
+            "2016 Total": 63413
+          }
+        }
+      }
+    },
+    "kingkong-343201609": {
+      "url": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2016/9.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2016/9.html",
+      "fetched": "2026-12-22T11:59:18+08:00",
+      "sha256": "72115d27c7083df76c4508c0253be01489c47d5bd5ed38f2fdb3dad08ee86c15",
+      "detail": {
+        "title": "September, 2016 Sales of Kingkong - Gasgoo | Gasgoo",
+        "rows": {
+          "Kingkong": {
+            "Sep-2016": 3700,
+            "Aug-2016": 2283,
+            "Jul-2016": 2538,
+            "2016 Total": 63413
+          }
+        }
+      }
+    },
+    "kingkong-343201612": {
+      "url": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2016/12.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/kingkong-343/2016/12.html",
+      "fetched": "2026-12-22T11:59:24+08:00",
+      "sha256": "ad05ef75082b8001b49bc349006b37620d4290d051bd01b413bc17b833bf16af",
+      "detail": {
+        "title": "December, 2016 Sales of Kingkong - Gasgoo | Gasgoo",
+        "rows": {
+          "Kingkong": {
+            "Dec-2016": 9288,
+            "Nov-2016": 4313,
+            "Oct-2016": 5338,
+            "2016 Total": 63413
+          }
+        }
+      }
+    },
+    "volvo-s80l-85201503": {
+      "url": "https://autonews.gasgoo.com/autosales/model/volvo-s80l-85/2015/3.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/volvo-s80l-85/2015/3.html",
+      "fetched": "2026-12-22T12:00:25+08:00",
+      "sha256": "bd009f78b3b73cbc497ba71e18db081e0a20170868f990a607b6ba006b42bf32",
+      "detail": {
+        "title": "March, 2015 Sales of Volvo S80L - Gasgoo | Gasgoo",
+        "rows": {
+          "Volvo S80L": {
+            "Mar-2015": 308,
+            "Feb-2015": 205,
+            "Jan-2015": 216,
+            "2015 Total": 2975
+          }
+        }
+      }
+    },
+    "volvo-s80l-85201506": {
+      "url": "https://autonews.gasgoo.com/autosales/model/volvo-s80l-85/2015/6.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/volvo-s80l-85/2015/6.html",
+      "fetched": "2026-12-22T12:00:32+08:00",
+      "sha256": "dffbf0419b7af752365c243e58a4c1598ca5999b6cf6b32d4ec2ac4682408be0",
+      "detail": {
+        "title": "June, 2015 Sales of Volvo S80L - Gasgoo | Gasgoo",
+        "rows": {
+          "Volvo S80L": {
+            "Jun-2015": 152,
+            "May-2015": 181,
+            "Apr-2015": 212,
+            "2015 Total": 2975
+          }
+        }
+      }
+    },
+    "volvo-s80l-85201509": {
+      "url": "https://autonews.gasgoo.com/autosales/model/volvo-s80l-85/2015/9.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/volvo-s80l-85/2015/9.html",
+      "fetched": "2026-12-22T12:00:38+08:00",
+      "sha256": "7cc26da1418c6a40fde2601a3c60fdb55438b59b58c6f695dbbb905b2cd2cfe9",
+      "detail": {
+        "title": "September, 2015 Sales of Volvo S80L - Gasgoo | Gasgoo",
+        "rows": {
+          "Volvo S80L": {
+            "Sep-2015": 130,
+            "Aug-2015": 85,
+            "Jul-2015": 132,
+            "2015 Total": 2975
+          }
+        }
+      }
+    },
+    "volvo-s80l-85201512": {
+      "url": "https://autonews.gasgoo.com/autosales/model/volvo-s80l-85/2015/12.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/volvo-s80l-85/2015/12.html",
+      "fetched": "2026-12-22T12:00:44+08:00",
+      "sha256": "a5a10ea6d7e95ee0ad9980fb8c99093901a8450a8a0ece0ffae3f1ad4176ad53",
+      "detail": {
+        "title": "December, 2015 Sales of Volvo S80L - Gasgoo | Gasgoo",
+        "rows": {
+          "Volvo S80L": {
+            "Dec-2015": 493,
+            "Nov-2015": 567,
+            "Oct-2015": 294,
+            "2015 Total": 2975
+          }
+        }
+      }
+    },
+    "cruze-504201503": {
+      "url": "https://autonews.gasgoo.com/autosales/model/cruze-504/2015/3.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/cruze-504/2015/3.html",
+      "fetched": "2026-12-22T11:59:58+08:00",
+      "sha256": "3dc0fab8ac90d62b6fa8e2f203d9c5d739d3296f21067aa42a37282d5f6a8fa7",
+      "detail": {
+        "title": "March, 2015 Sales of Cruze - Gasgoo | Gasgoo",
+        "rows": {
+          "Cruze": {
+            "Mar-2015": 20892,
+            "Feb-2015": 18520,
+            "Jan-2015": 26200,
+            "2015 Total": 246088
+          }
+        }
+      }
+    },
+    "cruze-504201603": {
+      "url": "https://autonews.gasgoo.com/autosales/model/cruze-504/2016/3.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/cruze-504/2016/3.html",
+      "fetched": "2026-12-22T12:00:05+08:00",
+      "sha256": "c1ec49179d59d59301a483fa1a448a4510b5a4b62d8da8c0e8e03d99b7a00b8c",
+      "detail": {
+        "title": "March, 2016 Sales of Cruze - Gasgoo | Gasgoo",
+        "rows": {
+          "Cruze": {
+            "Mar-2016": 16558,
+            "Feb-2016": 15697,
+            "Jan-2016": 24292,
+            "2016 Total": 189106
+          }
+        }
+      }
+    },
+    "cruze-504201605": {
+      "url": "https://autonews.gasgoo.com/autosales/model/cruze-504/2016/5.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/cruze-504/2016/5.html",
+      "fetched": "2026-12-22T12:00:11+08:00",
+      "sha256": "9f61003312fe825bc841deaa2db6d396fad6a4fec3aa5f09a58e79d4980fd43e",
+      "detail": {
+        "title": "May, 2016 Sales of Cruze - Gasgoo | Gasgoo",
+        "rows": {
+          "Cruze": {
+            "May-2016": 16667,
+            "Apr-2016": 14236,
+            "Mar-2016": 16558,
+            "2016 Total": 189106
+          }
+        }
+      }
+    },
+    "cruze-504201612": {
+      "url": "https://autonews.gasgoo.com/autosales/model/cruze-504/2016/12.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/cruze-504/2016/12.html",
+      "fetched": "2026-12-22T12:00:17+08:00",
+      "sha256": "f44a64d8c354eff1c5dc7f494e8305806b461b6a66c12a2933d69a8b7cc3d43e",
+      "detail": {
+        "title": "December, 2016 Sales of Cruze - Gasgoo | Gasgoo",
+        "rows": {
+          "Cruze": {
+            "Dec-2016": 10942,
+            "Nov-2016": 11291,
+            "Oct-2016": 11191,
+            "2016 Total": 189106
+          }
+        }
+      }
+    },
+    "prado-588201506": {
+      "url": "https://autonews.gasgoo.com/autosales/model/prado-588/2015/6.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/prado-588/2015/6.html",
+      "fetched": "2026-12-22T11:59:09+08:00",
+      "sha256": "9611bc4546a0d5ecf763f43c693b3764210950ca842a2c883a7c12e07f61ed91",
+      "detail": {
+        "title": "June, 2015 Sales of Prado - Gasgoo | Gasgoo",
+        "rows": {
+          "Prado": {
+            "Jun-2015": 2111,
+            "May-2015": 2683,
+            "Apr-2015": 1506,
+            "2015 Total": 23731
+          }
+        }
+      }
+    },
+    "prado-588201512": {
+      "url": "https://autonews.gasgoo.com/autosales/model/prado-588/2015/12.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/prado-588/2015/12.html",
+      "fetched": "2026-12-22T11:59:17+08:00",
+      "sha256": "5db7404a0375e848173c7cc7d80137671619b0114906e1c060e6fca006b69605",
+      "detail": {
+        "title": "December, 2015 Sales of Prado - Gasgoo | Gasgoo",
+        "rows": {
+          "Prado": {
+            "Dec-2015": 3452,
+            "Nov-2015": 3144,
+            "Oct-2015": 2400,
+            "2015 Total": 23731
+          }
+        }
+      }
+    },
+    "prado-588201601": {
+      "url": "https://autonews.gasgoo.com/autosales/model/prado-588/2016/1.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/prado-588/2016/1.html",
+      "fetched": "2026-12-22T11:59:24+08:00",
+      "sha256": "0802894c2b071474accdcefbd53ec930dff3ee00dc03fd25494f7f1e5e858835",
+      "detail": {
+        "title": "January, 2016 Sales of Prado - Gasgoo | Gasgoo",
+        "rows": {
+          "Prado": {
+            "Jan-2016": 2495,
+            "Dec-2015": 3452,
+            "Nov-2015": 3144,
+            "2016 Total": 37090
+          }
+        }
+      }
+    },
+    "prado-588201604": {
+      "url": "https://autonews.gasgoo.com/autosales/model/prado-588/2016/4.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/prado-588/2016/4.html",
+      "fetched": "2026-12-22T11:59:31+08:00",
+      "sha256": "4eb668f1c03432fa51a4ae0fb9d217380e84b0b8b1b6e1a6f8c85df5234b1cf2",
+      "detail": {
+        "title": "April, 2016 Sales of Prado - Gasgoo | Gasgoo",
+        "rows": {
+          "Prado": {
+            "Apr-2016": 2535,
+            "Mar-2016": 3144,
+            "Feb-2016": 1704,
+            "2016 Total": 37090
+          }
+        }
+      }
+    },
+    "prado-588201606": {
+      "url": "https://autonews.gasgoo.com/autosales/model/prado-588/2016/6.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/prado-588/2016/6.html",
+      "fetched": "2026-12-22T11:59:39+08:00",
+      "sha256": "dc66773df4efed9428ae217c1e3104d8d57bf0a9b96bd9ab7d2e6c6329269c79",
+      "detail": {
+        "title": "June, 2016 Sales of Prado - Gasgoo | Gasgoo",
+        "rows": {
+          "Prado": {
+            "Jun-2016": 2716,
+            "May-2016": 2746,
+            "Apr-2016": 2535,
+            "2016 Total": 37090
+          }
+        }
+      }
+    },
+    "prado-588201608": {
+      "url": "https://autonews.gasgoo.com/autosales/model/prado-588/2016/8.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/prado-588/2016/8.html",
+      "fetched": "2026-12-22T11:59:45+08:00",
+      "sha256": "42f437e6856214d029e468e8c91d56bae2d9225fe1a49e03be601ff2de97a1e9",
+      "detail": {
+        "title": "August, 2016 Sales of Prado - Gasgoo | Gasgoo",
+        "rows": {
+          "Prado": {
+            "Aug-2016": 3558,
+            "Jul-2016": 3328,
+            "Jun-2016": 2716,
+            "2016 Total": 37090
+          }
+        }
+      }
+    },
+    "prado-588201610": {
+      "url": "https://autonews.gasgoo.com/autosales/model/prado-588/2016/10.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/prado-588/2016/10.html",
+      "fetched": "2026-12-22T11:59:52+08:00",
+      "sha256": "ea45ded61dfd4babe1651eec7b786e6e9df0352bd8302f7c67864f788068adf5",
+      "detail": {
+        "title": "October, 2016 Sales of Prado - Gasgoo | Gasgoo",
+        "rows": {
+          "Prado": {
+            "Oct-2016": 2997,
+            "Sep-2016": 3737,
+            "Aug-2016": 3558,
+            "2016 Total": 37090
+          }
+        }
+      }
+    },
+    "tt3": {
+      "url": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2015/3.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2015/3.html",
+      "fetched": "2026-12-22T12:11:36+08:00",
+      "sha256": "1dafcff758efb5e1497a73a3dd1825ef6fb9b981a17dddfa0e18f016b7153044",
+      "detail": {
+        "title": "March, 2015 Sales of Jiangnan Alto - Gasgoo | Gasgoo",
+        "rows": {
+          "Jiangnan Alto": {
+            "Mar-2015": 830,
+            "Feb-2015": 1217,
+            "Jan-2015": 662,
+            "2015 Total": 9188
+          }
+        }
+      }
+    },
+    "tt6": {
+      "url": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2015/6.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2015/6.html",
+      "fetched": "2026-12-22T12:11:45+08:00",
+      "sha256": "625dcf6865c86960d0baae1e454dce3957175c5923e3e8bb699089e03d2c0c44",
+      "detail": {
+        "title": "June, 2015 Sales of Jiangnan Alto - Gasgoo | Gasgoo",
+        "rows": {
+          "Jiangnan Alto": {
+            "Jun-2015": 510,
+            "May-2015": 1271,
+            "Apr-2015": 1236,
+            "2015 Total": 9188
+          }
+        }
+      }
+    },
+    "tt9": {
+      "url": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2015/9.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2015/9.html",
+      "fetched": "2026-12-22T12:11:52+08:00",
+      "sha256": "b68a8cda4c54d4255889a6ed1b0644829f40435d4213ada43f77e11576496cf1",
+      "detail": {
+        "title": "September, 2015 Sales of Jiangnan Alto - Gasgoo | Gasgoo",
+        "rows": {
+          "Jiangnan Alto": {
+            "Sep-2015": 1023,
+            "Aug-2015": 536,
+            "Jul-2015": 237,
+            "2015 Total": 9188
+          }
+        }
+      }
+    },
+    "tt12": {
+      "url": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2015/12.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2015/12.html",
+      "fetched": "2026-12-22T12:11:57+08:00",
+      "sha256": "604d72ac3ec06a5b1a79ec656dcecabe8cd2e061cf192c590ee96d3d83e4a5cb",
+      "detail": {
+        "title": "December, 2015 Sales of Jiangnan Alto - Gasgoo | Gasgoo",
+        "rows": {
+          "Jiangnan Alto": {
+            "Dec-2015": 1355,
+            "Nov-2015": 8,
+            "Oct-2015": 303,
+            "2015 Total": 9188
+          }
+        }
+      }
+    },
+    "tt163": {
+      "url": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2016/3.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2016/3.html",
+      "fetched": "2026-12-22T12:11:53+08:00",
+      "sha256": "40c968b6859091ee4ff2c783a35db3870f731e8dd1fdaae60fd9c0fdcd06b6fa",
+      "detail": {
+        "title": "March, 2016 Sales of Jiangnan Alto - Gasgoo | Gasgoo",
+        "rows": {
+          "Jiangnan Alto": {
+            "Mar-2016": 617,
+            "Feb-2016": 370,
+            "Jan-2016": 307,
+            "2016 Total": 3822
+          }
+        }
+      }
+    },
+    "tt168": {
+      "url": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2016/8.html",
+      "status": 200,
+      "final": "https://autonews.gasgoo.com/autosales/model/jiangnan-alto-632/2016/8.html",
+      "fetched": "2026-12-22T12:12:00+08:00",
+      "sha256": "dc90047f964360f0b1c2786ce659b2f473b13ca289fd1f94332bb55ed820c4bb",
+      "detail": {
+        "title": "August, 2016 Sales of Jiangnan Alto - Gasgoo | Gasgoo",
+        "rows": {
+          "Jiangnan Alto": {
+            "Aug-2016": 308,
+            "Jul-2016": 563,
+            "Jun-2016": 130,
+            "2016 Total": 3822
+          }
+        }
+      }
+    },
+    "sohu": {
+      "url": "https://auto.sohu.com/20160607/n453386685.shtml",
+      "status": 200,
+      "final": "https://auto.sohu.com/20160607/n453386685.shtml",
+      "fetched": "2026-12-22T11:56:02+08:00",
+      "sha256": "c1e4947c4af8df2550e7d9c6f581d412c0346736842827a7323d637d40dd81cd",
+      "detail": {
+        "title": "博越环比增长51% 吉利5月销量快评-搜狐汽车",
+        "month": "2016-05",
+        "model": "金刚",
+        "sales": 4352
+      }
+    },
+    "dfcf": {
+      "url": "https://pdf.dfcfw.com/pdf/H3_AP201608040016911796_1.pdf?1472682093000.pdf=",
+      "status": 200,
+      "final": "https://pdf.dfcfw.com/pdf/H3_AP201608040016911796_1.pdf?1472682093000.pdf=",
+      "fetched": "2026-12-22T11:55:59+08:00",
+      "sha256": "c98012f12117282fcdcc09107597a1bef9e5e3131b3cfb1e2900fa9c129e7192",
+      "detail": {
+        "title": "吉利汽车跟踪报告，第 2 页",
+        "month": "2016-07",
+        "model": "新金刚",
+        "sales": 2538
+      }
+    }
+  },
+  "digest": "a988b3d17c3c96772c42f05396b8f235ca758a33647e3713c285cb3634435afe"
+}

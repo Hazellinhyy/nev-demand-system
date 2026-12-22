@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>2026 年 5 月 · 84 条差异逐行核验</title><style>
+:root{--blue:#112e42;--ink:#132f43;--muted:#526b7b;--teal:#006755;--line:#d9e4e9;--soft:#e2f5ee}
+*{box-sizing:border-box}body{margin:0;background:#f2f6f8;color:var(--ink);font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1310px;margin:auto;padding:27px 28px 58px}header{background:linear-gradient(110deg,#102f46,#0a4b52);color:#fff;padding:27px 34px 31px;border-radius:19px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3vw,34px);line-height:1.35;margin:8px 0}
+.eyebrow{color:#8de8d1;font-weight:600;font-size:13px;letter-spacing:1px}
+header p{max-width:960px;color:#e2f2f7}nav,.filters,.bar,.rail{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav{margin-top:18px}button,input,a{font:inherit}button,a{cursor:pointer}a{color:var(--teal)}
+button,input{border:1px solid var(--line);border-radius:9px;background:white;padding:8px 14px;font-size:14px;color:var(--ink)}
+button:hover,button:focus-visible{border-color:var(--teal);color:var(--teal)}button:disabled{opacity:.45;cursor:default}
+nav button:first-child{background:#9df3db;border-color:#9df3db;font-weight:650}nav button{border:0}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:17px 0}
+.cards button{text-align:left;padding:12px 17px;font-size:15px;font-weight:600;border-radius:14px}
+.cards b{font-size:25px;padding-right:7px}.cards span{display:block;font-size:13px;color:var(--muted);font-weight:400}
+.cards button[aria-pressed=true]{background:var(--soft);border-color:#218971}
+section,.box{background:white;border:1px solid var(--line);border-radius:16px;padding:21px 23px}
+section+section{margin-top:16px}h2{font-size:21px}h3{font-size:16px}.muted,.bar span,footer{color:var(--muted);font-size:13px}
+.bar{justify-content:space-between;margin-bottom:13px}.bar input{width:245px;max-width:100%}
+.grid{display:grid;grid-template-columns:31% minmax(0,1fr);gap:24px}.list{height:472px;overflow:auto;padding-right:6px}
+.list button{display:grid;grid-template-columns:46px auto;gap:0 4px;width:100%;margin-bottom:5px;text-align:left;padding:10px}
+.list b{color:#4c6a7b;grid-row:span 2}.list small{color:var(--muted)}.list strong{overflow-wrap:anywhere}
+.list button[aria-current=true]{border-color:#168975;background:#e5f7f1;color:var(--teal)}.rail{justify-content:space-between}
+.rail button{padding:4px 12px}.rail b{color:var(--teal);font-size:17px}.rail div{display:flex;gap:6px}
+table{width:100%;border-spacing:0;border-collapse:collapse;text-align:left;font-size:14px;margin:13px 0;table-layout:fixed}
+th,td{padding:8px;border-bottom:1px solid #e5edf1;overflow-wrap:anywhere}th{background:#f2f6f8;font-weight:600}
+tr> :first-child{width:18%;color:#546879}tr> :last-child{background:#edf8f4;font-weight:600}
+.diff{color:#8c4515;background:#fff6ea}.note{padding:11px 14px;border-radius:10px;background:#f3f7fa;margin:10px 0;font-size:14px}.action{background:#e8f7f2;color:#105a4c}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:26px}.cols h3{margin-bottom:6px}.cols p{font-size:14px;color:#395565}
+#cross{font-size:13px;margin:10px 0;color:var(--muted)}footer{margin-top:16px;text-align:center}.hint{margin:5px 0 0}
+@media(max-width:850px){main{padding:12px}.grid,.cols{grid-template-columns:1fr;gap:13px}.cards{grid-template-columns:repeat(2,1fr);gap:8px}.cards button{padding:8px}.cards span{font-size:12px}section,header{padding:16px}.list{height:154px}.list button{padding:6px}th,td{font-size:12px;padding:6px 3px}.bar{gap:8px}.bar input{width:100%}.filters{width:100%}}
+</style></head><body><main>
+<header><div class="eyebrow">2026 年 5 月　 /　 全动力车型月榜　 /　 逐行核验</div>
+<h1>609 个排名销量相同，为什么有 84 行差异？</h1>
+<p>5 月榜单共 1,522,225 辆。原表有 525 行与网页七列一致。重新抓取 31 页，按两种方式读取页面，未发现爬虫错列。真正改变车系销量的是并列组中的 1 条重复记录。</p>
+<nav><button id="download">下载 84 条差异明细</button><button id="fixed">下载修订后 609 行</button><button id="case">查看第 603 名去向</button></nav></header>
+<div id="cards" class="cards"></div>
+<section><div class="bar"><h2>逐行查看 <span id="count" aria-live="polite"></span></h2><div class="filters"><input id="search" type="search" aria-label="查找原排名或车型" placeholder="输入原排名、车型或厂商"><button id="all">显示全部</button></div></div>
+<div class="grid"><div class="list" id="list"></div><div id="detail" aria-live="polite"></div></div></section>
+<section class="cols"><div><h3>价格差异如何判断</h3><p>按原排名看，77 行价格不同，含末尾 9 个不同车型的错位比较。按车型对齐后剩 68 行，其中 61 行只差售价，7 行也存在写法变化。65 条教师价与 4 月教师表同车同价。网页价有 67 条与 6 月同车同价，第 459 名在 7 月对上。价格区间不是成交价，也不参与预测。</p></div>
+<div><h3>哪些改动进入了系统</h3><p>14 个车系按明确的车型和厂商组合关联，8 辆同销量车型对齐顺序，1 条重复记录按网页补足缺项。原始工作簿只留作核验。更新后 609 行的年月、排名、车名、销量和厂商均与网页对齐。沿用历史报价，七列相同 541 行。这是修订后的结果，不能作为独立同源证明。</p></div></section>
+<section class="cols"><div><h3>如何复核采集</h3><p>2026 年 12 月 22 日，按可见列位置与字段样式分别读取<a href="https://www.oweidata.com/carall" target="_blank" rel="noopener">鸥维公开车型月榜</a>。5 月 609 条与 12 月 21 日的快照完全一致，另查 4 月 614 条。车型 ID 在教师 5 月表为空，网页没有这一列。空值对空值不代表汽车编号已验证。</p></div>
+<div><h3>仍需注意的边界</h3><p>第 600 名恰好在第 30 页末尾。同销量跨页排序有可能产生重复或遗漏。4 月网页也观察到相似情况。无法追溯教师文件的生成过程，也不能证明网站始终正确。本次按两次一致且不重复的 5 月网页结果修订，不推定责任方。</p></div></section>
+<footer>新能源汽车市场需求预测系统　·　2026 年 12 月 22 日复核　·　页面与下载数据均可离线使用</footer></main>
+<script>
+const payload=/*MAY*/null;
+const rows=payload.rows,$=id=>document.getElementById(id),kinds=["仅售价","车型或厂商","同销量调序","重复与缺项"];
+function el(p,t,v,cls){const x=document.createElement(t);x.textContent=v;if(cls)x.className=cls;p.appendChild(x);return x}
+let filter="",sel=603,shown=[];
+for(const [i,k]of kinds.entries()){
+ const b=el($("cards"),"button","");el(b,"b",rows.filter(r=>r.kind===k).length);b.append(k);el(b,"span",["保留原报价，网页价另列","限定车系和厂商组合","原车与价格一起移位","ID.7 和比亚迪e2 各 1 辆"][i]);
+ b.onclick=()=>{filter=filter===k?"":k;$("search").value="";sel=null;draw()}
+}
+function show(r,scroll=true){
+ sel=r.rank;
+ for(let btn of $("list").children){btn.setAttribute("aria-current",String(+btn.dataset.rank===sel));if(+btn.dataset.rank===sel&&scroll){const a=btn.getBoundingClientRect(),box=$("list").getBoundingClientRect();if(a.bottom>box.bottom||a.top<box.top)$("list").scrollTop+=a.top-box.top-50}}
+ const box=$("detail");box.replaceChildren();
+ const bar=el(box,"div","","rail");el(bar,"b","第 "+r.rank+" 名　·　"+r.kind);
+ const div=el(bar,"div","");const i=shown.indexOf(r);
+ for(const inc of [-1,1]){let b=el(div,"button",inc<0?"上一条":"下一条");b.disabled=!shown[i+inc];b.onclick=()=>show(shown[i+inc])}
+ const t=el(box,"table",""),h=el(t,"tr","");for(const v of ["字段","教师原表","同排名网页","修订后同排名"])el(h,"th",v);
+ for(const j of [2,4,3,5,6]){const tr=el(t,"tr","");el(tr,"td",["年月","排名","车型","销量（辆）","厂商","售价（万元）","车型 ID"][j]);for(let k of ["old","new","final"])el(tr,"td",r[k][j]|| (k==="new"?"未提供":"空白"),k!=="final"&&r.old[j]!==r.new[j]?"diff":"")}
+ el(box,"div",r.basis,"note");el(box,"div","系统处理　"+r.action,"note action");
+ if(r.apr){let c=el(box,"div","","");c.id="cross";const pr=x=>x.map(v=>v[5]).join("、")||"未找到";c.textContent="同车对照（万元）　4 月教师表 "+pr(r.apr)+"　｜　4 月网页 "+pr(r.apr_web)+"　｜　"+Number(r.jun[0][0].slice(-2))+" 月网页 "+pr(r.jun)}
+ el(box,"p","5 月分表行号 "+(r.rank+1)+"　·　网页第 "+r.page+" 页　·　"+r.time.slice(0,19).replace("T"," ")+" 北京时间","muted")
+}
+function draw(){
+ let norm=v=>String(v).toLowerCase().replace(/\s/g,"");let q=norm($("search").value);shown=rows.filter(r=>(!filter||filter===r.kind)&&(!q||[r.rank,r.old[2],r.new[2],r.old[4],r.new[4]].some(s=>norm(s).includes(q))));
+ $("count").textContent=shown.length+" / 84 条";$("list").replaceChildren();$("list").scrollTop=0;
+ Array.from($("cards").children).forEach((b,i)=>b.setAttribute("aria-pressed",String(kinds[i]===filter)));
+ for(const r of shown){const b=el($("list"),"button","");b.dataset.rank=r.rank;el(b,"b","#"+r.rank);el(b,"strong",r.old[2]);el(b,"small",r.kind+"　·　"+r.old[3].toLocaleString("zh-CN")+" 辆");b.onclick=()=>show(r)}
+ if(shown.length)show(shown.find(r=>r.rank===sel)||shown[0]);else $("detail").textContent="没有匹配项，请修改条件或显示全部。"
+}
+$("search").oninput=()=>{sel=null;draw()};$("all").onclick=()=>{filter="";sel=null;$("search").value="";draw()};$("case").onclick=()=>{filter="";sel=603;$("search").value="";draw();$("detail").scrollIntoView({block:"nearest"})};
+function save(i,name){const buf=Uint8Array.from(atob(payload.downloads[i]),s=>s.charCodeAt(0));const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:"text/csv;charset=utf-8"}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+$("download").onclick=()=>save(0,"五月84条逐行核验.csv");$("fixed").onclick=()=>save(1,"2026-05_修订.csv");draw();
+</script></body></html>

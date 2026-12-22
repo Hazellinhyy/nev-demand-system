@@ -1,0 +1,107 @@
+"""读取已保存的公开页面快照，重建核验明细和单文件离线报告。"""
+
+import json
+
+from backend.audit import (
+    BASEHASH,
+    BOOK,
+    BUNDLE,
+    FIELDS,
+    ROOT,
+    SITE,
+    acceptance,
+    check_source,
+    compare,
+    comparison_csv,
+    csv_data,
+    filehash,
+    load_json,
+    match_models,
+    stats,
+    teacher,
+)
+from backend.oweidata import save_json
+
+
+def build():
+    assert filehash(BOOK) == BASEHASH
+    dest = BUNDLE.parent
+    live = {}
+    for path in sorted(BUNDLE.glob("20??-??.json")):
+        d = load_json(path)
+        if d["complete"]:
+            check_source(d, path.stem)
+            (BUNDLE / (path.stem + ".csv")).write_bytes(csv_data([FIELDS] + d["rows"]))
+        live[path.stem] = d
+    may, october = live["2026-05"], live["2026-10"]
+    gate = acceptance(october, may)
+    diff = compare(may["rows"])
+    by_car = match_models(may["rows"])
+    (dest / "comparison_rank.csv").write_bytes(comparison_csv(diff))
+    (dest / "comparison_model.csv").write_bytes(
+        csv_data(
+            [["原表" + f for f in FIELDS] + ["网页" + f for f in FIELDS] + ["匹配状态"]]
+            + by_car
+        )
+    )
+    moved = sum(r[-1] == "同销量调序" for r in by_car)
+    matched = sum(r[-1] == "原排名相同" for r in by_car) + moved
+    assert matched == 594 and moved == 8
+    assert sum(r[3] for r in may["rows"]) == sum(r[3] for r in teacher()) == 1522225
+    new = [
+        r for k, v in live.items() if k > "2026-05" and v["complete"] for r in v["rows"]
+    ]
+    (dest / "increment.csv").write_bytes(csv_data([FIELDS] + new))
+    page_log = [
+        [d["month"], p["page"], p["start"], p["end"], p["at"], p["sha256"], SITE]
+        for d in live.values()
+        for p in d["pages"]
+    ]
+    (dest / "pages.csv").write_bytes(
+        csv_data(
+            [
+                [
+                    "月份",
+                    "页",
+                    "起始排名",
+                    "末尾排名",
+                    "采集时间",
+                    "行内容 SHA256",
+                    "来源",
+                ]
+            ]
+            + page_log
+        )
+    )
+    meta = dict(
+        months=[stats(s) for s in live.values()],
+        gate=gate,
+        modelMatches=matched,
+        ties=moved,
+        differences={
+            k: sum(r[i] != r[i + 7] for r in diff["details"])
+            for i, k in enumerate(FIELDS)
+        },
+        newRows=len(new),
+        pageTotal=len(page_log),
+        rawSHA256=filehash(BOOK),
+        specSHA256=filehash(BOOK.parent / "autohome_vehicle_specs.csv"),
+    )
+    save_json(dest / "summary.json", meta)
+    meta.update(
+        detail=diff["details"],
+        models=by_car,
+        experiment=load_json(dest / "benchmark.json"),
+    )
+    page = (ROOT / "docs/report_template.html").read_text(encoding="utf-8")
+    (ROOT / "01_实测报告.html").write_text(
+        page.replace(
+            "/*DATA*/null", json.dumps(meta, ensure_ascii=False).replace("<", "\\u003c")
+        ),
+        encoding="utf-8",
+    )
+    print(meta["gate"], meta["differences"], meta["pageTotal"], len(new))
+
+
+if __name__ == "__main__":
+    build()

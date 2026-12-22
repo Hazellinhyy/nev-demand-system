@@ -1,665 +1,847 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>新能源汽车市场需求预测系统</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>新能源汽车市场需求分析与销量预测系统</title>
     <link rel="stylesheet" href="/static/style.css" />
   </head>
   <body>
-    <div class="shell">
-      <aside class="sidebar">
-        <div class="brand">
-          <div class="brand-mark">EV</div>
-          <div><b>新能源车市</b><small>市场需求预测平台</small></div>
-        </div>
-        <div class="nav-label">工作台</div>
-        <a class="nav active" href="#overview">▦　市场总览</a>
-        <a class="nav" href="#analysis">▤　市场分析</a>
-        <a class="nav" href="#forecast" data-roles="admin,analyst"
-          >⌁　销量预测</a
-        >
-        <a class="nav" href="#compare" data-roles="admin,analyst"
-          >▥　算法对比</a
-        >
-        <a class="nav" href="#datasets" data-roles="admin,analyst"
-          >▧　数据管理</a
-        >
-        <a class="nav" href="#updates" data-roles="admin">↻　数据更新中心</a>
-        <a class="nav" href="#history" data-roles="admin,analyst,viewer"
-          >◷　预测记录</a
-        >
-        <a class="nav" href="#users" data-roles="admin">♙　用户权限管理</a>
-        <a class="nav" href="#quality">◉　数据质量</a>
-        <div class="sidebar-foot">
-          <span class="dot"></span> 本地运行 · 采集需联网<br /><small
-            >Mac / Windows 浏览器访问</small
+    <div class="shell" id="appShell">
+      <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+      <aside class="sidebar" id="sidebar" aria-label="主导航栏">
+        <div class="brand-row">
+          <div class="brand">
+            <div class="brand-mark">NEV</div>
+            <div class="brand-text">
+              <b>新能源汽车分析系统</b>
+              <small>需求分析与销量预测平台</small>
+            </div>
+          </div>
+          <button
+            type="button"
+            id="sidebarCollapseBtn"
+            class="sidebar-toggle"
+            title="折叠或展开侧边导航"
+            aria-label="折叠或展开侧边导航"
           >
-        </div>
-      </aside>
-      <main class="main">
-        <header class="topbar">
-          <div>
-            <div class="eyebrow">MARKET INTELLIGENCE / 2026</div>
-            <h1>新能源汽车市场需求预测系统</h1>
-            <p>用车系月销量观测市场需求，新能源统计限于参数表可识别的样本。</p>
-          </div>
-          <div class="header-actions">
-            <div class="filter">
-              <label for="energy">能源类型</label
-              ><select id="energy">
-                <option>加载中...</option>
-              </select>
-            </div>
-            <div class="account-box">
-              <span id="accountName">未登录</span
-              ><button id="loginOpen" class="btn-light">登录 / 注册</button
-              ><button id="logoutBtn" class="btn-light hidden">退出</button>
-            </div>
-          </div>
-        </header>
-        <div class="scope">
-          <div>
-            <label for="version">分析版本</label>
-            <select id="version">
-              <option value="baseline">清洗主表</option>
-              <option value="extended" disabled>自动更新版</option>
-            </select>
-          </div>
-          <span id="scopeText">正在读取数据版本</span>
-          <button id="quickCheck" class="hidden" data-roles="admin">
-            一键更新两张表
+            ⇤
           </button>
         </div>
-        <section id="overview" class="kpis">
-          <article class="kpi">
-            <div class="kpi-title">样本累计销量 <span>01</span></div>
-            <strong id="totalSales">—</strong><small>当前筛选范围内累计</small>
-          </article>
-          <article class="kpi">
-            <div class="kpi-title">车型数量 <span>02</span></div>
-            <strong id="vehicleCount">—</strong
-            ><small>出现过销量记录的车型</small>
-          </article>
-          <article class="kpi">
-            <div class="kpi-title">厂商数量 <span>03</span></div>
-            <strong id="makerCount">—</strong><small>覆盖汽车厂商</small>
-          </article>
-          <article class="kpi accent">
-            <div class="kpi-title">最新样本月销量 <span>04</span></div>
-            <strong id="latestSales">—</strong><small id="latestMonth">—</small>
-          </article>
-        </section>
-        <section id="analysis" class="grid two">
-          <article class="panel">
-            <div class="panel-head">
-              <div>
-                <h2>月度销量趋势</h2>
-                <p>按月份汇总销量，观察市场变化</p>
-              </div>
-              <span class="tag">历史数据</span>
-            </div>
-            <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
-          </article>
-          <article class="panel">
-            <div class="panel-head">
-              <div>
-                <h2>全部样本的能源类型分布</h2>
-                <p>全时段按车型与厂商匹配，不随能源筛选切换</p>
-              </div>
-              <span class="tag">车型匹配</span>
-            </div>
-            <div id="energyBars" class="bar-list"></div>
-            <p class="hint">未匹配与待核验记录不计入新能源汽车。</p>
-          </article>
-        </section>
-        <section class="panel">
-          <div class="panel-head">
-            <div>
-              <h2>最新月份车型销量 TOP 10</h2>
-              <p id="topMonth">按当前能源类型筛选</p>
-            </div>
-            <span class="tag">销量排名</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>排名</th>
-                  <th>车型</th>
-                  <th>厂商</th>
-                  <th>能源类型</th>
-                  <th>销量</th>
-                </tr>
-              </thead>
-              <tbody id="topTable">
-                <tr>
-                  <td colspan="5">加载中...</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-        <section
-          id="forecast"
-          class="panel forecast-panel"
-          data-roles="admin,analyst"
-        >
-          <div class="panel-head">
-            <div>
-              <h2>车型销量预测</h2>
-              <p>
-                从数据截止月之后外推。车系末月滞后时，请到算法对比查看历史回测。
-              </p>
-            </div>
-            <span class="tag blue">模型分析</span>
-          </div>
-          <div class="forecast-controls">
-            <div class="field grow">
-              <label for="vehicleSearch">车型名称</label
-              ><input
-                id="vehicleSearch"
-                list="vehicleOptions"
-                value="Model Y"
-                placeholder="如 Model Y"
-              /><datalist id="vehicleOptions"></datalist>
-            </div>
-            <div class="field">
-              <label for="horizon">预测周期</label
-              ><select id="horizon">
-                <option value="3">外推3个月</option>
-                <option value="6" selected>外推6个月</option>
-                <option value="9">外推9个月</option>
-                <option value="12">外推12个月</option>
-              </select>
-            </div>
-            <button id="forecastBtn">生成预测</button>
-          </div>
-          <div id="forecastMessage" class="message">
-            请选择一个车型后生成预测。
-          </div>
-          <div id="forecastResult" class="hidden">
-            <div class="metric-row">
-              <div><small>预测算法</small><b id="modelName">—</b></div>
-              <div><small>MAE</small><b id="mae">—</b></div>
-              <div><small>RMSE</small><b id="rmse">—</b></div>
-              <div><small>MAPE</small><b id="mape">—</b></div>
-            </div>
-            <div class="chart-wrap forecast-chart">
-              <canvas id="forecastChart"></canvas>
-            </div>
-            <div id="futureValues" class="future"></div>
-            <p id="forecastNote" class="hint"></p>
-            <details class="evidence-box">
-              <summary id="evidenceTitle">查看建模依据</summary>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>销量月</th>
-                      <th>排名</th>
-                      <th>厂商</th>
-                      <th>销量</th>
-                      <th>能源类别</th>
-                      <th>依据及生效月</th>
-                    </tr>
-                  </thead>
-                  <tbody id="observationRows"></tbody>
-                </table>
-              </div>
-            </details>
-          </div>
-        </section>
 
-        <section id="compare" class="panel" data-roles="admin,analyst">
-          <div class="panel-head">
+        <div class="nav-group">
+          <nav class="nav-label">市场分析与预测</nav>
+          <a class="nav active" href="#overview" data-section-title="市场总览驾驶舱" title="市场总览">
+            <span class="nav-icon">总</span>
+            <span class="nav-text">市场总览</span>
+          </a>
+          <a class="nav" href="#analysis" data-section-title="市场结构与排行" title="市场分析">
+            <span class="nav-icon">析</span>
+            <span class="nav-text">市场分析</span>
+          </a>
+          <a
+            class="nav"
+            href="#forecast"
+            data-roles="admin,analyst"
+            data-section-title="单车型销量预测"
+            title="销量预测"
+          >
+            <span class="nav-icon">预</span>
+            <span class="nav-text">销量预测</span>
+          </a>
+          <a
+            class="nav"
+            href="#compare"
+            data-roles="admin,analyst,viewer"
+            data-section-title="多模型对比实验"
+            title="多模型对比"
+          >
+            <span class="nav-icon">比</span>
+            <span class="nav-text">多模型对比</span>
+          </a>
+        </div>
+
+        <div class="nav-group">
+          <nav class="nav-label">数据资产与治理</nav>
+          <a
+            class="nav"
+            href="#datasets"
+            data-roles="admin,analyst"
+            data-section-title="数据集归档管理"
+            title="数据集管理"
+          >
+            <span class="nav-icon">库</span>
+            <span class="nav-text">数据集管理</span>
+          </a>
+          <a
+            class="nav"
+            href="#updates"
+            data-roles="admin"
+            data-section-title="数据更新与参数中心"
+            title="数据更新中心"
+          >
+            <span class="nav-icon">更</span>
+            <span class="nav-text">数据更新中心</span>
+          </a>
+          <a
+            class="nav"
+            href="#history"
+            data-roles="admin"
+            data-section-title="全目录与历史年款核验"
+            title="历史年款核验"
+          >
+            <span class="nav-icon">核</span>
+            <span class="nav-text">历史年款核验</span>
+          </a>
+          <a
+            class="nav"
+            href="#users"
+            data-roles="admin"
+            data-section-title="用户与权限管理"
+            title="用户与权限"
+          >
+            <span class="nav-icon">权</span>
+            <span class="nav-text">用户与权限</span>
+          </a>
+          <a class="nav" href="#quality" data-section-title="数据质量看板" title="数据质量">
+            <span class="nav-icon">质</span>
+            <span class="nav-text">数据质量</span>
+          </a>
+        </div>
+
+        <div class="sidebar-foot">
+          <div><span class="dot"></span>本地数据源已连接</div>
+          <small>月度销量 + 车型参数双源融合</small>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <div class="sticky-bar">
+          <div class="sticky-left">
+            <button
+              type="button"
+              id="mobileNavToggle"
+              class="mobile-nav-btn"
+              title="打开导航菜单"
+              aria-label="打开导航菜单"
+            >
+              ☰
+            </button>
+            <div class="breadcrumb" aria-label="当前位置">
+              <span class="breadcrumb-root">汽车产业数据驾驶舱</span>
+              <span class="breadcrumb-sep">/</span>
+              <span class="breadcrumb-current" id="breadcrumbCurrent">市场总览驾驶舱</span>
+            </div>
+          </div>
+
+          <div class="sticky-right">
+            <span class="tag green" id="topHealthBadge">数据源正常 · 双表已就绪</span>
+            <div class="account-box">
+              <span class="role-pill guest" id="roleBadge">访客只读</span>
+              <span id="userLabel">未登录（访客只读）</span>
+              <button id="openAuthBtn" class="btn-light" type="button">登录 / 注册</button>
+              <button id="logoutBtn" class="btn-light hidden" type="button">退出</button>
+            </div>
+          </div>
+        </div>
+
+        <main class="main">
+          <header class="topbar" id="overview">
             <div>
-              <h2>多算法预测对比与实验</h2>
+              <div class="eyebrow">NEV MARKET INTELLIGENCE &amp; FORECASTING SYSTEM</div>
+              <h1>新能源汽车市场需求分析与销量预测系统</h1>
               <p>
-                至少需要连续 22
-                个月。末月滞后的车系只显示历史回测，不生成外推结果。
+                基于中国乘用车月度销量序列与汽车之家车型参数表的关联分析、时间序列预测与多模型实验平台
               </p>
             </div>
-            <span class="tag blue">模型评估</span>
-          </div>
-          <div class="forecast-controls">
-            <div class="field grow">
-              <label for="compareVehicle">实验车型</label
-              ><input
-                id="compareVehicle"
-                list="vehicleOptions"
-                value="Model Y"
-                placeholder="输入或选择车型"
-              />
-            </div>
-            <div class="field">
-              <label for="compareHorizon">预测周期</label
-              ><select id="compareHorizon">
-                <option value="3">3个月</option>
-                <option value="6" selected>6个月</option>
-                <option value="12">12个月</option>
-              </select>
-            </div>
-            <button id="compareBtn">开始算法对比</button>
-          </div>
-          <div id="compareMessage" class="message">
-            登录后可运行算法对比并保存实验记录。
-          </div>
-          <div id="compareResult" class="hidden">
-            <div class="metric-row">
-              <div>
-                <small>当前 RMSE 最优</small><b id="bestAlgorithm">—</b>
+            <div class="header-actions">
+              <div class="filter">
+                <label for="energyFilter">能源范围筛选</label>
+                <select id="energyFilter"></select>
               </div>
-              <div><small>历史月份</small><b id="historyMonths">—</b></div>
-              <div><small>测试集长度</small><b id="testMonths">—</b></div>
-              <div><small>可用算法数</small><b id="validModels">—</b></div>
+            </div>
+          </header>
+
+          <div class="scope">
+            <div class="scope-left">
+              <label for="dataVersion">
+                <b>数据版本切换</b>
+                <select id="dataVersion">
+                  <option value="extended">自动更新版（含最新已入库月份）</option>
+                  <option value="baseline">清洗主表（截至 2026-05）</option>
+                </select>
+              </label>
+            </div>
+            <span id="versionHint">正在读取版本信息…</span>
+          </div>
+
+          <div id="permissionBanner" class="permission-banner hidden">
+            <span id="permissionBannerText">
+              当前为访客只读模式：可浏览市场总览、能源结构与数据质量看板；登录后可执行单车销量预测、8 算法统一对比与实验导出。
+            </span>
+            <button type="button" id="bannerLoginBtn" class="btn-light">立即登录</button>
+          </div>
+
+          <!-- 驾驶舱第 1 行：4 张核心 KPI 卡片 -->
+          <section class="kpis" aria-label="核心市场指标">
+            <div class="kpi">
+              <div class="kpi-title">累计统计销量 <span>TOTAL SALES</span></div>
+              <strong id="kpiTotal">-</strong>
+              <small>所选能源范围全部月份累计销量（辆）</small>
+            </div>
+            <div class="kpi">
+              <div class="kpi-title">覆盖车型数 <span>MODELS</span></div>
+              <strong id="kpiVehicles">-</strong>
+              <small>含历史销量记录的独立车系数量</small>
+            </div>
+            <div class="kpi">
+              <div class="kpi-title">覆盖厂商数 <span>OEM MAKERS</span></div>
+              <strong id="kpiMakers">-</strong>
+              <small>去重后的汽车生产厂商/品牌数量</small>
+            </div>
+            <div class="kpi accent">
+              <div class="kpi-title">最新月份销量 <span>LATEST MONTH</span></div>
+              <strong id="kpiLatest">-</strong>
+              <small id="kpiLatestRange">-</small>
+            </div>
+          </section>
+
+          <!-- 驾驶舱第 2 行：左 65% 月度趋势大图 + 右 35% 能源类型构成 -->
+          <section class="grid two" id="analysis">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>月度销量趋势分析</h2>
+                  <p>展示所选能源类型在样本期内的月度销量变化轨迹与季节性波动特征（单位：辆）</p>
+                </div>
+                <span class="tag blue" id="kpiRatio">关联率 -</span>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="monthlyChart"></canvas>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>全样本能源类型销量分布</h2>
+                  <p>通过车型参数主表、历史年款存档与在售增量表关联识别的动力构成</p>
+                </div>
+                <span class="tag">双表关联</span>
+              </div>
+              <div id="energyBars" class="bar-list"></div>
+              <p class="hint">
+                说明：销量主表本身不含能源字段，系统通过规范化车型名称关联参数表与历史年款最早生效月识别纯电动、插混、增程等类别。
+              </p>
+            </div>
+          </section>
+
+          <!-- 驾驶舱第 3 行：最新月份车型销量 TOP 10 排行榜（带即时检索过滤） -->
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>最新月份车型销量排行榜 TOP 10</h2>
+                <p>默认展示当前版本最新月份在该能源范围内的畅销车型明细</p>
+              </div>
+              <div class="panel-tools">
+                <input
+                  type="search"
+                  id="topSearchInput"
+                  placeholder="筛选榜单车型或厂商…"
+                  aria-label="筛选榜单车型或厂商"
+                />
+                <span class="tag" id="topMonthTag">-</span>
+              </div>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>算法</th>
-                    <th>MAE</th>
-                    <th>RMSE</th>
-                    <th>MAPE</th>
-                    <th>sMAPE</th>
-                    <th>状态</th>
+                    <th>排名</th>
+                    <th>车型名称</th>
+                    <th>生产厂商</th>
+                    <th>能源类型</th>
+                    <th>月销量（辆）</th>
                   </tr>
                 </thead>
-                <tbody id="compareTable"></tbody>
+                <tbody id="topTable"></tbody>
               </table>
             </div>
-            <div class="export-actions">
-              <button id="saveRunBtn" class="btn-light">保存本次实验</button
-              ><button id="exportXlsxBtn" class="btn-light">
-                导出 Excel 实验报告</button
-              ><button id="exportMdBtn" class="btn-light">
-                导出论文实验报告
-              </button>
+          </section>
+
+          <!-- 驾驶舱第 4 行：版本状态、质量门禁与快捷建模入口 -->
+          <section class="cockpit-strip" aria-label="驾驶舱治理摘要与快捷入口">
+            <div class="strip-card">
+              <div class="strip-head">
+                <span>当前激活数据版本</span>
+                <span class="tag blue" id="cockpitVersionPill">自动更新版</span>
+              </div>
+              <div class="strip-value" id="cockpitMonthSpan">样本期读取中…</div>
+              <div class="strip-foot" id="cockpitRowSummary">销量与参数规模统计中…</div>
             </div>
-            <div class="chart-wrap forecast-chart">
-              <canvas id="compareChart"></canvas>
+
+            <div class="strip-card">
+              <div class="strip-head">
+                <span>双表动力依据匹配率</span>
+                <span class="tag green">保守时间线口径</span>
+              </div>
+              <div class="strip-value" id="cockpitMatchRate">-</div>
+              <div class="strip-foot">仅在有确切历史或主表动力证据的月份计入新能源</div>
             </div>
-            <p class="hint" id="compareProtocol"></p>
-          </div>
-        </section>
-        <section id="datasets" class="panel" data-roles="admin,analyst">
-          <div class="panel-head">
-            <div>
-              <h2>数据集管理</h2>
-              <p>
-                分析人员提交文件，管理员审核归档。文件不会覆盖销量或修改原始数据。
-              </p>
+
+            <div class="strip-card">
+              <div class="strip-head">
+                <span>配置库与增量入库状态</span>
+                <span class="tag" id="cockpitGateStatus">已校验</span>
+              </div>
+              <div class="strip-value" id="cockpitSpecSummary">主表 + 在售增量就绪</div>
+              <div class="strip-foot">异常或同名冲突款自动隔离，不混入导出主表</div>
             </div>
-            <span class="tag">本地数据</span>
-          </div>
-          <div class="upload-row">
-            <input id="datasetFile" type="file" accept=".csv,.xlsx" /><button
-              id="uploadBtn"
-            >
-              上传并校验
-            </button>
-          </div>
-          <div id="datasetMessage" class="message">
-            支持 CSV、XLSX，单文件上限 50 MB。
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>文件名</th>
-                  <th>格式</th>
-                  <th>记录数</th>
-                  <th>大小</th>
-                  <th>上传时间</th>
-                  <th>状态</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody id="datasetTable">
-                <tr>
-                  <td colspan="7">登录后加载数据集</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="hint" id="activeSources"></p>
-        </section>
-        <section id="updates" class="panel" data-roles="admin">
-          <div class="panel-head">
-            <div>
-              <h2>数据更新中心</h2>
-              <p>
-                <a
-                  href="https://www.oweidata.com/carall"
-                  target="_blank"
-                  rel="noopener"
-                  >鸥维数据 · 所有车型销量排行榜 ↗</a
-                >　全能源类型　·　<a
-                  href="https://ai.autohome.com.cn/series/5769/params"
-                  target="_blank"
-                  rel="noopener"
-                  >汽车之家 · 车型参数 ↗</a
-                >
-              </p>
+
+            <div class="strip-card">
+              <div class="strip-head">
+                <span>预测与对比快捷入口</span>
+                <span class="tag">建模工作台</span>
+              </div>
+              <div class="strip-value">支持 8 算法同切分评测</div>
+              <div class="strip-foot">
+                <a href="#forecast" class="tiny-action" style="text-decoration: none">前往单车预测</a>
+                <a href="#compare" class="tiny-action" style="text-decoration: none">前往多模型对比</a>
+                <a href="#quality" class="tiny-action" style="text-decoration: none">查看质量看板</a>
+              </div>
             </div>
-            <span class="tag" id="sourceGate">核验中</span>
-          </div>
-          <div class="checkBox">
-            <div class="checkInfo" id="freshness"></div>
-            <div class="upload-row actions">
-              <button id="nextBtn">一键更新两张表</button>
-              <label><input id="scheduled" type="checkbox" /> 定时采集</label>
-              <label
-                >每
-                <input
-                  id="hours"
-                  aria-label="更新间隔小时"
-                  type="number"
-                  min="24"
-                  max="8760"
-                  value="24"
-                />
-                小时</label
-              >
-              <button id="scheduleBtn" class="btn-light">保存设置</button>
+          </section>
+
+          <!-- 单车型销量预测模块 -->
+          <section class="panel forecast-panel" id="forecast" data-roles="admin,analyst">
+            <div class="panel-head">
+              <div>
+                <h2>单车型销量时间序列预测</h2>
+                <p>自动选择 SARIMA / Holt-Winters / 季节性朴素模型并进行留出法回测评估</p>
+              </div>
+              <div class="forecast-controls">
+                <div class="field grow">
+                  <label for="vehicleInput">选择或输入车型</label>
+                  <input
+                    id="vehicleInput"
+                    list="vehicleList"
+                    placeholder="例如：秦PLUS、Model Y、宏光MINI EV、理想L6"
+                  />
+                  <datalist id="vehicleList"></datalist>
+                </div>
+                <div class="field">
+                  <label for="horizonSelect">预测月数</label>
+                  <select id="horizonSelect">
+                    <option value="3">未来 3 个月</option>
+                    <option value="6" selected>未来 6 个月</option>
+                    <option value="9">未来 9 个月</option>
+                    <option value="12">未来 12 个月</option>
+                  </select>
+                </div>
+                <button id="forecastBtn" type="button">生成预测</button>
+              </div>
             </div>
-            <p class="hint" id="scheduleNote"></p>
-            <div class="message" id="updateMessage" aria-live="polite">
-              一键采集销量和车型参数。通过自动校验的数据直接用于分析，异常项单独留痕。
+
+            <div id="forecastMessage" class="message">请选择车型后点击“生成预测”。</div>
+
+            <div id="forecastResult" class="hidden">
+              <div class="metric-row">
+                <div><small>选用算法</small><b id="fModel">-</b></div>
+                <div><small>验证集 MAE</small><b id="fMAE">-</b></div>
+                <div><small>验证集 RMSE</small><b id="fRMSE">-</b></div>
+                <div><small>验证集 MAPE</small><b id="fMAPE">-</b></div>
+              </div>
+              <div class="chart-wrap forecast-chart">
+                <canvas id="forecastChart"></canvas>
+              </div>
+              <div id="forecastPoints" class="future"></div>
+              <details class="evidence-box">
+                <summary>查看本次预测使用的历史销量与能源依据（<span id="forecastBasisCount">0</span> 个月）</summary>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>月份</th>
+                        <th>月榜排名</th>
+                        <th>厂商</th>
+                        <th>销量（辆）</th>
+                        <th>能源类型</th>
+                        <th>能源判定依据</th>
+                      </tr>
+                    </thead>
+                    <tbody id="forecastBasisTable"></tbody>
+                  </table>
+                </div>
+              </details>
             </div>
-          </div>
-          <h3 class="sourceTitle">车型清洗与年款核验 <span>汽车之家</span></h3>
-          <div id="historyCards" class="quality-grid"></div>
-          <p id="historyNote" class="hint"></p>
-          <div class="export-actions specToolbar">
-            <button id="showHistory">逐车逐字段核验</button>
-            <button id="getClean" class="btn-light">下载当前清洗主表</button>
-            <select aria-label="下载核验材料" id="historyFiles"></select>
-            <button class="btn-light" id="historyExport">下载所选文件</button>
-          </div>
-          <div class="export-actions specToolbar">
-            <button class="btn-light" id="historyRun">
-              全目录及历史年款更新
-            </button>
-            <button class="btn-light" id="historyTransfer">
-              重新校验在售增量
-            </button>
-          </div>
-          <p class="notice">
-            长任务按车系和年款读取网页。历史存档可补充旧款参数，缺少上市月时以存档月份作为动力证据。重跑结果作为独立报告，保护本次实验的清洗主表。符合在售目录及参数校验规则的新配置直接入库。
-          </p>
-          <dialog id="historyModal">
-            <div class="historyHead">
-              <b>逐车型与逐字段核验</b><button id="closeHistory">关闭</button>
+          </section>
+
+          <!-- 多模型对比实验模块 -->
+          <section class="panel" id="compare" data-roles="admin,analyst,viewer">
+            <div class="panel-head">
+              <div>
+                <h2>多模型销量预测对比实验（统计模型 vs 机器学习）</h2>
+                <p>
+                  在同一时间切分下对比季节性朴素、移动平均、Holt-Winters、ARIMA、SARIMA、随机森林、梯度提升树与 XGBoost
+                </p>
+              </div>
+              <div class="forecast-controls" data-roles="admin,analyst">
+                <div class="field grow">
+                  <label for="compareVehicleInput">实验车型</label>
+                  <input
+                    id="compareVehicleInput"
+                    list="vehicleList"
+                    placeholder="例如：Model Y、秦PLUS、宏光MINI EV"
+                  />
+                </div>
+                <div class="field">
+                  <label for="compareHorizonSelect">外推月数</label>
+                  <select id="compareHorizonSelect">
+                    <option value="3">未来 3 个月</option>
+                    <option value="6" selected>未来 6 个月</option>
+                    <option value="9">未来 9 个月</option>
+                    <option value="12">未来 12 个月</option>
+                  </select>
+                </div>
+                <button id="compareBtn" type="button">运行对比实验</button>
+              </div>
             </div>
-            <iframe
-              title="参数核验"
-              id="reportFrame"
-              sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-            ></iframe>
-          </dialog>
-          <h3 class="sourceTitle">
-            在售配置自动更新 <span>按车系查看入库与异常记录</span>
-          </h3>
-          <div class="quality-grid" id="specCards"></div>
-          <p class="hint" id="specInfo"></p>
-          <div class="export-actions specToolbar">
-            <input
-              id="carSearch"
-              placeholder="输入车系或编号"
-              aria-label="查找车系"
-              value="Model Y"
-            />
-            <button id="findCar" class="btn-light">查询目录</button>
-            <select id="carId" aria-label="车系选择">
-              <option value="5769">Model Y · 5769</option>
-            </select>
-            <button id="fetchCar">更新指定车系</button>
-            <button id="rotateCars" class="btn-light">
-              更新下一批 8 个车系
-            </button>
-            <button id="sweepCars" class="btn-light">轮换补采在售车系</button>
-            <button id="stopSweep" class="btn-light" hidden>停止补采</button>
-            <button id="catalogCars" class="btn-light">同步目录</button>
-          </div>
-          <p id="carFeedback" class="hint" role="status"></p>
-          <p class="notice">
-            配置编号与完整名称冲突、关键字段缺失时自动隔离。符合条件的在售增量按上市月重算能源标签，不覆盖历史基线。缺少日期的配置不向过去推断。
-          </p>
-          <div class="export-actions specToolbar">
-            <input
-              id="specFilter"
-              placeholder="筛选快照名称或编号"
-              aria-label="筛选车系"
-            />
-            <select id="specStatus" aria-label="入库状态">
-              <option value="">所有状态</option>
-              <option>部分入库</option>
-              <option>已入库</option>
-              <option>仅对照</option>
-              <option>异常隔离</option>
-            </select>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>车系 / 编号</th>
-                  <th>配置数</th>
-                  <th>入库配置</th>
-                  <th>主表同款</th>
-                  <th>存疑</th>
-                  <th>最近检查</th>
-                  <th>状态</th>
-                  <th>查看</th>
-                </tr>
-              </thead>
-              <tbody id="specRows"></tbody>
-            </table>
-          </div>
-          <div class="pagerAH">
-            <button id="carPrev" class="btn-light">上一页</button
-            ><span id="carCount"></span
-            ><button id="carNext" class="btn-light">下一页</button>
-          </div>
-          <div class="export-actions">
-            <button class="btn-light" id="exportCars">导出全部已入库配置</button
-            ><button id="downloadCars" class="btn-light">
-              导出已采集在售配置
-            </button>
-          </div>
-          <details id="carFailures">
-            <summary>近期参数读取异常</summary>
-            <div id="carIssues"></div>
-          </details>
+
+            <div id="compareMessage" class="message" data-roles="admin,analyst">
+              正在运行默认车型对比实验…
+            </div>
+
+            <div id="compareResult" class="hidden" data-roles="admin,analyst">
+              <div class="metric-row">
+                <div><small>最优模型（按 RMSE）</small><b id="cBest">-</b></div>
+                <div><small>最优 RMSE</small><b id="cBestRmse">-</b></div>
+                <div><small>训练 / 测试样本数</small><b id="cSplit">-</b></div>
+                <div><small>未来外推期数</small><b id="cHorizon">-</b></div>
+              </div>
+
+              <div class="export-actions">
+                <button id="saveRunBtn" class="btn-light" type="button">保存本次实验记录</button>
+                <button id="exportXlsxBtn" class="btn-light" type="button">导出 Excel 实验表 (.xlsx)</button>
+                <button id="exportMdBtn" class="btn-light" type="button">导出论文实验报告 (.md)</button>
+              </div>
+
+              <div class="chart-wrap forecast-chart">
+                <canvas id="compareChart"></canvas>
+              </div>
+
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>排名</th>
+                      <th>算法模型</th>
+                      <th>模型类别</th>
+                      <th>MAE</th>
+                      <th>RMSE</th>
+                      <th>MAPE(%)</th>
+                      <th>下月预测值</th>
+                      <th>末期预测值</th>
+                    </tr>
+                  </thead>
+                  <tbody id="compareTable"></tbody>
+                </table>
+              </div>
+              <details class="evidence-box">
+                <summary>查看本次对比使用的历史销量与能源依据（<span id="compareBasisCount">0</span> 个月）</summary>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>月份</th>
+                        <th>月榜排名</th>
+                        <th>厂商</th>
+                        <th>销量（辆）</th>
+                        <th>能源类型</th>
+                        <th>能源判定依据</th>
+                      </tr>
+                    </thead>
+                    <tbody id="compareBasisTable"></tbody>
+                  </table>
+                </div>
+              </details>
+            </div>
+
+            <div class="table-wrap" style="margin-top: 16px">
+              <table>
+                <thead>
+                  <tr>
+                    <th>实验编号</th>
+                    <th>车型</th>
+                    <th>外推期</th>
+                    <th>最优算法</th>
+                    <th>指标摘要</th>
+                    <th>操作者</th>
+                    <th>状态</th>
+                    <th>保存时间</th>
+                    <th>管理操作</th>
+                  </tr>
+                </thead>
+                <tbody id="runsTable"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 数据集归档管理模块 -->
+          <section class="panel" id="datasets" data-roles="admin,analyst">
+            <div class="panel-head">
+              <div>
+                <h2>外部数据集上传与归档管理</h2>
+                <p>支持分析人员上传补充 CSV / Excel 数据集并由管理员审核归档，与正式预测数据源隔离存放</p>
+              </div>
+              <span class="tag">分析员上传 / 管理员审核</span>
+            </div>
+            <div class="upload-row">
+              <input type="file" id="datasetFile" accept=".csv,.xlsx,.xls" />
+              <button id="uploadDatasetBtn" type="button">上传并登记数据集</button>
+            </div>
+            <div id="datasetMessage" class="message">
+              上传文件仅做格式与行数校验，不会覆盖系统正在使用的主销量表；管理员可将合规数据标记为“已审核通过”。
+            </div>
+            <div class="table-wrap" style="margin-top: 14px">
+              <table>
+                <thead>
+                  <tr>
+                    <th>编号</th>
+                    <th>原始文件名</th>
+                    <th>格式</th>
+                    <th>记录行数</th>
+                    <th>文件大小</th>
+                    <th>上传人</th>
+                    <th>状态</th>
+                    <th>上传时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="datasetsTable"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 数据更新中心模块 -->
+          <section class="panel" id="updates" data-roles="admin">
+            <div class="panel-head">
+              <div>
+                <h2>数据更新中心（双表统一入口）</h2>
+                <p>
+                  同一面板管理两张表：一是<b>月度车型销量表</b>（鸥维数据公开乘用车销量排行榜），二是<b>汽车之家车型参数表</b>（汽车之家公开参数配置页）。任一数据源采集后都先做自动完整性校验，合格项自动入库，异常或冲突项自动隔离，不直接覆盖原始主表。
+                </p>
+              </div>
+              <span class="tag blue">双数据源管理</span>
+            </div>
+
+            <div class="checkBox">
+              <div class="checkInfo">
+                两张表一键检查与自动更新（销量排行榜 + 汽车之家配置表）
+              </div>
+              <div class="export-actions" style="margin: 8px 0">
+                <button id="bothBtn" type="button">一键检查并更新两张表</button>
+                <button id="nextBtn" class="btn-light" type="button">仅检查并补采最新销量月份</button>
+                <button id="verifyBtn" class="btn-light" type="button">重采 2026-10 / 2026-05 销量验证</button>
+                <label style="margin-left: 8px">
+                  <input type="checkbox" id="scheduleEnabled" /> 开启定时自动检查
+                </label>
+                <label>
+                  间隔（小时）
+                  <input type="number" id="hours" min="24" max="8760" value="168" />
+                </label>
+                <button id="saveScheduleBtn" class="btn-light" type="button">保存定时配置</button>
+                <span class="tag" id="scheduleHint">定时关闭</span>
+              </div>
+              <div id="updateMsg" class="message">
+                管理员可在此一键检查两张表的最新公开数据，或分别查看销量月度快照、汽车之家车系配置快照与运行日志。
+              </div>
+            </div>
+
+            <h3 class="sourceTitle">一、月度车型销量表更新与历史对账</h3>
+
+            <div class="quality-grid" style="margin-bottom: 14px">
+              <div class="quality-item">
+                <small>2026年10月完整性校验</small><b id="octoberGate">-</b>
+              </div>
+              <div class="quality-item">
+                <small>2026年5月重合月份核验</small><b id="mayGate">-</b>
+              </div>
+              <div class="quality-item">
+                <small>后续月份入库规则</small><b id="sourceGate">-</b>
+              </div>
+              <div class="quality-item">
+                <small>更新验证与完整表导出</small>
+                <b>
+                  <button id="quickCheck" class="tiny-action" type="button">立即检查新月份</button><br />
+                  <a href="/api/update-center/compare.csv?mode=rank" target="_blank">下载 5 月按排名对比</a>
+                  /
+                  <a href="/api/update-center/compare.csv?mode=model" target="_blank">按车型对比</a>
+                  /
+                  <a href="/api/update-center/compare.csv?mode=release" target="_blank">固化 84 条核验</a>
+                  /
+                  <a href="/api/update-center/history.csv" target="_blank">下载全部已校验月度销量表</a>
+                  /
+                  <a href="/api/update-center/nev-history.csv" target="_blank">下载新能源预测样本表</a>
+                  /
+                  <a href="/api/update-center/historical-groups.csv" target="_blank">下载历史 53 组核验表</a>
+                  /
+                  <a href="/api/update-center/high-sales.csv" target="_blank">下载 45 条高值核验表</a>
+                  /
+                  <a href="/api/update-center/six-models.csv" target="_blank">下载六车型 122 条逐月表</a>
+                  /
+                  <a href="/api/update-center/audited-sales.csv" target="_blank">下载全部 143 条销量复核表</a>
+                </b>
+              </div>
+            </div>
+
+            <h3>月度销量快照</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>月份</th>
+                    <th>状态</th>
+                    <th>抓取行数</th>
+                    <th>抓取时间</th>
+                    <th>校验摘要与处理说明</th>
+                    <th>下载</th>
+                  </tr>
+                </thead>
+                <tbody id="snapshots"></tbody>
+              </table>
+            </div>
+
+            <h3 class="sourceTitle">
+              二、汽车之家车型参数表同步与字段对照 <span id="specHeadline">读取中…</span>
+            </h3>
+
+            <p class="hint" style="margin-bottom: 10px">
+              采集范围严格限定为汽车之家公开车系目录与参数配置页，单线程串行访问，遇到登录/验证码/403/429 立即中止；新抓取车系先对关键字段、列对齐和身份唯一性自动校验，通过项自动入库，仅异常或冲突项自动隔离。
+            </p>
+
+            <div class="export-actions specToolbar">
+              <input id="carSearch" placeholder="搜索车系名、品牌或输入车系编号，如 692 / Model Y / 海鸥" />
+              <button id="carBtn" class="btn-light" type="button">检索目录</button>
+              <select id="carPick">
+                <option value="">从检索结果中选择车系…</option>
+              </select>
+              <input id="carId" placeholder="或直接填车系编号（逗号分隔）" />
+              <button id="captureCarBtn" type="button">抓取所选车系配置</button>
+              <button id="batchSpecsBtn" class="btn-light" type="button">按销量热销车系批量补采</button>
+              <button id="syncCatalogBtn" class="btn-light" type="button">同步 A-Z 车系目录</button>
+              <button id="sweepBtn" type="button">继续全目录轮换补采</button>
+              <button id="stopSweepBtn" class="btn-light" type="button">停止长任务</button>
+              <a class="btn-light" style="display: inline-grid; place-items: center; text-decoration: none" href="/api/update-center/autohome/export?scope=validated" target="_blank">导出主表+已入库增量 CSV</a>
+              <a class="btn-light" style="display: inline-grid; place-items: center; text-decoration: none" href="/api/update-center/autohome/export?scope=captured" target="_blank">导出全部已抓在售配置 CSV</a>
+            </div>
+
+            <div id="carFeedback" class="message">
+              随包已装载汽车之家 1,462 个车系、13,284 款在售车型配置快照（其中 13,213 款通过自动校验直接入库，71 款因价格缺失或同名冲突自动隔离），可直接检索、分页浏览或点“查看对照”核验任意车系。
+            </div>
+
+            <div class="export-actions specToolbar" style="margin-top: 10px">
+              <input id="specFilter" placeholder="在已抓 1,462 个车系中按名称或车系编号筛选…" />
+              <select id="specStatus">
+                <option value="">全部状态</option>
+                <option value="已入库">已入库</option>
+                <option value="部分入库">部分入库</option>
+                <option value="仅对照">仅对照</option>
+                <option value="异常隔离">异常隔离</option>
+              </select>
+              <button id="specSearchBtn" class="btn-light" type="button">筛选快照</button>
+              <span class="tag" id="specInfo">-</span>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>快照编号</th>
+                    <th>车系编号</th>
+                    <th>车系名称</th>
+                    <th>在售车型数</th>
+                    <th>新增车型数</th>
+                    <th>主表同款</th>
+                    <th>字段一致 / 差异</th>
+                    <th>状态</th>
+                    <th>抓取时间</th>
+                    <th>校验说明</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="specRows"></tbody>
+              </table>
+            </div>
+            <div class="pagerAH">
+              <button id="prevSpec" class="btn-light" type="button">上一页</button>
+              <span id="specPageInfo">第 1 页</span>
+              <button id="nextSpec" class="btn-light" type="button">下一页</button>
+            </div>
+
+            <details style="margin-top: 18px">
+              <summary><b>最近任务运行记录（销量 + 汽车之家参数）</b></summary>
+              <div class="table-wrap" style="margin-top: 10px">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>编号</th>
+                      <th>任务类型</th>
+                      <th>触发方式</th>
+                      <th>状态</th>
+                      <th>开始时间</th>
+                      <th>结束时间</th>
+                      <th>结果说明</th>
+                    </tr>
+                  </thead>
+                  <tbody id="runLogs"></tbody>
+                </table>
+              </div>
+            </details>
+          </section>
+
           <dialog id="specDialog">
             <div class="panel-head">
-              <h3 id="detailTitle"></h3>
-              <button class="btn-light" id="detailClose">关闭</button>
+              <div>
+                <h2 id="specDialogTitle">车系参数对照详情</h2>
+                <p id="specDialogSub">-</p>
+              </div>
+              <button id="closeSpecDialog" class="btn-light" type="button">关闭</button>
             </div>
-            <div id="specDetail"></div>
+            <div id="specDiffBody"></div>
           </dialog>
-          <h3 class="sourceTitle">月度销量 <span>鸥维数据</span></h3>
-          <div class="quality-grid" id="auditCards"></div>
-          <p id="auditText" class="notice"></p>
-          <div class="export-actions">
-            <button id="salesOnly">仅补采销量</button
-            ><button id="verifyBtn">重新采集 10 月和 5 月</button>
-            <button id="rankDiff" class="btn-light">逐排名对比 CSV</button>
-            <button id="modelDiff" class="btn-light">逐车型对比 CSV</button>
-            <button id="releaseDiff" class="btn-light">
-              5 月修订明细 · 84 条
-            </button>
-            <button id="refreshUpdates" class="btn-light">刷新状态</button>
-          </div>
 
-          <h3>月销量自动入库</h3>
-          <p class="hint">
-            按月份下载原始快照和采集日志。完整性校验通过后直接写入自动更新版，页首可切换数据版本。原始快照保留网页原文。正式导出和预测使用同一套历史修订。缺少依据的报价与编号留空。
-          </p>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>月份</th>
-                  <th>条数 / 页数</th>
-                  <th>销量合计</th>
-                  <th>状态</th>
-                  <th>采集时间（北京时间）</th>
-                  <th>留档</th>
-                  <th>校验说明</th>
-                </tr>
-              </thead>
-              <tbody id="snapshots"></tbody>
-            </table>
-          </div>
-          <button class="btn-light" id="exportHistory">
-            导出完整月销量 CSV
-          </button>
-          <button class="btn-light" id="exportNev">
-            导出新能源预测样本 CSV
-          </button>
-          <button class="btn-light" id="exportGroups">
-            导出历史 53 组核验明细
-          </button>
-          <button class="btn-light" id="exportHigh">导出 45 条高值核验</button>
-          <button class="btn-light" id="exportSix">导出六车型逐月核验</button>
-          <button class="btn-light" id="exportAudited">
-            导出全部 143 条复核明细
-          </button>
-          <p class="hint">
-            2015 至 2016 年的 45 条高值中，修正 37 条，剔除 8
-            条。同车其他月份修正 40 条，剔除 3 条，34 条一致。江南 TT 另核验 21
-            条，其中 9 条修正。剔除项不补零。 2019 年至 2026 年的 36 个月中，42
-            组补齐同销量车型，11 组按原表编号分列。剔除 26
-            条无名记录后重新连续编号。同销量车型的顺序仅用于展示。
-          </p>
-          <h3>任务日志</h3>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>开始时间</th>
-                  <th>发起人</th>
-                  <th>任务</th>
-                  <th>状态</th>
-                  <th>详情</th>
-                </tr>
-              </thead>
-              <tbody id="jobTable"></tbody>
-            </table>
-          </div>
-        </section>
-        <section id="history" class="panel" data-roles="admin,analyst,viewer">
-          <div class="panel-head">
-            <div>
-              <h2>预测实验记录</h2>
-              <p>
-                管理员查看全部记录，分析人员查看个人记录，普通用户查看已发布记录
-              </p>
+          <!-- 全目录与历史年款核验模块 -->
+          <section class="panel" id="history" data-roles="admin">
+            <div class="panel-head">
+              <div>
+                <h2>三、汽车之家全目录与历史年款核验（含停售年款 + 清洗主表重建）</h2>
+                <p>
+                  本模块管理已落盘的全目录 7,225 个车系核验成果、10,653 条教师原表逐车核验状态（E/D/L/R/B/U）、9,851 款清洗主表与 1,462 个在售车系向参数中心的投递闭环，支持断点续跑与独立 HTML 报告预览。
+                </p>
+              </div>
+              <span class="tag blue" id="historyHeadline">读取中…</span>
             </div>
-            <button id="refreshRunsBtn" class="btn-light">刷新记录</button>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>用户</th>
-                  <th>车型</th>
-                  <th>能源类型</th>
-                  <th>预测周期</th>
-                  <th>算法</th>
-                  <th>MAE</th>
-                  <th>RMSE</th>
-                  <th>预测结果</th>
-                  <th>发布状态 / 操作</th>
-                </tr>
-              </thead>
-              <tbody id="runsTable">
-                <tr>
-                  <td colspan="10">登录后查看</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div id="runDetail" class="message hidden"></div>
-        </section>
-        <section id="users" class="panel" data-roles="admin">
-          <div class="panel-head">
-            <div>
-              <h2>用户与权限管理</h2>
-              <p>管理员可调整角色和启停账号；至少保留一名启用的管理员</p>
+
+            <div class="export-actions">
+              <button id="runHistoryBtn" type="button">继续/重跑全目录与历史年款采集</button>
+              <button id="stopHistoryBtn" class="btn-light" type="button">暂停采集（保留断点）</button>
+              <button id="transferHistoryBtn" class="btn-light" type="button">重新投递在售车系到参数中心</button>
+              <button id="openHistoryReportBtn" class="btn-light" type="button">预览独立核验报告 HTML</button>
+              <a
+                class="btn-light"
+                style="display: inline-grid; place-items: center; text-decoration: none"
+                href="/api/update-center/history/clean"
+                target="_blank"
+              >下载清洗后主表 CSV（9,851款）</a>
+              <span class="tag" id="historyResumeInfo">-</span>
             </div>
-            <button id="refreshUsersBtn" class="btn-light">刷新用户</button>
-          </div>
-          <div id="usersMessage" class="message">仅管理员可以管理用户。</div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>用户名</th>
-                  <th>当前角色</th>
-                  <th>账号状态</th>
-                  <th>注册时间</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody id="usersTable">
-                <tr>
-                  <td colspan="5">管理员登录后加载</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-        <section id="quality" class="panel">
-          <div class="panel-head">
-            <div>
-              <h2>数据质量与说明</h2>
-              <p>展示数据覆盖范围、匹配情况及预测边界</p>
+
+            <div id="historyFeedback" class="message">
+              全目录与历史年款核验产物已就绪：10,653 条教师原表记录 100% 落入 E/D/L/R/B 五类已闭合来源，未闭合 U = 0；清洗主表 9,851 款已消除重复与长宽高/轴距/整备质量错位。
             </div>
-            <span class="tag">数据审计</span>
-          </div>
-          <div class="quality-grid" id="qualityGrid"></div>
-          <ul id="qualityWarnings" class="warnings"></ul>
-        </section>
-        <footer>
-          毕业设计演示系统 ·
-          数据来源：用户上传的汽车月度销量排名表、汽车之家车型参数表 ·
-          仅供研究分析
-        </footer>
-      </main>
-    </div>
-    <div id="authModal" class="modal hidden">
-      <div class="modal-card">
-        <button id="authClose" class="modal-close">×</button>
-        <div class="eyebrow">LOCAL ACCOUNT</div>
-        <h2 id="authTitle">用户登录</h2>
-        <p class="hint">账号数据保存在本机 SQLite 数据库中。</p>
-        <div class="auth-tabs">
-          <button id="tabLogin" class="tab active">登录</button
-          ><button id="tabRegister" class="tab">注册</button>
-        </div>
-        <label>用户名</label
-        ><input
-          id="authUsername"
-          autocomplete="username"
-          placeholder="3-24位字母、数字或下划线"
-        /><label>密码</label
-        ><input
-          id="authPassword"
-          type="password"
-          autocomplete="current-password"
-          placeholder="至少8位"
-        /><button id="authSubmit" class="auth-submit">登录</button>
-        <div id="authMessage" class="message"></div>
-        <p class="hint">
-          首次注册的账号自动成为管理员；后续账号默认为普通查看用户，管理员可分配分析人员权限。
-        </p>
+
+            <div class="quality-grid" id="historySummaryGrid" style="margin: 14px 0"></div>
+
+            <h3>核验与归档结果文件下载（点击直接下载或核查 SHA256）</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>文件名称</th>
+                    <th>大小</th>
+                    <th>SHA256 前 16 位</th>
+                    <th>说明与下载</th>
+                  </tr>
+                </thead>
+                <tbody id="historyFiles"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <dialog id="historyModal">
+            <div class="historyHead">
+              <b id="historyTitle">00_全目录与历史年款核验.html</b>
+              <div>
+                <a class="btn-light" style="padding: 7px 12px; text-decoration: none" href="/api/update-center/history/file/-1" target="_blank">新窗口打开</a>
+                <button id="closeHistoryBtn" class="btn-light" type="button">关闭</button>
+              </div>
+            </div>
+            <iframe id="reportFrame" title="全目录与历史年款核验报告"></iframe>
+          </dialog>
+
+          <!-- 用户与权限管理模块 -->
+          <section class="panel" id="users" data-roles="admin">
+            <div class="panel-head">
+              <div>
+                <h2>用户与权限管理（管理员）</h2>
+                <p>管理系统用户账号、分配角色权限（管理员 / 分析师 / 访客）与账号启用状态</p>
+              </div>
+              <span class="tag">仅管理员可见</span>
+            </div>
+            <div id="usersMessage" class="message">
+              说明：首个注册账号自动成为管理员（admin），后续自行注册账号默认为访客（viewer），可由管理员在此提升为分析师（analyst）或管理员。
+            </div>
+            <div class="table-wrap" style="margin-top: 14px">
+              <table>
+                <thead>
+                  <tr>
+                    <th>用户ID</th>
+                    <th>用户名</th>
+                    <th>当前角色</th>
+                    <th>账号状态</th>
+                    <th>注册时间</th>
+                    <th>权限与状态操作</th>
+                  </tr>
+                </thead>
+                <tbody id="usersTable"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 数据质量看板模块 -->
+          <section class="panel" id="quality">
+            <div class="panel-head">
+              <div>
+                <h2>数据质量与治理说明</h2>
+                <p>展示当前数据集的完整性、匹配率及清洗策略，保障分析结论可靠</p>
+              </div>
+              <span class="tag">自动校验</span>
+            </div>
+            <div id="qualityGrid" class="quality-grid"></div>
+            <ul id="qualityWarnings" class="warnings"></ul>
+          </section>
+
+          <footer>
+            新能源汽车市场需求分析与销量预测系统 · FastAPI + Pandas + Statsmodels + Scikit-Learn + SQLite
+          </footer>
+        </main>
       </div>
     </div>
+
+    <div id="authModal" class="modal hidden">
+      <div class="modal-card">
+        <button id="closeAuthBtn" class="modal-close" type="button" aria-label="关闭登录窗口">×</button>
+        <div class="eyebrow">USER AUTHENTICATION</div>
+        <h2 id="authTitle">用户登录</h2>
+        <p class="hint">
+          支持管理员（admin）、数据分析员（analyst）、只读访客（viewer）三级权限。首个注册用户自动成为管理员。
+        </p>
+        <div class="auth-tabs">
+          <button id="loginTab" class="tab active" type="button">登录账号</button>
+          <button id="registerTab" class="tab" type="button">注册新用户</button>
+        </div>
+        <label for="authUsername">用户名（3-24位字母、数字或中文）</label>
+        <input id="authUsername" placeholder="请输入用户名" />
+        <label for="authPassword">密码（不少于8位）</label>
+        <input id="authPassword" type="password" placeholder="请输入密码" />
+        <div id="authMessage" class="message">请输入账号信息。</div>
+        <button id="authSubmitBtn" class="auth-submit" type="button">立即登录</button>
+      </div>
+    </div>
+
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
     <script src="/static/app.js"></script>
   </body>
 </html>

@@ -1,1389 +1,1570 @@
 const $ = (id) => document.getElementById(id);
-let energy = "新能源汽车";
-let trendData = null;
-let forecastData = null;
-let activeVersion = sessionStorage.getItem("nev-version") || "extended";
-async function loadVersions() {
-  const v = await api("/api/versions");
-  const el = $("version");
-  el.options[0].textContent = "清洗主表 · " + v.baseline;
-  el.options[1].disabled = v.extended === v.baseline && !v.approved_specs;
-  el.options[1].textContent =
-    "自动更新版 · " + (el.options[1].disabled ? "暂无增量" : v.extended);
-  if (el.options[1].disabled) activeVersion = "baseline";
-  el.value = activeVersion;
-  $("scopeText").textContent =
-    activeVersion === "baseline"
-      ? "按车系、厂商和生效月份核对历史动力。未能可靠识别能源的样本不计入新能源统计。"
-      : "已按生效月份重新核对历史与新增销量，含 " +
-        v.approved_specs +
-        " 款在售增量。已应用 5 月车系修订。";
-}
-$("version").onchange = (e) => {
-  sessionStorage.setItem("nev-version", e.target.value);
-  location.reload();
-};
-document.querySelectorAll(".nav").forEach((a) =>
-  a.addEventListener("click", () => {
-    document
-      .querySelectorAll(".nav")
-      .forEach((b) => b.classList.toggle("active", b === a));
-  }),
-);
 const fmt = (n) => Number(n || 0).toLocaleString("zh-CN");
+
+let authMode = "login";
 let authToken = localStorage.getItem("nev_auth_token") || "";
-async function api(path, options = {}) {
-  const headers = {
-    "X-NEV-Version": activeVersion,
-    ...(options.headers || {}),
-  };
-  if (authToken) headers.Authorization = "Bearer " + authToken;
-  const r = await fetch(path, { ...options, headers });
-  if (!r.ok) {
-    let j = {};
-    try {
-      j = await r.json();
-    } catch {}
-    throw new Error(j.detail || "请求失败");
-  }
-  return r.json();
-}
-function qs() {
-  return "?energy_type=" + encodeURIComponent(energy);
-}
-function drawLine(
-  canvasId,
-  labels,
-  values,
-  forecastStart = null,
-  forecastValues = null,
-  validation = [],
-) {
-  const c = $(canvasId),
-    ctx = c.getContext("2d"),
-    w = c.clientWidth,
-    h = c.clientHeight,
-    dpr = window.devicePixelRatio || 1;
-  c.width = w * dpr;
-  c.height = h * dpr;
-  ctx.scale(dpr, dpr);
-  ctx.clearRect(0, 0, w, h);
-  const left = 60,
-    right = 22,
-    top = 12,
-    bottom = 30,
-    iw = w - left - right,
-    ih = h - top - bottom;
-  const all = values.concat(forecastValues || [], validation),
-    max = Math.max(1, ...all) * 1.12;
-  ctx.font = "10px sans-serif";
-  ctx.fillStyle = "#95a2b4";
-  ctx.strokeStyle = "#edf1f6";
-  ctx.lineWidth = 1;
-  for (let i = 0; i <= 4; i++) {
-    let y = top + (ih * i) / 4;
-    ctx.beginPath();
-    ctx.moveTo(left, y);
-    ctx.lineTo(w - right, y);
-    ctx.stroke();
-    ctx.fillText(fmt(Math.round(max * (1 - i / 4))), 2, y + 3);
-  }
-  const x = (i) =>
-    left + iw * (labels.length <= 1 ? 0 : i / (labels.length - 1));
-  const y = (v) => top + ih * (1 - v / max);
-  ctx.strokeStyle = "#2c70ed";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  values.forEach((v, i) =>
-    i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)),
-  );
-  ctx.stroke();
-  ctx.fillStyle = "#2c70ed";
-  values.forEach((v, i) => {
-    if (i % Math.max(1, Math.floor(values.length / 14)) === 0) {
-      ctx.beginPath();
-      ctx.arc(x(i), y(v), 2.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  });
-  if (forecastValues && forecastValues.length) {
-    const last = values.length - 1;
-    const step = iw / Math.max(1, labels.length - 1);
-    ctx.strokeStyle = "#12a88a";
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    ctx.moveTo(x(last), y(values[last]));
-    forecastValues.forEach((v, i) =>
-      ctx.lineTo(x(last) + (i + 1) * step, y(v)),
-    );
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = "#12a88a";
-    forecastValues.forEach((v, i) => {
-      ctx.beginPath();
-      ctx.arc(x(last) + (i + 1) * step, y(v), 3, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  }
-  if (validation.length) {
-    ctx.strokeStyle = "#c27d18";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    validation.forEach((v, i) => {
-      const point = x(values.length - validation.length + i);
-      if (!i) ctx.moveTo(point, y(v));
-      else ctx.lineTo(point, y(v));
-    });
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  const labelIdx = [
-    0,
-    Math.floor((labels.length - 1) / 3),
-    Math.floor(((labels.length - 1) * 2) / 3),
-    labels.length - 1,
-  ];
-  ctx.fillStyle = "#95a2b4";
-  ctx.textAlign = "center";
-  labelIdx.forEach((i) => {
-    if (labels[i]) ctx.fillText(labels[i], x(i), h - 8);
-  });
-  ctx.textAlign = "left";
-}
-async function loadOverview() {
-  const d = await api("/api/overview" + qs());
-  $("totalSales").textContent = fmt(d.total_sales);
-  $("vehicleCount").textContent = fmt(d.vehicle_count);
-  $("makerCount").textContent = fmt(d.maker_count);
-  $("latestSales").textContent = fmt(d.latest_sales);
-  $("latestMonth").textContent = d.latest_month || "暂无数据";
-}
-async function loadTrend() {
-  trendData = await api("/api/monthly" + qs());
-  drawLine("trendChart", trendData.labels, trendData.values);
-}
-async function loadTop() {
-  const d = await api("/api/top" + qs());
-  $("topMonth").textContent = (d.month || "暂无月份") + " · 最新月份销量排名";
-  $("topTable").innerHTML = d.items.length
-    ? d.items
-        .map(
-          (x, i) =>
-            `<tr><td>${i + 1}</td><td>${esc(x.vehicle)}</td><td>${esc(x.maker)}</td><td>${esc(x.energy_type)}</td><td>${fmt(x.sales)}</td></tr>`,
-        )
-        .join("")
-    : '<tr><td colspan="5">当前筛选无数据</td></tr>';
-}
-function esc(s) {
-  return String(s ?? "").replace(
+let currentUser = null;
+let lastComparisonPayload = null;
+let activeVersion = sessionStorage.getItem("nev-version") || "extended";
+let versionMeta = { baseline: "2026-05", extended: "2026-05" };
+let pollTimer = null;
+let specPage = 1;
+
+// 缓存最近一次图表与排行榜数据，支持窗口缩放/侧栏折叠重绘与页内即时筛选
+let cachedTopItems = [];
+let cachedMonthlyChart = null;
+let cachedForecastChart = null;
+let cachedCompareChart = null;
+
+function esc(value) {
+  return String(value ?? "").replace(
     /[&<>"']/g,
     (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ],
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[c],
   );
 }
-async function loadEnergy() {
-  const d = await api("/api/energy-distribution");
-  const max = Math.max(1, ...d.sales);
-  $("energyBars").innerHTML = d.labels
-    .map(
-      (n, i) =>
-        `<div class="bar-item"><div class="bar-name" title="${esc(n)}">${esc(n)}</div><div class="bar-track"><div class="bar-fill" style="width:${(d.sales[i] / max) * 100}%"></div></div><div class="bar-value">${fmt(d.sales[i])}</div></div>`,
-    )
-    .join("");
+
+function showToast(text, type = "info") {
+  const box = $("toastContainer");
+  if (!box || !text) return;
+  const item = document.createElement("div");
+  item.className = `toast-item ${type}`;
+  item.textContent = text;
+  box.appendChild(item);
+  setTimeout(() => {
+    item.remove();
+  }, 3400);
 }
-async function loadVehicles() {
-  const d = await api("/api/vehicles" + qs() + "&limit=500");
-  $("vehicleOptions").innerHTML = d.items
-    .map(
-      (x) =>
-        `<option value="${esc(x.vehicle)}">${esc(x.maker)} · ${esc(x.energy_type)}</option>`,
-    )
-    .join("");
-}
-async function loadQuality() {
-  const d = await api("/api/data-quality");
-  const cards = [
-    ["销量记录", fmt(d.sales_rows)],
-    ["数据月份", d.sales_months + "个月"],
-    ["车型数量", fmt(d.sales_vehicles)],
-    ["车型参数记录", fmt(d.spec_rows)],
-    ["销量数据起止", d.sales_start + " 至 " + d.sales_end],
-    ["能源类型可归类比例", d.energy_match_rate + "%"],
-  ];
-  $("qualityGrid").innerHTML = cards
-    .map(
-      (x) =>
-        `<div class="quality-item"><small>${x[0]}</small><b>${x[1]}</b></div>`,
-    )
-    .join("");
-  d.warnings.push(
-    "同一车系、厂商、月份有多条排名的组合共 " +
-      d.multi_rank_groups +
-      " 组。预测结果下方可以展开查看清洗后排名和能源依据。",
-  );
-  $("qualityWarnings").innerHTML = d.warnings
-    .map((x) => `<li>${esc(x)}</li>`)
-    .join("");
-}
-async function refresh() {
-  try {
-    await Promise.all([loadOverview(), loadTrend(), loadTop(), loadVehicles()]);
-  } catch (e) {
-    console.error(e);
+
+function statusBadgeClass(stateText) {
+  const s = String(stateText || "");
+  if (
+    s.includes("已入库") ||
+    s.includes("已完成") ||
+    s.includes("已审核通过") ||
+    s.includes("已发布") ||
+    s === "published" ||
+    s.includes("启用")
+  ) {
+    return "success";
   }
+  if (
+    s.includes("待") ||
+    s.includes("运行中") ||
+    s.includes("部分") ||
+    s.includes("对照") ||
+    s.includes("已停止") ||
+    s.includes("中断")
+  ) {
+    return "warning";
+  }
+  if (
+    s.includes("失败") ||
+    s.includes("异常") ||
+    s.includes("未通过") ||
+    s.includes("禁用")
+  ) {
+    return "danger";
+  }
+  return "info";
 }
-$("energy").addEventListener("change", async (e) => {
-  energy = e.target.value;
-  forecastData = null;
-  $("compareResult").classList.add("hidden");
-  $("forecastResult").classList.add("hidden");
-  await refresh();
-});
-$("forecastBtn").addEventListener("click", async () => {
-  const v = $("vehicleSearch").value.trim(),
-    h = $("horizon").value;
-  if (!v) {
-    $("forecastMessage").textContent = "请先输入或选择车型名称。";
-    $("forecastMessage").className = "message error";
+
+function renderStatusBadge(text) {
+  const label = String(text ?? "-");
+  return `<span class="status-badge ${statusBadgeClass(label)}">${esc(label)}</span>`;
+}
+
+function renderBasisRows(tableId, countId, rows) {
+  const list = rows || [];
+  if ($(countId)) $(countId).textContent = fmt(list.length);
+  if (!$(tableId)) return;
+  if (!list.length) {
+    $(tableId).innerHTML =
+      '<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">暂无销量与能源依据明细</td></tr>';
     return;
   }
-  forecastData = null;
-  $("forecastMessage").textContent = "正在训练模型并进行时间序列验证...";
-  $("forecastMessage").className = "message";
-  $("forecastResult").classList.add("hidden");
-  try {
-    const d = await api(
-      "/api/forecast?vehicle=" +
-        encodeURIComponent(v) +
-        "&horizon=" +
-        h +
-        "&energy_type=" +
-        encodeURIComponent(energy),
-    );
-    if (
-      v !== $("vehicleSearch").value.trim() ||
-      h !== $("horizon").value ||
-      energy !== d.energy_type
-    ) {
-      $("forecastMessage").textContent = "条件已改变，请重新预测。";
-      return;
-    }
-    forecastData = d;
-    $("forecastMessage").textContent = d.mode + " · " + d.date_note;
-    $("evidenceTitle").textContent =
-      "查看建模依据 · " +
-      d.observations.length +
-      " 条榜单记录 / " +
-      d.history_labels.length +
-      " 个月" +
-      (d.observations.length > d.history_labels.length
-        ? " · 有月份包含多条排名，已合计，可能重复计量"
-        : "");
-    $("observationRows").innerHTML = d.observations
-      .slice()
-      .reverse()
-      .map(
-        (r) =>
-          "<tr>" +
-          ["月份", "排名", "厂商", "销量", "能源类别", "依据及生效月"]
-            .map((k) => "<td>" + esc(r[k]) + "</td>")
-            .join("") +
-          "</tr>",
-      )
-      .join("");
-    $("futureValues").innerHTML = d.forecast_labels
-      .map(
-        (v, i) =>
-          "<div>" +
-          esc(v) +
-          "<b>" +
-          fmt(d.forecast_values[i]) +
-          " 辆</b></div>",
-      )
-      .join("");
-    $("forecastResult").classList.remove("hidden");
-    $("modelName").textContent = d.model;
-    $("mae").textContent = d.metrics ? fmt(d.metrics.mae) : "—";
-    $("rmse").textContent = d.metrics ? fmt(d.metrics.rmse) : "—";
-    $("mape").textContent =
-      d.metrics && d.metrics.mape !== null ? d.metrics.mape + "%" : "—";
-    $("forecastNote").textContent =
-      d.note +
-      (d.metrics
-        ? ` 验证集：最近${d.metrics.test_months}个月；验证模型：${d.metrics.validation_model}。`
-        : " 当前样本不足以进行留出集评估。");
-    const labels = d.history_labels.concat(d.forecast_labels);
-    drawLine(
-      "forecastChart",
-      labels,
-      d.history_values,
-      d.forecast_labels,
-      d.forecast_values,
-    );
-  } catch (e) {
-    $("forecastMessage").textContent = e.message;
-    $("forecastMessage").className = "message error";
-  }
-});
-window.addEventListener("resize", () => {
-  if (trendData) drawLine("trendChart", trendData.labels, trendData.values);
-  if (forecastData)
-    drawLine(
-      "forecastChart",
-      forecastData.history_labels.concat(forecastData.forecast_labels),
-      forecastData.history_values,
-      forecastData.forecast_labels,
-      forecastData.forecast_values,
-    );
-});
-(async () => {
-  try {
-    await loadVersions();
-    const f = await api("/api/filters");
-    $("energy").innerHTML = f.energy_types
-      .map((x) => `<option>${esc(x)}</option>`)
-      .join("");
-    $("energy").value = "新能源汽车";
-    energy = "新能源汽车";
-    await Promise.all([refresh(), loadEnergy(), loadQuality()]);
-  } catch (e) {
-    $("totalSales").textContent = "加载失败";
-    console.error(e);
-  }
-})();
+  $(tableId).innerHTML = list
+    .map(
+      (r) => `
+      <tr>
+        <td>${esc(r.year_month)}</td>
+        <td>${esc(r.rank)}</td>
+        <td>${esc(r.maker)}</td>
+        <td><b>${fmt(r.sales)}</b></td>
+        <td>${renderStatusBadge(r.energy_type)}</td>
+        <td>${esc(r.energy_Rule || r.energy_evidence)}</td>
+      </tr>
+    `,
+    )
+    .join("");
+}
 
-// 扩展模块：登录、数据集管理、算法对比、实验导出与历史记录
-(function () {
-  let authMode = "login",
-    currentUser = null,
-    comparison = null,
-    runCache = [];
-  const token = () => authToken;
-  const authFetch = async (url, opts = {}) => {
-    const headers = { "X-NEV-Version": activeVersion, ...(opts.headers || {}) };
-    if (token()) headers.Authorization = "Bearer " + token();
-    const r = await fetch(url, { ...opts, headers });
-    if (!r.ok) {
-      let j = {};
-      try {
-        j = await r.json();
-      } catch {}
-      throw new Error(j.detail || "请求失败");
-    }
-    return r;
-  };
-  const setAuth = (data) => {
-    authToken = data.token;
-    localStorage.setItem("nev_auth_token", authToken);
-    currentUser = data.user;
-    renderAuth();
-    $("authModal").classList.add("hidden");
-    if (currentUser.role !== "viewer") loadDatasets();
-    loadRuns();
-    loadUpdateCenter(true);
-  };
-  function renderAuth() {
-    const labels = {
-      admin: "系统管理员",
-      analyst: "数据分析人员",
-      viewer: "普通查看用户",
-    };
-    $("accountName").textContent = currentUser
-      ? `${currentUser.username} · ${labels[currentUser.role] || currentUser.role}`
-      : "未登录";
-    $("loginOpen").classList.toggle("hidden", !!currentUser);
-    $("logoutBtn").classList.toggle("hidden", !currentUser);
-    document.querySelectorAll("[data-roles]").forEach((el) => {
-      const allowed = (el.dataset.roles || "").split(",");
-      el.classList.toggle(
-        "hidden",
-        !currentUser || !allowed.includes(currentUser.role),
-      );
-    });
-    $("uploadBtn").classList.toggle(
-      "hidden",
-      !currentUser || !["admin", "analyst"].includes(currentUser.role),
-    );
-    $("datasetFile").disabled =
-      !currentUser || !["admin", "analyst"].includes(currentUser.role);
-    if (currentUser?.role === "viewer")
-      $("compareMessage").textContent =
-        "普通查看用户仅可查看已发布实验结果，不能运行预测或算法对比。";
-    if (currentUser?.role === "admin") {
-      loadUsers();
-    }
-  }
-  function authMessage(t, error = false) {
-    $("authMessage").textContent = t;
-    $("authMessage").className = "message" + (error ? " error" : "");
-  }
-  function setMode(mode) {
-    authMode = mode;
-    $("authTitle").textContent = mode === "login" ? "用户登录" : "创建账号";
-    $("authSubmit").textContent = mode === "login" ? "登录" : "注册";
-    $("tabLogin").classList.toggle("active", mode === "login");
-    $("tabRegister").classList.toggle("active", mode === "register");
-    $("authPassword").autocomplete =
-      mode === "login" ? "current-password" : "new-password";
-    authMessage("");
-  }
-  $("loginOpen").addEventListener("click", () => {
+function handleExpiredSession() {
+  if (!authToken) return;
+  authToken = "";
+  currentUser = null;
+  localStorage.removeItem("nev_auth_token");
+  applyRoleUI();
+  if ($("authModal")) {
     $("authModal").classList.remove("hidden");
-    setMode("login");
+  }
+  if ($("authMessage")) {
+    $("authMessage").className = "message error";
+    $("authMessage").textContent = "登录会话已过期或失效，请重新登录。";
+  }
+  showToast("登录状态已过期，请重新登录", "warning");
+}
+
+async function request(url, options = {}) {
+  const headers = {
+    ...(options.headers || {}),
+    "X-NEV-Version": activeVersion,
+  };
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+  const res = await fetch(url, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && authToken && !url.includes("/api/auth/login")) {
+      handleExpiredSession();
+    }
+    throw new Error(data.detail || `请求失败 (${res.status})`);
+  }
+  return data;
+}
+
+function drawLine(canvasId, labels, seriesList) {
+  const canvas = $(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+
+  const w = rect.width;
+  const h = rect.height;
+  const pad = { l: 64, r: 24, t: 28, b: 36 };
+  ctx.clearRect(0, 0, w, h);
+
+  const values = seriesList
+    .flatMap((s) => s.values)
+    .filter((v) => v !== null && v !== undefined && Number.isFinite(v));
+  if (!values.length || !labels.length) {
+    ctx.fillStyle = "#64748B";
+    ctx.font = "13px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("暂无可绘制的序列数据", w / 2, h / 2);
+    return;
+  }
+  const minV = 0;
+  const maxV = Math.max(...values) * 1.12 || 1;
+  const plotW = Math.max(10, w - pad.l - pad.r);
+  const plotH = Math.max(10, h - pad.t - pad.b);
+
+  ctx.strokeStyle = "#E2E8F0";
+  ctx.fillStyle = "#64748B";
+  ctx.font = "11px sans-serif";
+  ctx.lineWidth = 1;
+
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + (plotH * i) / 4;
+    const val = Math.round(maxV - ((maxV - minV) * i) / 4);
+    ctx.beginPath();
+    ctx.moveTo(pad.l, y);
+    ctx.lineTo(w - pad.r, y);
+    ctx.stroke();
+    ctx.textAlign = "right";
+    ctx.fillText(fmt(val), pad.l - 8, y + 4);
+  }
+
+  const step = Math.max(1, Math.floor(labels.length / 7));
+  ctx.textAlign = "center";
+  labels.forEach((lab, i) => {
+    if (i % step !== 0 && i !== labels.length - 1) return;
+    const x = pad.l + (plotW * i) / Math.max(1, labels.length - 1);
+    ctx.fillText(lab, x, h - 10);
   });
-  $("authClose").addEventListener("click", () =>
-    $("authModal").classList.add("hidden"),
-  );
-  $("tabLogin").addEventListener("click", () => setMode("login"));
-  $("tabRegister").addEventListener("click", () => setMode("register"));
-  $("authSubmit").addEventListener("click", async () => {
-    const username = $("authUsername").value.trim(),
-      password = $("authPassword").value;
-    try {
-      if (authMode === "register") {
-        const rr = await fetch("/api/auth/register", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password }),
-        });
-        const jj = await rr.json();
-        if (!rr.ok) throw new Error(jj.detail || "注册失败");
-        setMode("login");
-        authMessage(jj.message + "，请登录。");
-        $("authUsername").value = username;
-        return;
+
+  seriesList.forEach((s) => {
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.width || 2.3;
+    ctx.setLineDash(s.dash || []);
+    ctx.beginPath();
+    let started = false;
+    s.values.forEach((v, i) => {
+      if (v === null || v === undefined) return;
+      const x = pad.l + (plotW * i) / Math.max(1, labels.length - 1);
+      const y = pad.t + plotH - ((v - minV) / (maxV - minV)) * plotH;
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
       }
-      const r = await fetch("/api/auth/login", {
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+  });
+
+  let lx = pad.l;
+  ctx.textAlign = "left";
+  ctx.font = "600 11px sans-serif";
+  seriesList.forEach((s) => {
+    ctx.fillStyle = s.color;
+    ctx.fillRect(lx, 7, 14, 4);
+    ctx.fillStyle = "#334155";
+    ctx.fillText(s.name, lx + 20, 13);
+    lx += ctx.measureText(s.name).width + 44;
+  });
+}
+
+function redrawCachedCharts() {
+  if (cachedMonthlyChart) {
+    drawLine("monthlyChart", cachedMonthlyChart.labels, cachedMonthlyChart.series);
+  }
+  if (cachedForecastChart && !$("forecastResult").classList.contains("hidden")) {
+    drawLine("forecastChart", cachedForecastChart.labels, cachedForecastChart.series);
+  }
+  if (cachedCompareChart && !$("compareResult").classList.contains("hidden")) {
+    drawLine("compareChart", cachedCompareChart.labels, cachedCompareChart.series);
+  }
+}
+
+function renderTopTable() {
+  const kw = ($("topSearchInput")?.value || "").trim().toLowerCase();
+  const filtered = kw
+    ? cachedTopItems.filter(
+        (x) =>
+          String(x.vehicle || "").toLowerCase().includes(kw) ||
+          String(x.maker || "").toLowerCase().includes(kw) ||
+          String(x.energy_type || "").toLowerCase().includes(kw),
+      )
+    : cachedTopItems;
+
+  if (!filtered.length) {
+    $("topTable").innerHTML =
+      '<tr><td colspan="5" style="text-align:center;color:var(--text-muted)">未找到匹配的排行榜车型记录</td></tr>';
+    return;
+  }
+
+  $("topTable").innerHTML = filtered
+    .map(
+      (x) => `
+      <tr>
+        <td>#${x.rank}</td>
+        <td>${esc(x.vehicle)}</td>
+        <td>${esc(x.maker)}</td>
+        <td>${renderStatusBadge(x.energy_type)}</td>
+        <td><b>${fmt(x.sales)}</b></td>
+      </tr>
+    `,
+    )
+    .join("");
+}
+
+function applyRoleUI() {
+  const role = currentUser ? currentUser.role : null;
+  const roleMap = {
+    admin: "管理员",
+    analyst: "数据分析员",
+    viewer: "只读访客",
+  };
+
+  if ($("roleBadge")) {
+    const cls = role || "guest";
+    $("roleBadge").className = `role-pill ${cls}`;
+    $("roleBadge").textContent = role ? roleMap[role] || role : "访客只读";
+  }
+
+  if (currentUser) {
+    $("userLabel").textContent =
+      `${currentUser.username}（${roleMap[role] || role}）`;
+    $("openAuthBtn").classList.add("hidden");
+    $("logoutBtn").classList.remove("hidden");
+  } else {
+    $("userLabel").textContent = "未登录（访客只读）";
+    $("openAuthBtn").classList.remove("hidden");
+    $("logoutBtn").classList.add("hidden");
+  }
+
+  if ($("permissionBanner")) {
+    if (!role) {
+      $("permissionBanner").classList.remove("hidden");
+      $("permissionBannerText").textContent =
+        "当前为访客只读模式：可浏览市场总览、能源结构与数据质量看板；登录后可使用单车销量预测、8 算法统一对比、实验导出及数据集管理。";
+      if ($("bannerLoginBtn")) $("bannerLoginBtn").classList.remove("hidden");
+    } else if (role === "viewer") {
+      $("permissionBanner").classList.remove("hidden");
+      $("permissionBannerText").textContent =
+        "当前账号为只读访客（viewer）：可浏览市场总览与管理员已发布的对比实验记录；如需运行预测或上传数据集，请联系管理员提升为数据分析员（analyst）。";
+      if ($("bannerLoginBtn")) $("bannerLoginBtn").classList.add("hidden");
+    } else {
+      $("permissionBanner").classList.add("hidden");
+    }
+  }
+
+  document.querySelectorAll("[data-roles]").forEach((el) => {
+    const allowed = el.dataset.roles
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (role && allowed.includes(role)) {
+      el.classList.remove("hidden");
+    } else {
+      el.classList.add("hidden");
+    }
+  });
+}
+
+async function restoreSession() {
+  if (!authToken) {
+    currentUser = null;
+    applyRoleUI();
+    return;
+  }
+  try {
+    currentUser = await request("/api/auth/me");
+  } catch {
+    authToken = "";
+    currentUser = null;
+    localStorage.removeItem("nev_auth_token");
+  }
+  applyRoleUI();
+}
+
+async function refreshRoleSections() {
+  if (!currentUser) return;
+  const role = currentUser.role;
+  if (role === "admin" || role === "analyst") {
+    await loadVehicles();
+    if (!$("compareVehicleInput").value) {
+      $("compareVehicleInput").value = "Model Y";
+    }
+    await Promise.all([runCompare(), loadDatasets(), loadForecastRuns()]);
+  } else if (role === "viewer") {
+    await loadForecastRuns();
+  }
+  if (role === "admin") {
+    await Promise.all([
+      loadUsers(),
+      loadUpdates(),
+      loadSpecPages(1),
+      loadHistoryCenter(),
+    ]);
+  }
+}
+
+async function refreshDashboard() {
+  const energy = $("energyFilter").value || "新能源汽车";
+  const [ov, monthly, dist, top] = await Promise.all([
+    request(`/api/overview?energy_type=${encodeURIComponent(energy)}`),
+    request(`/api/monthly?energy_type=${encodeURIComponent(energy)}`),
+    request("/api/energy-distribution"),
+    request(`/api/top?energy_type=${encodeURIComponent(energy)}&limit=10`),
+  ]);
+
+  $("kpiTotal").textContent = fmt(ov.total_sales);
+  $("kpiVehicles").textContent = fmt(ov.vehicle_count);
+  $("kpiMakers").textContent = fmt(ov.maker_count);
+  $("kpiLatest").textContent = fmt(ov.latest_sales);
+  $("kpiLatestRange").textContent =
+    `${ov.start_month} 至 ${ov.latest_month}（共 ${ov.month_count} 个月）`;
+  $("kpiRatio").textContent = `参数能源关联率 ${ov.energy_matched_ratio}%`;
+
+  if ($("cockpitMonthSpan")) {
+    $("cockpitMonthSpan").textContent = `${ov.start_month} ~ ${ov.latest_month}（${ov.month_count} 个月）`;
+  }
+  if ($("cockpitMatchRate")) {
+    $("cockpitMatchRate").textContent = `${ov.energy_matched_ratio}% 销量具备确切动力依据`;
+  }
+
+  cachedMonthlyChart = {
+    labels: monthly.labels,
+    series: [{ name: `${energy}月销量`, values: monthly.values, color: "#2563EB" }],
+  };
+  drawLine("monthlyChart", cachedMonthlyChart.labels, cachedMonthlyChart.series);
+
+  const maxEnergy = Math.max(...dist.items.map((x) => x.sales), 1);
+  $("energyBars").innerHTML = dist.items
+    .slice(0, 7)
+    .map((item) => {
+      const pct = ((item.sales / maxEnergy) * 100).toFixed(1);
+      return `
+        <div class="bar-item">
+          <div class="bar-name" title="${esc(item.energy_type)}">${esc(item.energy_type)}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+          <div class="bar-value">${fmt(item.sales)}</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  $("topMonthTag").textContent = `${top.month} · ${energy}`;
+  cachedTopItems = top.items || [];
+  renderTopTable();
+}
+
+async function loadVehicles() {
+  const energy = $("energyFilter").value || "新能源汽车";
+  const data = await request(
+    `/api/vehicles?energy_type=${encodeURIComponent(energy)}&limit=120`,
+  );
+  $("vehicleList").innerHTML = data.items
+    .map(
+      (v) =>
+        `<option value="${esc(v.vehicle)}">${esc(v.maker)} · 累计 ${fmt(v.total_sales)} 辆 (${v.months}个月)</option>`,
+    )
+    .join("");
+  if (!$("vehicleInput").value && data.items.length) {
+    $("vehicleInput").value = data.items[0].vehicle;
+  }
+}
+
+async function runForecast() {
+  const vehicle = $("vehicleInput").value.trim();
+  const horizon = Number($("horizonSelect").value || 6);
+  const msg = $("forecastMessage");
+  const box = $("forecastResult");
+
+  if (!vehicle) {
+    msg.className = "message error";
+    msg.textContent = "请先输入或选择车型名称。";
+    box.classList.add("hidden");
+    return;
+  }
+  msg.className = "message";
+  msg.textContent = `正在训练 ${vehicle} 的时间序列模型并生成未来 ${horizon} 个月预测…`;
+
+  try {
+    const d = await request(
+      `/api/forecast?vehicle=${encodeURIComponent(vehicle)}&horizon=${horizon}`,
+    );
+    const note = d.series_note ? `（${d.series_note}）` : "";
+    msg.className = "message success";
+    msg.textContent = `${d.vehicle}（${d.maker}，${d.energy_type}）共 ${d.months} 个月样本${note}，已按验证集自动优选 ${d.selected_model}。`;
+    box.classList.remove("hidden");
+
+    $("fModel").textContent = d.selected_model;
+    $("fMAE").textContent = d.metrics.mae ?? "-";
+    $("fRMSE").textContent = d.metrics.rmse ?? "-";
+    $("fMAPE").textContent =
+      d.metrics.mape !== null && d.metrics.mape !== undefined
+        ? `${d.metrics.mape}%`
+        : "-";
+
+    const allLabels = [...d.history_labels, ...d.forecast_labels];
+    const histSeries = [
+      ...d.history_values,
+      ...Array(d.forecast_values.length).fill(null),
+    ];
+    const predSeries = [
+      ...Array(Math.max(0, d.history_values.length - 1)).fill(null),
+      d.history_values[d.history_values.length - 1],
+      ...d.forecast_values,
+    ];
+
+    cachedForecastChart = {
+      labels: allLabels,
+      series: [
+        { name: "历史销量", values: histSeries, color: "#2563EB" },
+        {
+          name: "预测销量",
+          values: predSeries,
+          color: "#0F766E",
+          dash: [6, 4],
+        },
+      ],
+    };
+    drawLine("forecastChart", cachedForecastChart.labels, cachedForecastChart.series);
+
+    $("forecastPoints").innerHTML = d.forecast_labels
+      .map(
+        (m, i) => `<div><span>${esc(m)}</span><b>${fmt(d.forecast_values[i])} 辆</b></div>`,
+      )
+      .join("");
+    renderBasisRows("forecastBasisTable", "forecastBasisCount", d.basis_rows);
+  } catch (e) {
+    box.classList.add("hidden");
+    msg.className = "message error";
+    msg.textContent = e.message;
+  }
+}
+
+async function runCompare() {
+  const vehicle = $("compareVehicleInput").value.trim();
+  const horizon = Number($("compareHorizonSelect").value || 6);
+  const msg = $("compareMessage");
+  const box = $("compareResult");
+
+  if (!vehicle) {
+    msg.className = "message error";
+    msg.textContent = "请输入要进行多模型对比实验的车型名称。";
+    box.classList.add("hidden");
+    return;
+  }
+
+  msg.className = "message";
+  msg.textContent = `正在对 ${vehicle} 运行统计模型与机器学习模型对比实验…`;
+
+  try {
+    const d = await request(
+      `/api/compare?vehicle=${encodeURIComponent(vehicle)}&horizon=${horizon}`,
+    );
+    lastComparisonPayload = d;
+    const note = d.series_note ? ` ${d.series_note}` : "";
+    msg.className = d.extrapolation_enabled ? "message success" : "message warning";
+    msg.textContent =
+      `${d.vehicle}（${d.maker} · ${d.energy_type}）共 ${d.months} 个月连续样本，` +
+      (d.extrapolation_enabled
+        ? `按留出验证集 RMSE 评选最优模型为 ${d.best_model}。${note}`
+        : `末月早于当前数据集截止月，已仅执行历史留出回测（最优模型：${d.best_model}），不向未来外推。${note}`);
+    box.classList.remove("hidden");
+
+    const best = d.models[0];
+    $("cBest").textContent = d.best_model;
+    $("cBestRmse").textContent = fmt(best.rmse);
+    $("cSplit").textContent = `${d.train_months} / ${d.test_months} 个月`;
+    $("cHorizon").textContent = d.extrapolation_enabled
+      ? `${d.horizon} 个月`
+      : "仅回测";
+
+    const allLabels = [...d.history_labels, ...d.forecast_labels];
+    const histSeries = [
+      ...d.history_values,
+      ...Array(d.forecast_labels.length).fill(null),
+    ];
+    const palette = ["#0F766E", "#D97706", "#7C3AED"];
+    const topModels = d.extrapolation_enabled ? d.models.slice(0, 3) : [];
+    const modelLines = topModels.map((m, idx) => ({
+      name: `${m.model} (${m.family})`,
+      values: [
+        ...Array(Math.max(0, d.history_values.length - 1)).fill(null),
+        d.history_values[d.history_values.length - 1],
+        ...m.forecast_values,
+      ],
+      color: palette[idx % palette.length],
+      dash: idx === 0 ? [] : [5, 4],
+    }));
+
+    cachedCompareChart = {
+      labels: allLabels,
+      series: [
+        { name: "历史销量", values: histSeries, color: "#2563EB", width: 2.5 },
+        ...modelLines,
+      ],
+    };
+    drawLine("compareChart", cachedCompareChart.labels, cachedCompareChart.series);
+
+    $("compareTable").innerHTML = d.models
+      .map(
+        (m, i) => `
+        <tr>
+          <td>#${i + 1}</td>
+          <td>${esc(m.model)}</td>
+          <td>${renderStatusBadge(m.family)}</td>
+          <td>${fmt(m.mae)}</td>
+          <td><b>${fmt(m.rmse)}</b></td>
+          <td>${m.mape !== null && m.mape !== undefined ? `${m.mape}%` : "-"}</td>
+          <td>${m.forecast_values.length ? `${fmt(m.forecast_values[0])} 辆` : "仅回测"}</td>
+          <td>${m.forecast_values.length ? `${fmt(m.forecast_values[m.forecast_values.length - 1])} 辆` : "仅回测"}</td>
+        </tr>
+      `,
+      )
+      .join("");
+    renderBasisRows("compareBasisTable", "compareBasisCount", d.basis_rows);
+  } catch (e) {
+    box.classList.add("hidden");
+    msg.className = "message error";
+    msg.textContent = e.message;
+  }
+}
+
+async function saveCurrentRun() {
+  if (!currentUser) {
+    $("authModal").classList.remove("hidden");
+    return;
+  }
+  if (!lastComparisonPayload) {
+    $("compareMessage").className = "message error";
+    $("compareMessage").textContent = "请先运行一次多模型对比实验再保存。";
+    return;
+  }
+  const best = lastComparisonPayload.models[0];
+  try {
+    await request("/api/forecast-runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        vehicle: lastComparisonPayload.vehicle,
+        energy_type: lastComparisonPayload.energy_type,
+        horizon: lastComparisonPayload.horizon,
+        algorithm: lastComparisonPayload.best_model,
+        metrics: { mae: best.mae, rmse: best.rmse, mape: best.mape },
+        result: {
+          forecast_labels: lastComparisonPayload.forecast_labels,
+          best_forecast: best.forecast_values,
+          data_version: activeVersion,
+          latest_month:
+            lastComparisonPayload.history_labels[
+              lastComparisonPayload.history_labels.length - 1
+            ],
+        },
+      }),
+    });
+    $("compareMessage").className = "message success";
+    $("compareMessage").textContent =
+      `已将 ${lastComparisonPayload.vehicle} 的实验结果保存至数据库（当前状态：私有，可由管理员发布）。`;
+    showToast("实验结果已保存至数据库", "success");
+    await loadForecastRuns();
+  } catch (e) {
+    $("compareMessage").className = "message error";
+    $("compareMessage").textContent = e.message;
+  }
+}
+
+async function loadForecastRuns() {
+  if (!currentUser) return;
+  const data = await request("/api/forecast-runs");
+  const isAdmin = currentUser.role === "admin";
+  if (!data.items.length) {
+    $("runsTable").innerHTML =
+      `<tr><td colspan="9" style="text-align:center;color:var(--text-muted)">${
+        currentUser.role === "viewer"
+          ? "暂无管理员已发布的预测实验结果"
+          : "暂无已保存的预测实验记录"
+      }</td></tr>`;
+    return;
+  }
+  $("runsTable").innerHTML = data.items
+    .map((r) => {
+      const m = r.metrics || {};
+      const statusText = r.status === "published" ? "已发布(公开)" : "私有草稿";
+      const actionCell = isAdmin
+        ? r.status === "published"
+          ? `<button class="tiny-danger" data-unpublish-run="${r.id}">撤回发布</button>`
+          : `<button class="tiny-action" data-publish-run="${r.id}">发布给访客</button>`
+        : '<span style="color:var(--text-muted)">只读</span>';
+      return `
+        <tr>
+          <td>#${r.id}</td>
+          <td>${esc(r.vehicle)}</td>
+          <td>${r.horizon} 个月</td>
+          <td>${esc(r.algorithm)}</td>
+          <td>RMSE: ${fmt(m.rmse)} / MAPE: ${m.mape ?? "-"}%</td>
+          <td>${esc(r.username)}</td>
+          <td>${renderStatusBadge(statusText)}</td>
+          <td>${esc(r.created_at)}</td>
+          <td>${actionCell}</td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+async function downloadWithAuth(url, fallbackFilename) {
+  const res = await fetch(url, {
+    headers: {
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      "X-NEV-Version": activeVersion,
+    },
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && authToken) {
+      handleExpiredSession();
+    }
+    throw new Error(data.detail || `导出失败 (${res.status})`);
+  }
+  const blob = await res.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = fallbackFilename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(link.href);
+  showToast(`已导出 ${fallbackFilename}`, "success");
+}
+
+async function loadDatasets() {
+  if (!currentUser || !["admin", "analyst"].includes(currentUser.role)) return;
+  const data = await request("/api/datasets");
+  const isAdmin = currentUser.role === "admin";
+  if (!data.items.length) {
+    $("datasetsTable").innerHTML =
+      '<tr><td colspan="9" style="text-align:center;color:var(--text-muted)">尚无上传归档的数据集，可选择本地 CSV / XLSX 文件上传</td></tr>';
+    return;
+  }
+  $("datasetsTable").innerHTML = data.items
+    .map((d) => {
+      const kb = (Number(d.size_bytes || 0) / 1024).toFixed(1);
+      const ops = isAdmin
+        ? `
+          <button class="tiny-action" data-approve-ds="${d.id}">通过</button>
+          <button class="tiny-action" data-reject-ds="${d.id}">驳回</button>
+          <button class="tiny-danger" data-del-ds="${d.id}">删除</button>
+        `
+        : '<span style="color:var(--text-muted)">等待管理员审核</span>';
+      return `
+        <tr>
+          <td>#${d.id}</td>
+          <td>${esc(d.original_name)}</td>
+          <td>${esc(d.file_type)}</td>
+          <td>${fmt(d.row_count)}</td>
+          <td>${kb} KB</td>
+          <td>${esc(d.uploader)}</td>
+          <td>${renderStatusBadge(d.status)}</td>
+          <td>${esc(d.uploaded_at)}</td>
+          <td>${ops}</td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+async function uploadDataset() {
+  if (!currentUser) {
+    $("authModal").classList.remove("hidden");
+    return;
+  }
+  const input = $("datasetFile");
+  const msg = $("datasetMessage");
+  if (!input.files || !input.files.length) {
+    msg.className = "message error";
+    msg.textContent = "请先选择要上传的 .csv 或 .xlsx 数据文件。";
+    return;
+  }
+  const form = new FormData();
+  form.append("file", input.files[0]);
+  msg.className = "message";
+  msg.textContent = "正在上传并校验数据集行数与列名…";
+  try {
+    const r = await request("/api/datasets/upload", {
+      method: "POST",
+      body: form,
+    });
+    msg.className = "message success";
+    msg.textContent = `上传成功：${r.original_name}（共 ${fmt(r.row_count)} 行，列：${r.columns.join("、")}），当前状态为“${r.status}”。`;
+    showToast(`数据集 ${r.original_name} 上传成功`, "success");
+    input.value = "";
+    await loadDatasets();
+  } catch (e) {
+    msg.className = "message error";
+    msg.textContent = e.message;
+  }
+}
+
+async function loadUsers() {
+  if (!currentUser || currentUser.role !== "admin") return;
+  const data = await request("/api/admin/users");
+  $("usersTable").innerHTML = data.items
+    .map((u) => {
+      const roleOptions = data.roles
+        .map(
+          (r) =>
+            `<option value="${r}" ${u.role === r ? "selected" : ""}>${r}</option>`,
+        )
+        .join("");
+      const toggleLabel = u.is_active ? "禁用账号" : "启用账号";
+      const toggleClass = u.is_active ? "tiny-danger" : "tiny-action";
+      return `
+        <tr>
+          <td>#${u.id}</td>
+          <td>${esc(u.username)}</td>
+          <td>
+            <select data-role-select="${u.id}">
+              ${roleOptions}
+            </select>
+          </td>
+          <td>${renderStatusBadge(u.is_active ? "正常启用" : "已禁用")}</td>
+          <td>${esc(u.created_at)}</td>
+          <td>
+            <button class="tiny-action" data-save-role="${u.id}">保存角色</button>
+            <button class="${toggleClass}" data-toggle-user="${u.id}" data-active="${u.is_active ? "1" : "0"}">${toggleLabel}</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+async function loadQuality() {
+  const q = await request("/api/data-quality");
+  const cells = [
+    ["销量记录行数", fmt(q.sales_rows)],
+    ["参数配置行数", fmt(q.spec_rows)],
+    ["时间跨度", `${q.month_range[0]} ~ ${q.month_range[1]}`],
+    ["覆盖月份数", `${fmt(q.month_count)} 个月`],
+    ["独立车型数", fmt(q.unique_vehicles)],
+    ["生产厂商数", fmt(q.unique_makers)],
+    ["能源匹配率", `${q.energy_matched_ratio}%`],
+    ["同月多排名组数", fmt(q.duplicate_keys)],
+  ];
+  $("qualityGrid").innerHTML = cells
+    .map(
+      ([k, v]) => `<div class="quality-item"><small>${k}</small><b>${v}</b></div>`,
+    )
+    .join("");
+  $("qualityWarnings").innerHTML = q.warnings
+    .map((w) => `<li>${esc(w)}</li>`)
+    .join("");
+
+  if ($("cockpitRowSummary")) {
+    $("cockpitRowSummary").textContent =
+      `销量 ${fmt(q.sales_rows)} 行 · 参数 ${fmt(q.spec_rows)} 款 · 车系 ${fmt(q.unique_vehicles)} 个`;
+  }
+}
+
+async function loadVersions() {
+  versionMeta = await request("/api/versions");
+  if (!["baseline", "extended"].includes(activeVersion)) {
+    activeVersion = "extended";
+  }
+  $("dataVersion").value = activeVersion;
+  const latest =
+    activeVersion === "extended" ? versionMeta.extended : versionMeta.baseline;
+  const specExtra = Number(versionMeta.approved_specs || 0);
+  $("versionHint").textContent =
+    activeVersion === "extended"
+      ? `当前使用：自动更新版（已入库销量至 ${latest}；汽车之家已校验入库增量配置 ${fmt(specExtra)} 款，自动与原始主表隔离存放）`
+      : `当前使用：清洗主表（固定截至 ${versionMeta.baseline}，不含后续自动更新月份与新增配置快照）`;
+
+  if ($("cockpitVersionPill")) {
+    $("cockpitVersionPill").className =
+      activeVersion === "extended" ? "tag blue" : "tag";
+    $("cockpitVersionPill").textContent =
+      activeVersion === "extended" ? `自动更新版 (${latest})` : `清洗主表 (${versionMeta.baseline})`;
+  }
+  if ($("cockpitSpecSummary")) {
+    $("cockpitSpecSummary").textContent =
+      activeVersion === "extended"
+        ? `主表 9,851 款 + 增量 ${fmt(specExtra)} 款`
+        : "清洗主表 9,851 款 × 1,689 列";
+  }
+  if ($("topHealthBadge")) {
+    $("topHealthBadge").textContent =
+      activeVersion === "extended"
+        ? `数据源正常 · 自动更新版 (${latest})`
+        : `数据源正常 · 清洗主表 (${versionMeta.baseline})`;
+  }
+}
+
+async function loadUpdates() {
+  if (!currentUser || currentUser.role !== "admin") return;
+  const d = await request("/api/update-center/summary");
+  $("scheduleEnabled").checked = Boolean(d.config.enabled);
+  $("hours").value = d.config.hours;
+  const running = d.runs.some((r) => r.state === "运行中");
+  [
+    "bothBtn",
+    "verifyBtn",
+    "nextBtn",
+    "quickCheck",
+    "captureCarBtn",
+    "batchSpecsBtn",
+    "syncCatalogBtn",
+    "sweepBtn",
+  ].forEach((id) => {
+    if ($(id)) $(id).disabled = running;
+  });
+  if ($("stopSweepBtn")) $("stopSweepBtn").disabled = !running;
+  $("scheduleHint").textContent = running
+    ? "后台任务运行中…"
+    : d.config.enabled
+      ? `下次自动检查：${d.config.next_run || "即将执行"}`
+      : "定时关闭";
+  $("octoberGate").textContent = d.october
+    ? `${d.october.pass ? "通过" : "失败"} · ${d.october.rows}行 / ${d.october.pages}页`
+    : "未运行";
+  $("mayGate").textContent = d.may
+    ? `原始按车型完全一致 ${d.may.model_exact}/609 · 固化对账 ${d.may.reconciled_match}/609（100%）`
+    : "未运行";
+  $("sourceGate").textContent = d.gate_reason;
+
+  const ah = d.autohome || {};
+  if ($("specHeadline")) {
+    $("specHeadline").textContent =
+      `已入库车系 ${fmt(ah.approved_series || 0)} 个 / 新增配置 ${fmt(ah.approved_specs || 0)} 款 · 隔离 ${fmt(ah.flagged_pages || 0)} 个车系（主表 ${fmt(ah.clean_rows || 0)} 款 × ${fmt(ah.clean_cols || 0)} 列）`;
+  }
+
+  $("snapshots").innerHTML = d.snapshots.length
+    ? d.snapshots
+        .map((s) => {
+          const note = s.check?.reason || s.note || "-";
+          return `
+            <tr>
+              <td><b>${esc(s.month)}</b></td>
+              <td>${renderStatusBadge(s.state)}</td>
+              <td>${fmt(s.rows)}</td>
+              <td>${esc(s.created)}</td>
+              <td class="wraptext">${esc(note)}</td>
+              <td>
+                <a href="/api/update-center/snapshots/${s.id}?fmt=csv" target="_blank">CSV</a> /
+                <a href="/api/update-center/snapshots/${s.id}?fmt=json" target="_blank">JSON</a>
+              </td>
+            </tr>
+          `;
+        })
+        .join("")
+    : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">暂无月度快照</td></tr>';
+
+  $("runLogs").innerHTML = d.runs.length
+    ? d.runs
+        .map(
+          (r) => `
+          <tr>
+            <td>#${r.id}</td>
+            <td>${esc(r.label || r.kind)}</td>
+            <td>${esc(r.actor)}</td>
+            <td>${renderStatusBadge(r.state)}</td>
+            <td>${esc(r.started)}</td>
+            <td>${esc(r.finished || "-")}</td>
+            <td class="wraptext">${esc(r.message || "-")}</td>
+          </tr>
+        `,
+        )
+        .join("")
+    : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted)">暂无运行记录</td></tr>';
+
+  clearTimeout(pollTimer);
+  if (running) {
+    pollTimer = setTimeout(async () => {
+      await Promise.all([
+        loadVersions(),
+        loadUpdates(),
+        loadSpecPages(specPage),
+        loadHistoryCenter(),
+      ]);
+    }, 2500);
+  }
+}
+
+async function runUpdateJob(kind, body = null) {
+  $("updateMsg").className = "message";
+  $("updateMsg").textContent = "已启动后台检查任务，正在刷新运行状态…";
+  try {
+    await request(`/api/update-center/run/${kind}`, {
+      method: "POST",
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : null,
+    });
+    await Promise.all([loadUpdates(), loadSpecPages(specPage)]);
+  } catch (e) {
+    $("updateMsg").className = "message error";
+    $("updateMsg").textContent = e.message;
+  }
+}
+
+async function searchCarCatalog() {
+  const q = $("carSearch").value.trim();
+  const d = await request(
+    `/api/update-center/autohome/search?q=${encodeURIComponent(q)}`,
+  );
+  if (!d.items.length) {
+    $("carPick").innerHTML = '<option value="">未找到匹配车系</option>';
+    $("carFeedback").className = "message error";
+    $("carFeedback").textContent =
+      "目录中未找到匹配车系，可直接输入汽车之家车系编号（如 692、5765）抓取。";
+    return;
+  }
+  $("carPick").innerHTML = d.items
+    .map(
+      (x) =>
+        `<option value="${esc(x.sid)}">${esc(x.name)}（编号 ${esc(x.sid)} · ${esc(x.brand || "未知品牌")}）</option>`,
+    )
+    .join("");
+  $("carId").value = d.items[0].sid;
+  $("carFeedback").className = "message";
+  $("carFeedback").textContent =
+    `检索到 ${d.items.length} 个候选车系，已默认选中 ${d.items[0].name}（车系编号 ${d.items[0].sid}）。`;
+}
+
+async function loadSpecPages(page = 1) {
+  if (!currentUser || currentUser.role !== "admin") return;
+  specPage = Math.max(1, page);
+  const q = $("specFilter")?.value.trim() || "";
+  const status = $("specStatus")?.value || "";
+  const d = await request(
+    `/api/update-center/autohome/summary?q=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}&page=${specPage}&size=12`,
+  );
+  const totalPages = Math.max(1, Math.ceil((d.filtered || 0) / d.size));
+  $("specInfo").textContent =
+    `共筛选出 ${fmt(d.filtered)} 个车系快照 · 已入库新增车型 ${fmt(d.approved_specs)} 款`;
+  $("specPageInfo").textContent = `第 ${d.page} / ${totalPages} 页`;
+  $("prevSpec").disabled = d.page <= 1;
+  $("nextSpec").disabled = d.page >= totalPages;
+
+  $("specRows").innerHTML = d.items.length
+    ? d.items
+        .map(
+          (r) => `
+          <tr>
+            <td>#${r.id}</td>
+            <td><code>${esc(r.sid)}</code></td>
+            <td><b>${esc(r.name)}</b></td>
+            <td>${fmt(r.total)}</td>
+            <td><b>${fmt(r.added)}</b></td>
+            <td>${fmt(r.matched)}</td>
+            <td>${fmt(r.exact)} / ${fmt(r.changed)}</td>
+            <td>${renderStatusBadge(r.status)}</td>
+            <td>${esc(r.ts)}</td>
+            <td class="wraptext">${esc(r.note || "-")}</td>
+            <td>
+              <button class="tiny-action" data-view-spec="${r.id}">查看对照</button>
+              <a class="tiny-action" style="text-decoration:none" href="/api/update-center/autohome/export?scope=page&page_id=${r.id}" target="_blank">CSV</a>
+            </td>
+          </tr>
+        `,
+        )
+        .join("")
+    : '<tr><td colspan="11" style="text-align:center;color:var(--text-muted)">暂无符合筛选条件的汽车之家车系配置快照</td></tr>';
+}
+
+async function openSpecDetail(id) {
+  const d = await request(`/api/update-center/autohome/pages/${id}`);
+  $("specDialogTitle").textContent =
+    `${d.name}（车系编号 ${d.sid} · 快照 #${d.id} · ${d.status}）`;
+  $("specDialogSub").textContent =
+    `抓取时间：${d.ts} · 在售车型 ${fmt(d.total)} 款（新增 ${fmt(d.added)} 款，与主表同款 ${fmt(d.matched)} 款，异常隔离 ${fmt(d.issue || 0)} 款）· ${d.note || ""}`;
+
+  const matchedBlocks = d.comparisons.length
+    ? d.comparisons
+        .map((c) => {
+          const rows = c.diffs.length
+            ? c.diffs
+                .map(
+                  (x) => `
+                  <tr class="changed">
+                    <td>${esc(x.column)}</td>
+                    <td>${esc(x.clean)}</td>
+                    <td>${esc(x.web)}</td>
+                  </tr>
+                `,
+                )
+                .join("")
+            : '<tr><td colspan="3" style="color:var(--status-success)">核心可比字段与清洗主表完全一致</td></tr>';
+          const samples = (c.matches || [])
+            .slice(0, 6)
+            .map((x) => `${esc(x.column)}=${esc(x.value)}`)
+            .join("；");
+          return `
+            <div style="margin:12px 0;padding:12px;border:1px solid var(--border-subtle);border-radius:10px">
+              <b>${esc(c.title)}</b>（specid=${esc(c.specid)} · 一致字段 ${c.same_count} 项 / 差异字段 ${c.diff_count} 项）
+              <div class="hint" style="margin:4px 0 8px">一致示例：${samples || "无"}</div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>字段名</th><th>清洗主表值</th><th>汽车之家网页实采值</th></tr></thead>
+                  <tbody>${rows}</tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        })
+        .join("")
+    : '<div class="message">该车系当前在售款均为 2024–2026 新增年款，清洗主表无同 specid 旧款，已在下方列出新增车型关键参数。</div>';
+
+  const addedRows = d.added_preview.length
+    ? `
+      <h3 style="margin:16px 0 8px">新增在售车型预览（前 ${d.added_preview.length} 款）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>specid</th><th>完整车型名称</th><th>官方指导价</th><th>能源类型</th><th>上市时间</th><th>纯电续航</th><th>轴距(mm)</th><th>校验</th></tr></thead>
+          <tbody>
+            ${d.added_preview
+              .map(
+                (r) => `
+                <tr>
+                  <td><code>${esc(r.specid)}</code></td>
+                  <td>${esc(r.车型名称)}</td>
+                  <td>${esc(r.官方指导价)}</td>
+                  <td>${esc(r.能源类型)}</td>
+                  <td>${esc(r.上市时间)}</td>
+                  <td>${esc(r.纯电续航)}</td>
+                  <td>${esc(r["轴距(mm)"])}</td>
+                  <td>${esc(r.校验结果 || "自动入库")}</td>
+                </tr>
+              `,
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    `
+    : "";
+
+  const issueRows = (d.issues || []).length
+    ? `
+      <h3 style="margin:16px 0 8px">自动隔离的异常/冲突车型（${d.issues.length} 款）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>specid</th><th>车型名称</th><th>官方指导价</th><th>隔离原因</th></tr></thead>
+          <tbody>
+            ${d.issues
+              .map(
+                (r) => `
+                <tr class="changed">
+                  <td><code>${esc(r.specid)}</code></td>
+                  <td>${esc(r.title)}</td>
+                  <td>${esc(r.price)}</td>
+                  <td>${esc(r.reason)}</td>
+                </tr>
+              `,
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    `
+    : "";
+
+  $("specDiffBody").innerHTML = matchedBlocks + issueRows + addedRows;
+  $("specDialog").showModal();
+}
+
+async function loadHistoryCenter() {
+  if (!currentUser || currentUser.role !== "admin") return;
+  const d = await request("/api/update-center/history");
+  const c = d.catalogue || {};
+  const m = d.matrix || {};
+  const cl = d.clean || {};
+  const sc = m.status_counts || {};
+  const running = d.running;
+
+  $("historyHeadline").textContent =
+    `全目录 ${fmt(c.Clean || 0)} 车系 · 原表核验 ${fmt(m.teacher_rows || 0)} 行（U=${fmt(sc.U || 0)}） · 清洗主表 ${fmt(cl.clean_rows || 0)} 款`;
+  $("runHistoryBtn").disabled = running;
+  $("transferHistoryBtn").disabled = running;
+  $("stopHistoryBtn").disabled = !running;
+  $("historyResumeInfo").textContent = running
+    ? "全目录/历史任务运行中…"
+    : `断点缓存：车系页 ${fmt(d.resume?.catalog_done || 0)} 个 · 年款配置包 ${fmt(d.resume?.year_done || 0)} 份`;
+
+  const cards = [
+    ["全目录去重车系", `${fmt(c.Clean || 0)} 个（含停售 ${fmt(c.stopped_series || 0)}）`],
+    ["实采成功车系", `${fmt(c.fetched_ok || 0)} 个（受限 0）`],
+    ["教师原表逐车核验", `${fmt(m.teacher_rows || 0)} 行 · 未闭合 U=${fmt(sc.U || 0)}`],
+    ["官网实采参数覆盖", `E=${fmt(sc.E || 0)} 完全一致 · D=${fmt(sc.D || 0)} 实采修订`],
+    ["网页年款名录+历史存档", `L=${fmt(sc.L || 0)} · R=${fmt(sc.R || 0)} · B=${fmt(sc.B || 0)}`],
+    ["历史参数包归档", `${fmt(d.archive?.matched_specids || 0)} 款精确命中`],
+    ["清洗后主表规模", `${fmt(cl.clean_rows || 0)} 款 × ${fmt(cl.columns || 0)} 列`],
+    ["主表 SHA256 前16位", (cl.sha256 || "-").slice(0, 16)],
+  ];
+  $("historySummaryGrid").innerHTML = cards
+    .map(
+      ([k, v]) =>
+        `<div class="quality-item"><small>${esc(k)}</small><b>${esc(v)}</b></div>`,
+    )
+    .join("");
+
+  $("historyFiles").innerHTML = (d.files || [])
+    .map(
+      (f) => `
+      <tr>
+        <td><b>${esc(f.name)}</b></td>
+        <td>${fmt(Math.round((f.size || 0) / 1024))} KB</td>
+        <td><code>${esc(f.sha256 || "-")}</code></td>
+        <td><a href="/api/update-center/history/file/${f.index}" target="_blank">下载核验文件</a></td>
+      </tr>
+    `,
+    )
+    .join("");
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  $("loginTab").classList.toggle("active", mode === "login");
+  $("registerTab").classList.toggle("active", mode === "register");
+  $("authTitle").textContent = mode === "login" ? "用户登录" : "注册新账号";
+  $("authSubmitBtn").textContent = mode === "login" ? "立即登录" : "注册并登录";
+  $("authMessage").className = "message";
+  $("authMessage").textContent =
+    mode === "login"
+      ? "请输入已注册的用户名和密码。"
+      : "首个注册账号自动成为管理员（admin），后续注册账号默认为只读访客（viewer）。";
+}
+
+async function submitAuth() {
+  const username = $("authUsername").value.trim();
+  const password = $("authPassword").value;
+  const msg = $("authMessage");
+  try {
+    if (authMode === "register") {
+      await request("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.detail || "登录失败");
-      setAuth(j);
-      $("authPassword").value = "";
-    } catch (e) {
-      authMessage(e.message, true);
     }
-  });
-  $("logoutBtn").addEventListener("click", async () => {
-    try {
-      await authFetch("/api/auth/logout", { method: "POST" });
-    } catch {}
-    authToken = "";
-    localStorage.removeItem("nev_auth_token");
-    currentUser = null;
-    location.reload();
-  });
-  async function checkSession() {
-    if (!authToken) {
-      renderAuth();
-      return;
-    }
-    try {
-      const r = await authFetch("/api/auth/me");
-      currentUser = await r.json();
-      renderAuth();
-      if (currentUser.role !== "viewer") loadDatasets();
-      loadRuns();
-      loadUpdateCenter(true);
-    } catch {
-      authToken = "";
-      localStorage.removeItem("nev_auth_token");
-      renderAuth();
-    }
+    const login = await request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    authToken = login.token;
+    currentUser = login.user;
+    localStorage.setItem("nev_auth_token", authToken);
+    $("authPassword").value = "";
+    $("authModal").classList.add("hidden");
+    showToast(`欢迎回来，${currentUser.username}`, "success");
+    applyRoleUI();
+    await refreshRoleSections();
+  } catch (e) {
+    msg.className = "message error";
+    msg.textContent = e.message;
   }
-  $("compareBtn").addEventListener("click", async () => {
-    if (!currentUser) {
-      $("authModal").classList.remove("hidden");
-      setMode("login");
-      return;
-    }
-    const vehicle = $("compareVehicle").value.trim(),
-      horizon = $("compareHorizon").value;
-    if (!vehicle) {
-      $("compareMessage").textContent = "请先输入车型名称。";
-      $("compareMessage").className = "message error";
-      return;
-    }
-    comparison = null;
-    $("compareMessage").textContent =
-      "正在对相同时间切分训练并比较八种算法，请稍候...";
-    $("compareMessage").className = "message";
-    $("compareResult").classList.add("hidden");
-    try {
-      const r = await authFetch(
-        "/api/compare?vehicle=" +
-          encodeURIComponent(vehicle) +
-          "&horizon=" +
-          horizon +
-          "&energy_type=" +
-          encodeURIComponent(energy),
-      );
-      comparison = await r.json();
-      if (
-        comparison.energy_type !== energy ||
-        comparison.vehicle !== $("compareVehicle").value.trim() ||
-        comparison.horizon !== Number($("compareHorizon").value)
-      ) {
-        comparison = null;
-        $("compareMessage").textContent = "条件已改变，请重新对比。";
-        return;
+}
+
+async function logout() {
+  try {
+    await request("/api/auth/logout", { method: "POST" });
+  } catch {}
+  authToken = "";
+  currentUser = null;
+  localStorage.removeItem("nev_auth_token");
+  showToast("已安全退出登录", "info");
+  applyRoleUI();
+}
+
+function initShellNavigation() {
+  const shell = $("appShell");
+  const collapseBtn = $("sidebarCollapseBtn");
+  const mobileBtn = $("mobileNavToggle");
+  const backdrop = $("sidebarBackdrop");
+
+  if (localStorage.getItem("nev_sidebar_collapsed") === "1" && shell) {
+    shell.classList.add("sidebar-collapsed");
+    if (collapseBtn) collapseBtn.textContent = "⇥";
+  }
+
+  if (collapseBtn && shell) {
+    collapseBtn.addEventListener("click", () => {
+      const collapsed = shell.classList.toggle("sidebar-collapsed");
+      collapseBtn.textContent = collapsed ? "⇥" : "⇤";
+      localStorage.setItem("nev_sidebar_collapsed", collapsed ? "1" : "0");
+      setTimeout(redrawCachedCharts, 220);
+    });
+  }
+
+  if (mobileBtn && shell) {
+    mobileBtn.addEventListener("click", () => {
+      shell.classList.toggle("mobile-nav-open");
+    });
+  }
+
+  if (backdrop && shell) {
+    backdrop.addEventListener("click", () => {
+      shell.classList.remove("mobile-nav-open");
+    });
+  }
+
+  document.querySelectorAll(".sidebar .nav").forEach((link) => {
+    link.addEventListener("click", () => {
+      document.querySelectorAll(".sidebar .nav").forEach((n) => n.classList.remove("active"));
+      link.classList.add("active");
+      if ($("breadcrumbCurrent") && link.dataset.sectionTitle) {
+        $("breadcrumbCurrent").textContent = link.dataset.sectionTitle;
       }
-      const valid = comparison.results.filter(
-        (x) => x.rmse !== null && x.status === "成功",
-      );
-      $("bestAlgorithm").textContent = comparison.best_by_rmse || "暂无";
-      $("historyMonths").textContent = comparison.history_months + "个月";
-      $("testMonths").textContent = comparison.test_months + "个月";
-      $("validModels").textContent = valid.length + " / 8";
-      $("compareTable").innerHTML = comparison.results
-        .map(
-          (x) =>
-            `<tr><td>${esc(x.algorithm)}</td><td>${x.mae === null ? "—" : fmt(x.mae)}</td><td>${x.rmse === null ? "—" : fmt(x.rmse)}</td><td>${x.mape === null ? "—" : x.mape + "%"}</td><td>${x.smape === null ? "—" : x.smape + "%"}</td><td>${esc(x.status)}</td></tr>`,
-        )
-        .join("");
-      $("compareProtocol").textContent =
-        comparison.version +
-        "。" +
-        comparison.protocol +
-        " 最优模型仅指本次留出集 RMSE 最低。蓝线为实际销量，橙色虚线为留出期回测，有外推时用绿色虚线。";
-      $("compareMessage").textContent =
-        comparison.mode + " · " + comparison.date_note;
-      $("compareResult").classList.remove("hidden");
-      const best = comparison.results.find(
-        (x) => x.algorithm === comparison.best_by_rmse,
-      );
-      drawLine(
-        "compareChart",
-        comparison.history_labels.concat(comparison.forecast_labels),
-        comparison.history_values,
-        comparison.forecast_labels,
-        best ? best.forecast : [],
-        best ? best.validation_forecast : [],
-      );
-    } catch (e) {
-      $("compareMessage").textContent = e.message;
-      $("compareMessage").className = "message error";
-    }
-  });
-  for (const id of [
-    "vehicleSearch",
-    "horizon",
-    "compareVehicle",
-    "compareHorizon",
-    "energy",
-  ])
-    $(id).addEventListener("input", () => {
-      if (id.startsWith("compare") || id === "energy") {
-        comparison = null;
-        $("compareResult").classList.add("hidden");
-        $("compareMessage").textContent = "请按当前条件重新对比。";
-      }
-      if (!id.startsWith("compare")) {
-        forecastData = null;
-        $("forecastResult").classList.add("hidden");
-        $("forecastMessage").textContent = "请按当前条件重新预测。";
+      if (shell) {
+        shell.classList.remove("mobile-nav-open");
       }
     });
-  $("saveRunBtn").addEventListener("click", async () => {
-    if (!comparison) return;
-    const best = comparison.results.find(
-      (x) => x.algorithm === comparison.best_by_rmse,
+  });
+
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(redrawCachedCharts, 120);
+  });
+}
+
+async function init() {
+  initShellNavigation();
+
+  const filters = await request("/api/filters");
+  $("energyFilter").innerHTML = filters.energy_types
+    .map(
+      (t) =>
+        `<option value="${esc(t)}" ${t === "新能源汽车" ? "selected" : ""}>${esc(t)}</option>`,
+    )
+    .join("");
+
+  $("energyFilter").addEventListener("change", async () => {
+    await refreshDashboard();
+    if (currentUser && ["admin", "analyst"].includes(currentUser.role)) {
+      await loadVehicles();
+    }
+  });
+
+  if ($("topSearchInput")) {
+    $("topSearchInput").addEventListener("input", renderTopTable);
+  }
+
+  $("dataVersion").addEventListener("change", async () => {
+    activeVersion = $("dataVersion").value;
+    sessionStorage.setItem("nev-version", activeVersion);
+    await Promise.all([loadVersions(), refreshDashboard(), loadQuality()]);
+    if (currentUser && ["admin", "analyst"].includes(currentUser.role)) {
+      await Promise.all([loadVehicles(), runForecast(), runCompare()]);
+    }
+    showToast(
+      activeVersion === "extended"
+        ? "已切换至自动更新版数据集"
+        : "已切换至清洗主表数据集",
+      "info",
     );
-    try {
-      const r = await authFetch("/api/forecast-runs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          vehicle: comparison.vehicle,
-          energy_type: energy,
-          horizon: comparison.horizon,
-          algorithm: comparison.best_by_rmse,
-          metrics: best || {},
-          comparison,
-        }),
-      });
-      const j = await r.json();
-      $("compareMessage").textContent = "实验记录已保存，编号 " + j.id;
-      loadRuns();
-    } catch (e) {
-      $("compareMessage").textContent = e.message;
-    }
   });
-  async function downloadAuthed(url, name) {
-    const r = await authFetch(url);
-    const blob = await r.blob();
-    const a = document.createElement("a");
-    const u = URL.createObjectURL(blob);
-    a.href = u;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(u);
-  }
+
+  $("forecastBtn").addEventListener("click", runForecast);
+  $("compareBtn").addEventListener("click", runCompare);
+  $("saveRunBtn").addEventListener("click", saveCurrentRun);
+  $("uploadDatasetBtn").addEventListener("click", uploadDataset);
+
   $("exportXlsxBtn").addEventListener("click", async () => {
-    if (!comparison) return;
+    const vehicle = $("compareVehicleInput").value.trim() || "Model Y";
+    const horizon = Number($("compareHorizonSelect").value || 6);
     try {
-      await downloadAuthed(
-        "/api/experiment/export.xlsx?vehicle=" +
-          encodeURIComponent(comparison.vehicle) +
-          "&horizon=" +
-          comparison.horizon +
-          "&energy_type=" +
-          encodeURIComponent(energy),
-        "新能源汽车算法对比实验.xlsx",
+      await downloadWithAuth(
+        `/api/experiment/export.xlsx?vehicle=${encodeURIComponent(vehicle)}&horizon=${horizon}`,
+        `experiment_${vehicle}_${horizon}m.xlsx`,
       );
     } catch (e) {
+      $("compareMessage").className = "message error";
       $("compareMessage").textContent = e.message;
     }
   });
+
   $("exportMdBtn").addEventListener("click", async () => {
-    if (!comparison) return;
+    const vehicle = $("compareVehicleInput").value.trim() || "Model Y";
+    const horizon = Number($("compareHorizonSelect").value || 6);
     try {
-      await downloadAuthed(
-        "/api/experiment/report.md?vehicle=" +
-          encodeURIComponent(comparison.vehicle) +
-          "&horizon=" +
-          comparison.horizon +
-          "&energy_type=" +
-          encodeURIComponent(energy),
-        "新能源汽车论文实验报告.md",
+      await downloadWithAuth(
+        `/api/experiment/report.md?vehicle=${encodeURIComponent(vehicle)}&horizon=${horizon}`,
+        `report_${vehicle}_${horizon}m.md`,
       );
     } catch (e) {
+      $("compareMessage").className = "message error";
       $("compareMessage").textContent = e.message;
     }
   });
-  $("uploadBtn").addEventListener("click", async () => {
-    if (!currentUser) {
+
+  $("openAuthBtn").addEventListener("click", () => {
+    setAuthMode("login");
+    $("authModal").classList.remove("hidden");
+  });
+  if ($("bannerLoginBtn")) {
+    $("bannerLoginBtn").addEventListener("click", () => {
+      setAuthMode("login");
       $("authModal").classList.remove("hidden");
-      return;
-    }
-    const f = $("datasetFile").files[0];
-    if (!f) {
-      $("datasetMessage").textContent = "请先选择 CSV 或 Excel 文件。";
-      return;
-    }
-    const fd = new FormData();
-    fd.append("file", f);
-    $("datasetMessage").textContent = "正在上传并检查文件格式...";
-    try {
-      const r = await authFetch("/api/datasets/upload", {
-        method: "POST",
-        body: fd,
-      });
-      const j = await r.json();
-      $("datasetMessage").textContent =
-        `上传成功：${j.filename}，读取 ${j.rows ?? "未知"} 条记录。文件进入待校验区，尚未替换当前数据源。`;
-      loadDatasets();
-    } catch (e) {
-      $("datasetMessage").textContent = e.message;
-      $("datasetMessage").className = "message error";
+    });
+  }
+  $("closeAuthBtn").addEventListener("click", () =>
+    $("authModal").classList.add("hidden"),
+  );
+  $("authModal").addEventListener("click", (e) => {
+    if (e.target === $("authModal")) {
+      $("authModal").classList.add("hidden");
     }
   });
-  window.deleteDataset = async (id) => {
-    if (!confirm("确定删除该上传文件吗？此操作不可恢复。")) return;
-    try {
-      await authFetch("/api/datasets/" + id, { method: "DELETE" });
-      loadDatasets();
-    } catch (e) {
-      $("datasetMessage").textContent = e.message;
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("authModal").classList.contains("hidden")) {
+      $("authModal").classList.add("hidden");
     }
-  };
-  async function loadDatasets() {
-    if (!currentUser) return;
-    try {
-      const r = await authFetch("/api/datasets");
-      const d = await r.json();
-      $("activeSources").textContent =
-        "当前生效数据源：" + d.active_sources.join("、") + "。" + d.note;
-      $("datasetTable").innerHTML = d.items.length
-        ? d.items
-            .map(
-              (x) =>
-                `<tr><td>${esc(x.original_name)}</td><td>${esc(x.file_type)}</td><td>${fmt(x.row_count || 0)}</td><td>${(x.size_bytes / 1024 / 1024).toFixed(2)} MB</td><td>${esc(x.uploaded_at.slice(0, 16).replace("T", " "))}</td><td>${esc(x.status)}</td><td>${currentUser.role === "admin" ? `${x.status === "待审核" ? `<button class="tiny-action" onclick="reviewDataset(${x.id},'approve')">通过</button><button class="tiny-action" onclick="reviewDataset(${x.id},'reject')">驳回</button>` : ""}<button class="tiny-danger" onclick="deleteDataset(${x.id})">删除</button>` : "—"}</td></tr>`,
-            )
-            .join("")
-        : '<tr><td colspan="7">暂无可查看数据集</td></tr>';
-    } catch (e) {
-      $("datasetMessage").textContent = e.message;
-    }
-  }
-  window.reviewDataset = async (id, decision) => {
-    try {
-      const r = await authFetch("/api/admin/datasets/" + id + "/review", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision }),
-      });
-      const j = await r.json();
-      $("datasetMessage").textContent = "审核结果：" + j.status + "。" + j.note;
-      loadDatasets();
-    } catch (e) {
-      $("datasetMessage").textContent = e.message;
-    }
-  };
-  async function loadRuns() {
-    if (!currentUser) return;
-    try {
-      const r = await authFetch("/api/forecast-runs");
-      const d = await r.json();
-      runCache = d.items;
-      $("runsTable").innerHTML = d.items.length
-        ? d.items
-            .map(
-              (x) =>
-                `<tr><td>${esc(x.created_at.slice(0, 16).replace("T", " "))}</td><td>${esc(x.username || "")}</td><td>${esc(x.vehicle)}</td><td>${esc(x.energy_type || "—")}</td><td>${x.result?.stale ? "历史回测" : x.horizon + "个月"}</td><td>${esc(x.algorithm)}</td><td>${fmt(x.metrics.mae)}</td><td>${fmt(x.metrics.rmse)}</td><td><button class="tiny-action" onclick="viewRun(${x.id})">查看结果</button></td><td>${currentUser.role === "admin" ? `<button class="tiny-action" onclick="publishRun(${x.id},${x.status !== "published"})">${x.status === "published" ? "取消发布" : "发布"}</button>` : esc(x.status === "published" ? "已发布" : "个人记录")}</td></tr>`,
-            )
-            .join("")
-        : '<tr><td colspan="10">暂无可查看实验记录</td></tr>';
-    } catch (e) {
-      console.warn(e);
-    }
-  }
-  window.viewRun = (id) => {
-    const x = runCache.find((v) => v.id === id);
-    if (!x) return;
-    const comp = x.result?.comparison || {};
-    const best = (comp.results || []).find((v) => v.algorithm === x.algorithm);
-    const labels = comp.forecast_labels || [];
-    const vals = best?.forecast || [];
-    $("runDetail").classList.remove("hidden");
-    $("runDetail").innerHTML =
-      `<b>${esc(x.vehicle)} · ${esc(x.algorithm)}</b><br>数据版本 ${esc(x.result?.version || "历史记录")}　发布状态 ${x.status === "published" ? "已发布" : "未发布"}<br>${esc(x.result?.date_note || "")}<br>样本外推　${labels.length ? labels.map((m, i) => `${esc(m)}：${fmt(vals[i] ?? 0)} 辆`).join("；") : "无外推数据。"}`;
-  };
-  window.publishRun = async (id, published) => {
-    try {
-      await authFetch("/api/admin/forecast-runs/" + id + "/publish", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ published }),
-      });
-      loadRuns();
-    } catch (e) {
-      alert(e.message);
-    }
-  };
-  async function loadUsers() {
-    if (!currentUser || currentUser.role !== "admin") return;
-    try {
-      const r = await authFetch("/api/admin/users");
-      const d = await r.json();
-      const roleName = {
-        admin: "系统管理员",
-        analyst: "数据分析人员",
-        viewer: "普通查看用户",
-      };
-      $("usersTable").innerHTML = d.items
-        .map(
-          (u) =>
-            `<tr><td>${esc(u.username)}</td><td><select id="role-${u.id}"><option value="admin" ${u.role === "admin" ? "selected" : ""}>系统管理员</option><option value="analyst" ${u.role === "analyst" ? "selected" : ""}>数据分析人员</option><option value="viewer" ${u.role === "viewer" ? "selected" : ""}>普通查看用户</option></select></td><td>${u.is_active ? "启用" : "停用"}</td><td>${esc(u.created_at.slice(0, 16).replace("T", " "))}</td><td><button class="tiny-action" onclick="saveUser(${u.id})">保存角色</button><button class="tiny-danger" onclick="toggleUser(${u.id},${u.is_active ? 0 : 1})">${u.is_active ? "停用" : "启用"}</button></td></tr>`,
-        )
-        .join("");
-    } catch (e) {
-      $("usersMessage").textContent = e.message;
-    }
-  }
-  window.saveUser = async (id) => {
-    try {
-      const role = $("role-" + id).value;
-      await authFetch("/api/admin/users/" + id, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role }),
-      });
-      $("usersMessage").textContent = "用户角色已更新。";
-      loadUsers();
-    } catch (e) {
-      $("usersMessage").textContent = e.message;
-    }
-  };
-  window.toggleUser = async (id, is_active) => {
-    try {
-      await authFetch("/api/admin/users/" + id, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ is_active }),
-      });
-      $("usersMessage").textContent = "账号状态已更新。";
-      loadUsers();
-    } catch (e) {
-      $("usersMessage").textContent = e.message;
-    }
-  };
-  $("refreshRunsBtn").addEventListener("click", loadRuns);
-  $("refreshUsersBtn")?.addEventListener("click", loadUsers);
+  });
 
-  const U = "/api/update-center";
-  let timer = null,
-    previousUpdate = "";
-  function updateMsg(text, error = false) {
-    $("updateMessage").textContent = text;
-    $("updateMessage").className = error ? "message error" : "message";
-  }
-  const ts = (t) => (t ? t.slice(0, 19).replace("T", " ") : "—");
-  async function loadUpdateCenter(reset = false) {
-    clearTimeout(timer);
-    if (currentUser?.role !== "admin") return;
-    try {
-      const data = await api(U + "/summary"),
-        g = data.gate,
-        cfg = data.config;
+  $("loginTab").addEventListener("click", () => setAuthMode("login"));
+  $("registerTab").addEventListener("click", () => setAuthMode("register"));
+  $("authSubmitBtn").addEventListener("click", submitAuth);
+  $("logoutBtn").addEventListener("click", logout);
 
-      renderSpecs(data.parameters, data.busy);
-      $("historyRun").disabled = $("historyTransfer").disabled = data.busy;
-      if (!data.busy || !$("historyCards").children.length)
-        renderHistory().catch(
-          (e) => ($("historyNote").textContent = e.message),
-        );
-      $("stopSweep").hidden = !(
-        data.busy && ["sweep", "full"].includes(data.jobs[0]?.kind)
-      );
-      const cards = [
-        [
-          "10 月完整性",
-          data.items.find((x) => x.id === cfg.october)?.count + " / 629",
-        ],
-        ["5 月按排名销量相同", g.sales_equal + " / 609"],
-        ["按车型、厂商和销量匹配", g.model_equal + " / 609"],
-        ["按原排名七列一致", g.all_equal + " / 609"],
-      ];
-      $("auditCards").innerHTML = cards
-        .map(
-          ([k, v]) =>
-            '<div class="quality-item"><small>' +
-            esc(k) +
-            "</small><b>" +
-            esc(v) +
-            "</b></div>",
-        )
-        .join("");
-      $("sourceGate").textContent = g.exact_pass
-        ? "销量表七列一致"
-        : "销量表有字段差异";
-      $("auditText").textContent =
-        (g.sales_pass
-          ? "两个整月均采集完整。"
-          : "整月校验未通过，保留上次有效数据。") +
-        "5 月按排名核对，年月、排名、车型、厂商、销量五项一致 " +
-        g.core_equal +
-        " 行，售价差异 " +
-        g.price_diff +
-        " 行。上述为原始对照。交付版已校正 5 月并列组，ID.7、比亚迪e2 各 1 辆。历史报价保留。";
-      if (reset === true) {
-        $("scheduled").checked = !!cfg.enabled;
-        $("hours").value = cfg.hours;
-      }
-      const latest = data.items.find((x) => x.complete && x.state === "已入库");
-      const next = data.items.find((x) => x.month === data.next_capture);
-      const ended = data.next_capture >= data.current;
-      $("freshness").textContent =
-        "已获取至 " +
-        (latest?.month || data.versions.baseline) +
-        "　·　" +
-        (ended
-          ? "最近已结束月份均已获取"
-          : "下一期 " +
-            data.next_capture +
-            (next?.state === "暂无数据" ? " 暂无数据" : " 待检查")) +
-        "　·　自动入库至 " +
-        data.versions.extended;
-      $("nextBtn").textContent = data.busy ? "正在检查…" : "一键更新两张表";
-      $("quickCheck").disabled = $("nextBtn").disabled = data.busy;
-      $("quickCheck").textContent = $("nextBtn").textContent;
-      $("salesOnly").disabled = data.busy || ended;
-      $("verifyBtn").disabled = data.busy;
-      $("scheduleNote").textContent =
-        "按月补采销量，遇到空榜仍会检查 8 个车系的在售参数。定时检查需要保持服务运行。" +
-        (cfg.enabled
-          ? "下次检查时间 " +
-            new Date(cfg.next_run * 1000).toLocaleString("zh-CN")
-          : "定时采集已关闭。");
-      $("snapshots").innerHTML = data.items
-        .map((s) => {
-          return (
-            "<tr><td>" +
-            esc(s.month) +
-            "</td><td>" +
-            s.count +
-            " / " +
-            s.pages +
-            "</td><td>" +
-            (s.complete
-              ? fmt(s.sales)
-              : s.state === "暂无数据"
-                ? "—"
-                : "未完整") +
-            "</td><td>" +
-            esc(s.state) +
-            "</td><td>" +
-            esc(ts(s.observed)) +
-            "<br>" +
-            esc(s.origin) +
-            '</td><td><button class="tiny-action" onclick="getSnap(' +
-            s.id +
-            ',0)">CSV</button><button class="tiny-action" onclick="getSnap(' +
-            s.id +
-            ',1)">日志</button></td><td class="wraptext">' +
-            esc(s.note ? s.reviewer + " · " + s.note : s.error || "") +
-            "</td></tr>"
-          );
-        })
-        .join("");
-      $("jobTable").innerHTML =
-        data.jobs
-          .map(
-            (j) =>
-              "<tr><td>" +
-              esc(ts(j.started)) +
-              "</td><td>" +
-              esc(j.actor) +
-              "</td><td>" +
-              ({
-                verify: "双月复核",
-                both: "双表更新",
-                next: "补采销量",
-                catalog: "车系目录",
-                specs: "车型参数",
-                sweep: "在售补采",
-                full: "全目录及年款",
-                transfer: "在售配置复核",
-              }[j.kind] || "其他") +
-              "</td><td>" +
-              esc(j.state) +
-              '</td><td class="wraptext">' +
-              esc(j.message) +
-              "</td></tr>",
-          )
-          .join("") ||
-        '<tr><td colspan="5">本机尚未发起任务。随包快照的时间与分页记录可在上表下载。</td></tr>';
-      const revision = JSON.stringify(data.versions);
-      if (previousUpdate && revision !== previousUpdate && !data.busy) {
-        await loadVersions();
-        if (activeVersion === "extended") {
-          forecastData = null;
-          comparison = null;
-          $("forecastResult").classList.add("hidden");
-          $("compareResult").classList.add("hidden");
-          $("forecastMessage").textContent = $("compareMessage").textContent =
-            "数据已更新，请按最新样本重新运行。";
-          await Promise.all([refresh(), loadEnergy(), loadQuality()]);
-        }
-      }
-      if (!data.busy) previousUpdate = revision;
-      if (data.busy) {
-        updateMsg(data.jobs[0]?.message || "任务进行中");
-        timer = setTimeout(() => loadUpdateCenter(), 3000);
-      } else if (
-        data.jobs.length &&
-        (reset === true || $("updateMessage").dataset.run)
-      ) {
-        delete $("updateMessage").dataset.run;
-        updateMsg(data.jobs[0].message, /失败|隔离/.test(data.jobs[0].state));
-      }
-    } catch (e) {
-      updateMsg(e.message, true);
-    }
-  }
-  const protect =
-    (fn) =>
-    async (...args) => {
-      try {
-        await fn(...args);
-      } catch (e) {
-        updateMsg(e.message, true);
-      }
-    };
-  const write = (path, body) =>
-    api(U + path, {
+  $("runsTable").addEventListener("click", async (e) => {
+    const pub = e.target.getAttribute("data-publish-run");
+    const unpub = e.target.getAttribute("data-unpublish-run");
+    if (!pub && !unpub) return;
+    const id = pub || unpub;
+    await request(`/api/admin/forecast-runs/${id}/publish`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ published: Boolean(pub) }),
     });
-  window.getSnap = protect((id, meta) =>
-    downloadAuthed(
-      U + "/snapshots/" + id + (meta ? "?fmt=json" : ""),
-      "快照_" + id + (meta ? ".json" : ".csv"),
-    ),
-  );
-  $("scheduleBtn").onclick = protect(async () => {
-    await write("/schedule", {
-      enabled: $("scheduled").checked,
-      hours: Number($("hours").value),
-    });
-    await loadUpdateCenter(true);
-    updateMsg("定时设置已保存。");
+    await loadForecastRuns();
   });
-  $("refreshUpdates").onclick = () => loadUpdateCenter(true);
-  $("exportHistory").onclick = protect(() =>
-    downloadAuthed(U + "/history.csv", "2015年以来月度销量.csv"),
-  );
-  $("exportNev").onclick = protect(() =>
-    downloadAuthed(U + "/nev-history.csv", "新能源预测样本_七列.csv"),
-  );
-  $("exportGroups").onclick = protect(() =>
-    downloadAuthed(U + "/historical-groups.csv", "53组核验明细.csv"),
-  );
-  $("exportHigh").onclick = protect(() =>
-    downloadAuthed(U + "/high-sales.csv", "45条高值核验.csv"),
-  );
-  $("exportSix").onclick = protect(() =>
-    downloadAuthed(U + "/six-models.csv", "六车型逐月核验.csv"),
-  );
-  $("exportAudited").onclick = protect(() =>
-    downloadAuthed(U + "/audited-sales.csv", "全部销量复核明细.csv"),
-  );
-  $("rankDiff").onclick = protect(() =>
-    downloadAuthed(U + "/compare.csv", "5月逐排名对照.csv"),
-  );
-  $("releaseDiff").onclick = protect(() =>
-    downloadAuthed(U + "/compare.csv?mode=release", "五月84条逐行核验.csv"),
-  );
-  $("modelDiff").onclick = protect(() =>
-    downloadAuthed(U + "/compare.csv?mode=model", "5月逐车型对照.csv"),
-  );
-  function launchJob(kind) {
-    return protect(async () => {
-      $("nextBtn").disabled = true;
-      $("quickCheck").disabled = true;
-      $("verifyBtn").disabled = true;
-      try {
-        await api(U + "/run/" + kind, { method: "POST" });
-      } catch (e) {
-        await loadUpdateCenter();
-        throw e;
+
+  $("datasetsTable").addEventListener("click", async (e) => {
+    const approveId = e.target.getAttribute("data-approve-ds");
+    const rejectId = e.target.getAttribute("data-reject-ds");
+    const delId = e.target.getAttribute("data-del-ds");
+    if (approveId || rejectId) {
+      const id = approveId || rejectId;
+      await request(`/api/admin/datasets/${id}/review`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: approveId ? "approve" : "reject" }),
+      });
+      await loadDatasets();
+    } else if (delId) {
+      await request(`/api/datasets/${delId}`, { method: "DELETE" });
+      await loadDatasets();
+    }
+  });
+
+  $("usersTable").addEventListener("click", async (e) => {
+    const saveUid = e.target.getAttribute("data-save-role");
+    const toggleUid = e.target.getAttribute("data-toggle-user");
+    const msg = $("usersMessage");
+    try {
+      if (saveUid) {
+        const select = document.querySelector(`[data-role-select="${saveUid}"]`);
+        const updated = await request(`/api/admin/users/${saveUid}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: select.value }),
+        });
+        msg.className = "message success";
+        msg.textContent = `已将用户 ${updated.username} 的角色更新为 ${updated.role}。`;
+        await loadUsers();
+      } else if (toggleUid) {
+        const isNowActive = e.target.getAttribute("data-active") === "1";
+        const updated = await request(`/api/admin/users/${toggleUid}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_active: !isNowActive }),
+        });
+        msg.className = "message success";
+        msg.textContent = `已${updated.is_active ? "启用" : "禁用"}账号 ${updated.username}。`;
+        await loadUsers();
       }
-      $("updateMessage").dataset.run = "1";
-      updateMsg("正在启动 Playwright，进度每 3 秒更新。");
-      await loadUpdateCenter();
-    });
-  }
-  $("verifyBtn").onclick = launchJob("verify");
-  const AH = U + "/autohome";
-  let specData,
-    carPage = 0;
-
-  function renderSpecs(s, busy) {
-    specData = s;
-
-    $("specCards").innerHTML = [
-      ["有快照车系 / 目录总数", fmt(s.checked) + " / " + fmt(s.catalog)],
-      ["在售快照配置", fmt(s.rows)],
-      ["已隔离配置", fmt(s.issues)],
-      ["已入库增量配置", fmt(s.active)],
-    ]
-      .map(
-        ([t, v]) =>
-          '<div class="quality-item"><small>' +
-          t +
-          "</small><b>" +
-          v +
-          "</b></div>",
-      )
-      .join("");
-    $("specInfo").textContent =
-      "目录最近同步于 " +
-      ts(s.last_catalog) +
-      "（北京时间），含停售等车系。" +
-      fmt(s.priced) +
-      " 个车系有万元报价。每批优先补查销量榜中尚未采集的车系，导出采用原表 " +
-      fmt(s.columns) +
-      " 列。";
-    $("carFailures").hidden = !s.errors.length;
-    $("carIssues").innerHTML = s.errors
-      .map(
-        (x) =>
-          "<p>" +
-          esc(x.name) +
-          "（" +
-          esc(x.sid) +
-          "）" +
-          " · " +
-          esc(ts(x.checked)) +
-          " · " +
-          esc(x.problem) +
-          "</p>",
-      )
-      .join("");
-    for (const id of ["fetchCar", "rotateCars", "sweepCars", "catalogCars"])
-      $(id).disabled = busy;
-    drawSpecs();
-  }
-  function drawSpecs() {
-    if (!specData) return;
-    const word = $("specFilter").value.trim().toLowerCase().replace(/\s/g, ""),
-      st = $("specStatus").value;
-    const list = specData.items.filter(
-      (x) =>
-        (!st || x.status === st) &&
-        (x.name.toLowerCase().replace(/\s/g, "").includes(word) ||
-          x.sid.includes(word)),
-    );
-    const pages = Math.max(1, Math.ceil(list.length / 10));
-    carPage = Math.min(Math.max(0, carPage), pages - 1);
-    $("specRows").innerHTML =
-      list
-        .slice(carPage * 10, carPage * 10 + 10)
-        .map(
-          (x) =>
-            "<tr><td>" +
-            esc(x.name) +
-            " · " +
-            esc(x.sid) +
-            "</td><td>" +
-            x.n +
-            "</td><td>" +
-            x.added +
-            "</td><td>" +
-            x.matched +
-            "</td><td>" +
-            x.issue +
-            "</td><td>" +
-            esc(ts(x.checked || x.ts)) +
-            (x.problem ? " · 异常" : "") +
-            "</td><td>" +
-            esc(x.status) +
-            '</td><td><button class="tiny-action" onclick="showCar(' +
-            x.id +
-            ')">对照</button><button class="tiny-action" onclick="getCar(' +
-            x.id +
-            ')">CSV</button></td></tr>',
-        )
-        .join("") || '<tr><td colspan="8">尚无符合条件的采集记录。</td></tr>';
-    $("carCount").textContent =
-      "第 " +
-      (carPage + 1) +
-      " / " +
-      pages +
-      " 页 · 共 " +
-      list.length +
-      " 个车系";
-    $("carPrev").disabled = carPage === 0;
-    $("carNext").disabled = carPage === pages - 1;
-  }
-  $("carPrev").onclick = () => {
-    carPage--;
-    drawSpecs();
-  };
-  $("carNext").onclick = () => {
-    carPage++;
-    drawSpecs();
-  };
-  for (const id of ["specFilter", "specStatus"])
-    $(id).oninput = () => {
-      carPage = 0;
-
-      drawSpecs();
-    };
-  window.getCar = protect((id) =>
-    downloadAuthed(
-      AH + "/export?scope=page&idx=" + id,
-      "车系快照_" + id + ".csv",
-    ),
-  );
-  $("exportCars").onclick = protect(() =>
-    downloadAuthed(
-      AH + "/export?scope=validated",
-      "汽车之家_全部已入库配置.csv",
-    ),
-  );
-  $("downloadCars").onclick = protect(() =>
-    downloadAuthed(AH + "/export?scope=captured", "汽车之家_在售配置.csv"),
-  );
-  window.showCar = protect(async (id) => {
-    const d = await api(AH + "/pages/" + id),
-      s = specData.items.find((x) => x.id === id);
-    $("detailTitle").textContent = s.name + " · " + d.items.length + " 款";
-    $("specDetail").innerHTML =
-      '<p class="hint">' +
-      esc(ts(d.at)) +
-      " · " +
-      esc(s.actor) +
-      " · " +
-      esc(d.status) +
-      ' · <a target="_blank" rel="noopener" href="' +
-      esc(d.url) +
-      '">查看参数来源 ↗</a></p><p class="hint">' +
-      esc(s.note ? s.reviewer + " · " + ts(s.reviewed) + " · " + s.note : "") +
-      "</p>" +
-      d.items
-        .map((i) => {
-          let r = i.result,
-            rows = r.fields.length
-              ? r.fields
-              : Object.entries(i.fields).map(([k, v]) => [k, "", v, "网页"]);
-          rows = [
-            ...rows,
-            ...Object.entries(i.extra).map(([k, v]) => [k, "", v, "另存"]),
-          ];
-          return (
-            "<details><summary>" +
-            esc(r.name) +
-            " · " +
-            esc(r.status) +
-            (r.line
-              ? " · 主表第 " +
-                r.line +
-                " 行 · " +
-                r.equal +
-                " 项一致 / " +
-                r.diff +
-                " 项不同"
-              : " · 有效值 " + r.useful + " 项") +
-            '</summary><div class="table-wrap"><table><thead><tr><th>字段</th><th>主表</th><th>网页</th><th>状态</th></tr></thead><tbody>' +
-            rows
-              .map(
-                (t) =>
-                  '<tr class="' +
-                  (t[3] === "不同" ? "changed" : "") +
-                  '">' +
-                  t.map((v) => "<td>" + esc(v) + "</td>").join("") +
-                  "</tr>",
-              )
-              .join("") +
-            "</tbody></table></div></details>"
-          );
-        })
-        .join("");
-    $("specDialog").showModal();
+    } catch (err) {
+      msg.className = "message error";
+      msg.textContent = err.message;
+    }
   });
-  $("detailClose").onclick = () => $("specDialog").close();
-  $("carSearch").oninput = () => {
-    $("carId").innerHTML = "";
-    $("carFeedback").textContent = "请查询目录并选择对应车系。";
-  };
-  $("findCar").onclick = protect(async () => {
-    const word = $("carSearch").value.trim();
-    if (!word) return;
-    const rows = await api(AH + "/search?q=" + encodeURIComponent(word));
-    if (word !== $("carSearch").value.trim()) return;
-    $("carId").replaceChildren(
-      ...rows.map(
-        (r) =>
-          new Option(
-            r.name + " · " + r.sid + " " + (r.price || "未列报价"),
-            r.sid,
-          ),
-      ),
-    );
-    $("carFeedback").textContent = rows.length
-      ? "请核对所选车系后再更新。"
-      : "未查到对应车系，可同步目录后再试。";
+
+  $("bothBtn").addEventListener("click", () => runUpdateJob("both"));
+  $("verifyBtn").addEventListener("click", () => runUpdateJob("verify"));
+  $("nextBtn").addEventListener("click", () => runUpdateJob("next"));
+  $("quickCheck").addEventListener("click", () => runUpdateJob("next"));
+  $("saveScheduleBtn").addEventListener("click", async () => {
+    try {
+      await request("/api/update-center/schedule", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: $("scheduleEnabled").checked,
+          hours: Number($("hours").value || 168),
+        }),
+      });
+      $("updateMsg").className = "message success";
+      $("updateMsg").textContent = "定时采集配置已保存。";
+      await loadUpdates();
+    } catch (e) {
+      $("updateMsg").className = "message error";
+      $("updateMsg").textContent = e.message;
+    }
   });
-  $("carSearch").onkeydown = (e) => {
-    if (e.key === "Enter") $("findCar").click();
-  };
-  $("fetchCar").onclick = () => {
-    const id = $("carId").value;
-    if (!id) {
-      $("carFeedback").textContent = "请先查询目录并选择车系。";
+
+  $("carBtn").addEventListener("click", searchCarCatalog);
+  $("carPick").addEventListener("change", () => {
+    if ($("carPick").value) $("carId").value = $("carPick").value;
+  });
+  $("captureCarBtn").addEventListener("click", () => {
+    const raw = ($("carId").value || $("carPick").value || "").trim();
+    const ids = raw
+      .split(/[,，\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!ids.length) {
+      $("carFeedback").className = "message error";
+      $("carFeedback").textContent = "请先检索选择车系，或输入要抓取的车系编号。";
       return;
     }
-    $("carFeedback").textContent = "已请求检查所选车系，进度见上方任务区。";
-    $("specFilter").value = id;
-    $("specFilter").dispatchEvent(new Event("input"));
-    $("specStatus").value = "";
-    launchJob("specs?sid=" + encodeURIComponent(id))();
-  };
-  $("sweepCars").onclick = () => {
-    if (
-      confirm(
-        "将依次检查近 24 小时未尝试的候选车系，当前约 " +
-          fmt(specData.sweep_count) +
-          " 个。范围为带万元报价或出现在最新销量榜的车系。可能耗时数小时，可随时停止并保留进度。继续吗？",
-      )
-    )
-      launchJob("sweep")();
-  };
-  $("stopSweep").onclick = protect(async () => {
-    const r = await api(U + "/stop-sweep", { method: "POST" });
-    updateMsg(r.message);
+    $("carFeedback").className = "message";
+    $("carFeedback").textContent = `已提交车系 ${ids.join(", ")} 的参数采集任务…`;
+    runUpdateJob("specs", { series_ids: ids });
   });
-  const HROOT = U + "/history";
-  let reportUrl;
-  async function renderHistory() {
-    let h = await api(HROOT),
-      d = h.data,
-      c = h.baseline;
-    $("historyCards").innerHTML = [
-      ["清洗基线配置", fmt(c.rows)],
-      ["修正有效值", fmt(c.metrics.edited)],
-      ["网页参数配置", fmt(d.configs)],
-      ["目录配置编号", fmt(d.directory_ids)],
-    ]
-      .map(
-        ([k, v]) =>
-          '<div class="quality-item"><small>' +
-          k +
-          "</small><b>" +
-          v +
-          "</b></div>",
-      )
-      .join("");
-    $("historyNote").textContent =
-      "主表保留教师 1,689 列。按配置编号合并，单一来源单独标注。无法确认的冲突字段留空。" +
-      (h.bundled ? "随包核验" : "本机最新核验") +
-      "于 " +
-      ts(d.computed) +
-      " 完成，共尝试 " +
-      fmt(d.series) +
-      " 个车系。" +
-      fmt(d.coverage["网页参数"]) +
-      " 行有唯一网页参数，" +
-      fmt(d.coverage["历史包"]) +
-      " 行采用历史存档。未取得全部编号的详细参数。";
-    $("historyRun").textContent = h.resume
-      ? "继续全目录及历史年款更新"
-      : "全目录及历史年款更新";
-    const old = $("historyFiles").value;
-    $("historyFiles").replaceChildren(
-      ...h.files.map((v, i) => new Option(v, String(i))),
-    );
-    if (old) $("historyFiles").value = old;
-  }
-  $("historyTransfer").onclick = launchJob("transfer");
-  $("historyRun").onclick = () => {
-    if (
-      confirm(
-        "将读取公开品牌、停售目录及各年款参数，可能持续数小时，占用数 GB 空间。可停止并续跑。请确认网站允许相应访问。继续吗？",
-      )
-    )
-      launchJob("full")();
-  };
-  $("historyExport").onclick = protect(() =>
-    downloadAuthed(
-      HROOT + "/file/" + $("historyFiles").value,
-      $("historyFiles").selectedOptions[0].text,
-    ),
+  $("batchSpecsBtn").addEventListener("click", () =>
+    runUpdateJob("specs", { limit: 15 }),
   );
-  $("getClean").onclick = protect(() =>
-    downloadAuthed(HROOT + "/clean", "汽车之家_清洗主表.csv"),
+  $("syncCatalogBtn").addEventListener("click", () => runUpdateJob("catalog"));
+  $("sweepBtn").addEventListener("click", () =>
+    runUpdateJob("sweep", { limit: 0 }),
   );
-  $("showHistory").onclick = protect(async () => {
-    const r = await authFetch(HROOT + "/file/-1");
-    reportUrl = URL.createObjectURL(
-      new Blob([await r.arrayBuffer()], { type: "text/html;charset=utf-8" }),
-    );
-    $("reportFrame").src = reportUrl;
+  $("stopSweepBtn").addEventListener("click", async () => {
+    await request("/api/update-center/stop-sweep", { method: "POST" });
+    $("carFeedback").className = "message warning";
+    $("carFeedback").textContent =
+      "已发送停止信号，当前车系抓取完成后将暂停。";
+    await loadUpdates();
+  });
+  $("specSearchBtn").addEventListener("click", () => loadSpecPages(1));
+  $("prevSpec").addEventListener("click", () => loadSpecPages(specPage - 1));
+  $("nextSpec").addEventListener("click", () => loadSpecPages(specPage + 1));
+  $("specRows").addEventListener("click", (e) => {
+    const id = e.target.getAttribute("data-view-spec");
+    if (id) openSpecDetail(id);
+  });
+  $("closeSpecDialog").addEventListener("click", () =>
+    $("specDialog").close(),
+  );
+  $("specDialog").addEventListener("click", (e) => {
+    if (e.target === $("specDialog")) $("specDialog").close();
+  });
+
+  $("runHistoryBtn").addEventListener("click", async () => {
+    $("historyFeedback").className = "message";
+    $("historyFeedback").textContent =
+      "已启动全目录与历史年款采集核验任务（支持断点续跑）…";
+    await runUpdateJob("full", {});
+    await loadHistoryCenter();
+  });
+  $("stopHistoryBtn").addEventListener("click", async () => {
+    await request("/api/update-center/stop-sweep", { method: "POST" });
+    $("historyFeedback").className = "message warning";
+    $("historyFeedback").textContent =
+      "已发送暂停信号，当前批次完成后将保留断点退出。";
+    await loadHistoryCenter();
+  });
+  $("transferHistoryBtn").addEventListener("click", async () => {
+    $("historyFeedback").className = "message";
+    $("historyFeedback").textContent =
+      "正在将在售配置快照重新投递并校验至参数中心…";
+    await runUpdateJob("transfer", {});
+    await Promise.all([loadHistoryCenter(), loadSpecPages(1), loadVersions()]);
+  });
+  $("openHistoryReportBtn").addEventListener("click", () => {
+    $("reportFrame").src = "/api/update-center/history/file/-1";
     $("historyModal").showModal();
   });
-  $("closeHistory").onclick = () => $("historyModal").close();
-  $("historyModal").onclose = () => {
+  $("closeHistoryBtn").addEventListener("click", () => {
+    $("historyModal").close();
     $("reportFrame").src = "about:blank";
-    if (reportUrl) URL.revokeObjectURL(reportUrl);
-  };
-  $("rotateCars").onclick = launchJob("specs");
-  $("catalogCars").onclick = launchJob("catalog");
+  });
+  $("historyModal").addEventListener("click", (e) => {
+    if (e.target === $("historyModal")) {
+      $("historyModal").close();
+      $("reportFrame").src = "about:blank";
+    }
+  });
 
-  $("nextBtn").onclick = launchJob("both");
-  $("salesOnly").onclick = launchJob("next");
-  $("quickCheck").onclick = () => {
-    document.querySelector('[href="#updates"]').click();
-    $("nextBtn").click();
-  };
-  checkSession();
-})();
+  await Promise.all([
+    restoreSession(),
+    loadVersions(),
+    refreshDashboard(),
+    loadQuality(),
+  ]);
+  await refreshRoleSections();
+  if (currentUser && ["admin", "analyst"].includes(currentUser.role)) {
+    await runForecast();
+  }
+}
+
+init();

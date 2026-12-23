@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sys
 from datetime import datetime, timezone
 from typing import Optional
@@ -14,13 +13,19 @@ from ..domain.forecasting import (
     _metrics as _domain_metrics,
     _predict_named as _domain_predict_named,
 )
+from ..repositories.experiment_repository import (
+    get_experiment_run_by_id,
+    insert_experiment_run,
+    query_experiment_runs_for_user,
+    update_experiment_run_status,
+)
 from ..repositories.user_repository import record_audit_log
 from .forecast_service import (
     _series_for_vehicle,
     observation_log,
     time_scope,
 )
-from .market_service import data_label, month_text
+from .market_service import SPEC_REV, data_label, month_text
 
 
 def _resolve_predict_named():
@@ -36,6 +41,13 @@ def _resolve_metrics():
     if main_mod is not None and hasattr(main_mod, "_metrics"):
         return getattr(main_mod, "_metrics")
     return _domain_metrics
+
+
+def _resolve_spec_rev() -> str:
+    main_mod = sys.modules.get("backend.main")
+    if main_mod is not None and hasattr(main_mod, "SPEC_REV"):
+        return str(getattr(main_mod, "SPEC_REV") or "")
+    return str(SPEC_REV or "")
 
 
 def run_compare_models(
@@ -102,6 +114,7 @@ def run_compare_models(
     )
     return {
         "version": data_label(),
+        "spec_revision": _resolve_spec_rev(),
         "energy_type": energy_type,
         "vehicle": vehicle,
         "horizon": horizon,
@@ -161,23 +174,45 @@ def save_experiment_run(payload: dict, user: dict) -> dict:
         )
     ):
         raise HTTPException(409, scope["date_note"])
+
+    current_version = data_label()
+    current_spec_rev = _resolve_spec_rev()
+    test_size = min(12, max(3, len(series) // 5))
+    run_config = {
+        "vehicle": model,
+        "energy_type": energy,
+        "horizon": int(steps),
+        "algorithm": payload.get("algorithm", ""),
+        "mode": scope["mode"],
+        "first_observation": series.index.min().strftime("%Y-%m"),
+        "last_observation": scope.get("last_observation"),
+        "as_of": scope.get("as_of"),
+        "history_months": len(series),
+        "test_months": test_size,
+        "data_version": current_version,
+        "spec_revision": current_spec_rev,
+    }
     payload.update(scope)
-    payload["version"] = data_label()
+    payload["version"] = current_version
+    payload["spec_revision"] = current_spec_rev
+    payload["config"] = run_config
+    created_at = datetime.now(timezone.utc).isoformat()
+
     with db_conn() as conn:
-        cur = conn.execute(
-            "INSERT INTO forecast_runs(user_id,vehicle,energy_type,horizon,algorithm,metrics_json,result_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
-            (
-                user["id"],
-                payload.get("vehicle", ""),
-                payload.get("energy_type"),
-                int(payload.get("horizon", 6)),
-                payload.get("algorithm", ""),
-                json.dumps(payload.get("metrics", {}), ensure_ascii=False),
-                json.dumps(payload, ensure_ascii=False),
-                datetime.now(timezone.utc).isoformat(),
-            ),
+        rid = insert_experiment_run(
+            user_id=user["id"],
+            vehicle=model,
+            energy_type=energy,
+            horizon=int(steps),
+            algorithm=str(payload.get("algorithm", "")),
+            metrics_dict=payload.get("metrics", {}),
+            result_payload=payload,
+            data_version=current_version,
+            spec_revision=current_spec_rev,
+            config_dict=run_config,
+            created_at=created_at,
+            conn=conn,
         )
-        rid = cur.lastrowid
         record_audit_log(
             actor_id=user["id"],
             actor_username=user["username"],
@@ -185,38 +220,14 @@ def save_experiment_run(payload: dict, user: dict) -> dict:
             target_type="forecast_run",
             target_id=str(rid),
             result="saved",
-            detail=f"保存实验 #{rid}（车型={model}，算法={payload.get('algorithm', '')}）",
+            detail=f"保存实验 #{rid}（车型={model}，算法={payload.get('algorithm', '')}，版本={current_version}，参数版本={current_spec_rev}）",
             conn=conn,
         )
     return {"id": rid, "saved": True}
 
 
 def list_experiment_runs(user: dict) -> dict:
-    with db_conn() as conn:
-        if user["role"] == "admin":
-            rows = conn.execute(
-                "SELECT f.id,f.user_id,u.username,f.vehicle,f.energy_type,f.horizon,f.algorithm,f.metrics_json,f.result_json,f.status,f.created_at FROM forecast_runs f JOIN users u ON u.id=f.user_id ORDER BY f.id DESC LIMIT 200"
-            ).fetchall()
-        elif user["role"] == "analyst":
-            rows = conn.execute(
-                "SELECT f.id,f.user_id,u.username,f.vehicle,f.energy_type,f.horizon,f.algorithm,f.metrics_json,f.result_json,f.status,f.created_at FROM forecast_runs f JOIN users u ON u.id=f.user_id WHERE f.user_id=? ORDER BY f.id DESC LIMIT 100",
-                (user["id"],),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT f.id,f.user_id,u.username,f.vehicle,f.energy_type,f.horizon,f.algorithm,f.metrics_json,f.result_json,f.status,f.created_at FROM forecast_runs f JOIN users u ON u.id=f.user_id WHERE f.status='published' ORDER BY f.id DESC LIMIT 100",
-                (),
-            ).fetchall()
-    return {
-        "items": [
-            {
-                **dict(r),
-                "metrics": json.loads(r["metrics_json"] or "{}"),
-                "result": json.loads(r["result_json"] or "{}"),
-            }
-            for r in rows
-        ]
-    }
+    return {"items": query_experiment_runs_for_user(user)}
 
 
 def set_experiment_run_publish_state(
@@ -225,14 +236,10 @@ def set_experiment_run_publish_state(
     published = bool(payload.get("published", True))
     status = "published" if published else "private"
     with db_conn() as conn:
-        row = conn.execute(
-            "SELECT id,vehicle,algorithm FROM forecast_runs WHERE id=?", (run_id,)
-        ).fetchone()
+        row = get_experiment_run_by_id(run_id, conn)
         if not row:
             raise HTTPException(404, "实验记录不存在")
-        conn.execute(
-            "UPDATE forecast_runs SET status=? WHERE id=?", (status, run_id)
-        )
+        update_experiment_run_status(run_id, status, conn)
         record_audit_log(
             actor_id=user["id"] if user else None,
             actor_username=user["username"] if user else "admin",

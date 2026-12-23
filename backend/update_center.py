@@ -29,6 +29,7 @@ from .audit import (
 )
 from .core.config import SALES_FILE
 from .core.database import db_conn
+from .db.migrator import run_migrations
 from .history_clean import (
     baseline,
     clean_month,
@@ -41,6 +42,18 @@ from .may_reconcile import (
     EVIDENCE,
 )
 from .oweidata import CST, FIELDS, SITE, TARGETS, collect, now
+from .repositories.snapshot_repository import (
+    get_snapshot_body,
+    get_verification_pair,
+    list_snapshot_records,
+)
+from .repositories.task_repository import (
+    create_task_run,
+    finish_task_run,
+    get_scheduler_config,
+    list_recent_task_runs,
+    update_task_progress,
+)
 
 ADMIN = Depends(require_admin)
 ROOT = "/api/update-center"
@@ -80,19 +93,9 @@ def add_snapshot(c, s, origin, verification=False):
 
 def init_update_db():
     with m.db_conn() as c:
-        c.executescript("""
-          CREATE TABLE IF NOT EXISTS ev_snapshots(
-           id INTEGER PRIMARY KEY, month TEXT, state TEXT, origin TEXT, created TEXT, body TEXT,
-           reviewer TEXT,reviewed TEXT,note TEXT);
-          CREATE UNIQUE INDEX IF NOT EXISTS ev_auto_unique ON ev_snapshots(month) WHERE state='已入库';
-          CREATE TABLE IF NOT EXISTS ev_runs(id INTEGER PRIMARY KEY, kind TEXT, actor TEXT, started TEXT,
-           state TEXT, message TEXT, finished TEXT);
-          CREATE TABLE IF NOT EXISTS ev_config(id INTEGER PRIMARY KEY, enabled INTEGER, hours INTEGER,
-           next_run REAL, october INTEGER, may INTEGER, imported INTEGER DEFAULT 0);
-          INSERT OR IGNORE INTO ev_config VALUES(1,0,24,0,NULL,NULL,0);
-        """)
+        run_migrations(c)
         c.execute(
-            "UPDATE ev_runs SET state='中断',message='上次运行未完成',finished=? WHERE state='运行中'",
+            "UPDATE ev_runs SET state='中断',message='上次运行未完成',finished=?,result_summary='上次运行未完成' WHERE state='运行中'",
             (now(),),
         )
         if not c.execute("SELECT imported FROM ev_config").fetchone()[0]:
@@ -114,13 +117,11 @@ def init_update_db():
 
 
 def snapshot(c, idx):
-    row = c.execute("SELECT body FROM ev_snapshots WHERE id=?", (idx,)).fetchone()
-    return json.loads(row[0]) if row else None
+    return get_snapshot_body(c, idx)
 
 
 def pair(c):
-    config = c.execute("SELECT * FROM ev_config").fetchone()
-    return snapshot(c, config["october"]), snapshot(c, config["may"])
+    return get_verification_pair(c)
 
 
 def verdict(c):
@@ -236,27 +237,14 @@ def reload_view():
 
 
 def records(c):
-    items = []
-    complete_months = set()
-    for r in c.execute("SELECT * FROM ev_snapshots ORDER BY month DESC,id DESC"):
-        if r["state"] == "暂无数据" and r["month"] in complete_months:
-            continue
-        if r["state"] in ("暂无数据", "已入库"):
-            complete_months.add(r["month"])
-        info = dict(r)
-        s = json.loads(info.pop("body"))
-        items.append({**info, **stats(s)})
-    return items
+    return list_snapshot_records(c, stats)
 
 
 @app.get(ROOT + "/summary")
 def summary(user=ADMIN):
     with m.db_conn() as c:
-        cfg = dict(c.execute("SELECT * FROM ev_config").fetchone())
-        jobs = [
-            dict(x)
-            for x in c.execute("SELECT * FROM ev_runs ORDER BY id DESC LIMIT 30")
-        ]
+        cfg = get_scheduler_config(c)
+        jobs = list_recent_task_runs(c, limit=30)
         items = records(c)
         return dict(
             config=cfg,
@@ -334,11 +322,9 @@ def sales_job(idx, kind, actor):
         for month in months:
 
             def update(s):
+                step_text = f"{s['month']} · {s['step']} · {len(s['rows'])} 条"
                 with m.db_conn() as db:
-                    db.execute(
-                        "UPDATE ev_runs SET message=? WHERE id=?",
-                        (f"{s['month']} · {s['step']} · {len(s['rows'])} 条", idx),
-                    )
+                    update_task_progress(db, idx, step_text, s["step"])
 
             update({"month": month, "step": "正在查询网页", "rows": []})
             s = collect(month, update)
@@ -415,11 +401,9 @@ def execute(idx, kind, actor, sid=None, limit=8):
     outcomes = []
 
     def progress(msg):
+        full_msg = " ".join([v for _, v in outcomes] + [msg])
         with m.db_conn() as db:
-            db.execute(
-                "UPDATE ev_runs SET message=? WHERE id=?",
-                (" ".join([v for _, v in outcomes] + [msg]), idx),
-            )
+            update_task_progress(db, idx, full_msg, msg)
 
     try:
         if kind in ("both", "next", "verify"):
@@ -462,10 +446,20 @@ def execute(idx, kind, actor, sid=None, limit=8):
         message = str(exc)[:400]
     finally:
         try:
+            err_detail = (
+                message
+                if ("失败" in state or state == "异常隔离")
+                else None
+            )
             with m.db_conn() as c:
-                c.execute(
-                    "UPDATE ev_runs SET state=?,message=?,finished=? WHERE id=?",
-                    (state, message, now(), idx),
+                finish_task_run(
+                    c,
+                    idx,
+                    state,
+                    message,
+                    now(),
+                    result_summary=message,
+                    error_detail=err_detail,
                 )
         finally:
             LOCK.release()
@@ -493,10 +487,7 @@ def start(kind, actor, sid=None, limit=8):
         raise HTTPException(409, "请等待当前任务完成")
     try:
         with m.db_conn() as c:
-            idx = c.execute(
-                "INSERT INTO ev_runs(kind,actor,started,state,message) VALUES(?,?,?,'运行中','启动浏览器')",
-                (kind, actor, now()),
-            ).lastrowid
+            idx = create_task_run(c, kind, actor, now(), "运行中", "启动浏览器")
         if kind == "sweep" or kind == "full":
             sc.STOP_SWEEP.clear()
         threading.Thread(

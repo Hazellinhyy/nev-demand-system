@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 data/system.db
 data/uploads/*
+data/backups/
 .DS_Store
 data/rechecks/
 .ruff_cache/

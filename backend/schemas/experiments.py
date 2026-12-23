@@ -17,6 +17,7 @@ class AlgorithmComparisonItem(BaseModel):
 
 class CompareModelsResponse(BaseModel):
     version: str
+    spec_revision: Optional[str] = None
     energy_type: Optional[str] = None
     vehicle: str
     horizon: int

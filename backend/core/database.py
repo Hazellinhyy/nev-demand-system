@@ -17,7 +17,7 @@ def db_conn(db_path: Optional[Path] = None) -> sqlite3.Connection:
 
 
 def init_db(db_path: Optional[Path] = None) -> None:
-    """幂等初始化核心业务表（users, sessions, datasets, forecast_runs）并兼容旧库字段。"""
+    """幂等初始化核心业务表（users, sessions, datasets, forecast_runs, audit_logs）并兼容旧库字段。"""
     with db_conn(db_path) as conn:
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS users (
@@ -44,7 +44,12 @@ def init_db(db_path: Optional[Path] = None) -> None:
             uploaded_by INTEGER NOT NULL,
             uploaded_at TEXT NOT NULL,
             row_count INTEGER,
-            status TEXT NOT NULL DEFAULT '待校验'
+            status TEXT NOT NULL DEFAULT '待校验',
+            sha256 TEXT,
+            source_type TEXT NOT NULL DEFAULT '上传归档',
+            columns_json TEXT,
+            reviewed_by TEXT,
+            reviewed_at TEXT
         );
         CREATE TABLE IF NOT EXISTS forecast_runs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,8 +63,19 @@ def init_db(db_path: Optional[Path] = None) -> None:
             status TEXT NOT NULL DEFAULT 'private',
             created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            actor_id INTEGER,
+            actor_username TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target_type TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            result TEXT NOT NULL,
+            detail TEXT,
+            created_at TEXT NOT NULL
+        );
         """)
-        # 兼容旧版数据库：为既有用户、实验记录补齐字段并迁移旧角色。
+        # 兼容旧版数据库：为既有用户、数据集、实验记录补齐字段并迁移旧角色。
         user_cols = {
             r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()
         }
@@ -68,6 +84,23 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 "ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"
             )
         conn.execute("UPDATE users SET role='viewer' WHERE role='user'")
+
+        dataset_cols = {
+            r[1] for r in conn.execute("PRAGMA table_info(datasets)").fetchall()
+        }
+        if "sha256" not in dataset_cols:
+            conn.execute("ALTER TABLE datasets ADD COLUMN sha256 TEXT")
+        if "source_type" not in dataset_cols:
+            conn.execute(
+                "ALTER TABLE datasets ADD COLUMN source_type TEXT NOT NULL DEFAULT '上传归档'"
+            )
+        if "columns_json" not in dataset_cols:
+            conn.execute("ALTER TABLE datasets ADD COLUMN columns_json TEXT")
+        if "reviewed_by" not in dataset_cols:
+            conn.execute("ALTER TABLE datasets ADD COLUMN reviewed_by TEXT")
+        if "reviewed_at" not in dataset_cols:
+            conn.execute("ALTER TABLE datasets ADD COLUMN reviewed_at TEXT")
+
         run_cols = {
             r[1] for r in conn.execute("PRAGMA table_info(forecast_runs)").fetchall()
         }

@@ -48,4 +48,4 @@ def forecast_runs(user=Depends(current_user)):
 def publish_forecast_run(
     run_id: int, payload: dict, user=Depends(require_admin)
 ):
-    return set_experiment_run_publish_state(run_id, payload)
+    return set_experiment_run_publish_state(run_id, payload, user)

@@ -510,7 +510,19 @@ def start(kind, actor, sid=None, limit=8):
 
 @app.post(ROOT + "/run/{kind}")
 def run(kind: str, sid: str | None = None, limit: int = 8, user=ADMIN):
-    return start(kind, user["username"], sid, limit)
+    res = start(kind, user["username"], sid, limit)
+    from .repositories.user_repository import record_audit_log
+
+    record_audit_log(
+        actor_id=user["id"],
+        actor_username=user["username"],
+        action=f"update_center.run.{kind}",
+        target_type="ev_run",
+        target_id=str(res.get("id", "")),
+        result="running",
+        detail=f"触发数据更新任务 kind={kind}, sid={sid}, limit={limit}",
+    )
+    return res
 
 
 @app.post(ROOT + "/stop-sweep")
@@ -521,6 +533,17 @@ def stop_sweep(user=ADMIN):
         ).fetchone():
             raise HTTPException(409, "没有进行中的目录补采")
     sc.STOP_SWEEP.set()
+    from .repositories.user_repository import record_audit_log
+
+    record_audit_log(
+        actor_id=user["id"],
+        actor_username=user["username"],
+        action="update_center.stop_sweep",
+        target_type="ev_run",
+        target_id="sweep",
+        result="stopping",
+        detail="请求停止当前目录补采任务",
+    )
     return {"message": "当前页面处理完即停止，保留已完成记录"}
 
 
@@ -534,6 +557,17 @@ def schedule(payload: dict, user=ADMIN):
             "UPDATE ev_config SET enabled=?,hours=?,next_run=?",
             (enabled, hours, time.time() + hours * 3600),
         )
+    from .repositories.user_repository import record_audit_log
+
+    record_audit_log(
+        actor_id=user["id"],
+        actor_username=user["username"],
+        action="update_center.schedule",
+        target_type="ev_config",
+        target_id="1",
+        result="updated",
+        detail=f"设置定时更新计划：enabled={enabled}, hours={hours}",
+    )
     return {"enabled": enabled, "hours": hours}
 
 

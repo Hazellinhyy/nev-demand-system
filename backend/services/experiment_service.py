@@ -14,6 +14,7 @@ from ..domain.forecasting import (
     _metrics as _domain_metrics,
     _predict_named as _domain_predict_named,
 )
+from ..repositories.user_repository import record_audit_log
 from .forecast_service import (
     _series_for_vehicle,
     observation_log,
@@ -177,6 +178,16 @@ def save_experiment_run(payload: dict, user: dict) -> dict:
             ),
         )
         rid = cur.lastrowid
+        record_audit_log(
+            actor_id=user["id"],
+            actor_username=user["username"],
+            action="experiment.save",
+            target_type="forecast_run",
+            target_id=str(rid),
+            result="saved",
+            detail=f"保存实验 #{rid}（车型={model}，算法={payload.get('algorithm', '')}）",
+            conn=conn,
+        )
     return {"id": rid, "saved": True}
 
 
@@ -208,16 +219,28 @@ def list_experiment_runs(user: dict) -> dict:
     }
 
 
-def set_experiment_run_publish_state(run_id: int, payload: dict) -> dict:
+def set_experiment_run_publish_state(
+    run_id: int, payload: dict, user: Optional[dict] = None
+) -> dict:
     published = bool(payload.get("published", True))
     status = "published" if published else "private"
     with db_conn() as conn:
         row = conn.execute(
-            "SELECT id FROM forecast_runs WHERE id=?", (run_id,)
+            "SELECT id,vehicle,algorithm FROM forecast_runs WHERE id=?", (run_id,)
         ).fetchone()
         if not row:
             raise HTTPException(404, "实验记录不存在")
         conn.execute(
             "UPDATE forecast_runs SET status=? WHERE id=?", (status, run_id)
+        )
+        record_audit_log(
+            actor_id=user["id"] if user else None,
+            actor_username=user["username"] if user else "admin",
+            action="experiment.publish" if published else "experiment.unpublish",
+            target_type="forecast_run",
+            target_id=str(run_id),
+            result=status,
+            detail=f"设置实验 #{run_id} ({row['vehicle']} / {row['algorithm']}) 状态为 {status}",
+            conn=conn,
         )
     return {"id": run_id, "status": status}

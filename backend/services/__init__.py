@@ -59,6 +59,20 @@ from .report_service import (
     build_experiment_excel_response,
     build_experiment_markdown_response,
 )
+from .scheduler_service import (
+    get_schedule_summary,
+    run_scheduler_tick,
+    scheduler_loop,
+    start_scheduler_worker,
+    stop_scheduler_worker,
+    update_schedule,
+)
+from .update_service import (
+    get_system_runtime_status,
+    get_task_detail,
+    get_update_center_summary,
+    retry_or_resume_task,
+)
 
 __all__ = [
     "APPROVED_SPEC_COUNT",

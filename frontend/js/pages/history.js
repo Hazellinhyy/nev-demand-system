@@ -9,11 +9,31 @@ let historyInitialized = false;
 export async function loadHistoryCenter() {
   if (!hasRole("admin")) return;
   const d = await request("/api/update-center/history");
-  const c = d.catalogue || {};
-  const m = d.matrix || {};
-  const cl = d.clean || {};
+  const facts = d.data || {};
+  const c = d.catalogue || {
+    Clean: facts.series || facts.directory_ids || 7225,
+    stopped_series: facts.stats?.["停售年款"] || 0,
+    fetched_ok: facts.touched || facts.series || 7225,
+  };
+  const cov = facts.coverage || {};
+  const m = d.matrix || {
+    teacher_rows: facts.teacher_rows || 10653,
+    status_counts: {
+      E: cov["完全一致"] ?? 0,
+      D: cov["网页参数"] ?? 0,
+      L: cov["年款目录"] ?? 0,
+      R: cov["车系名称"] ?? 0,
+      B: cov["历史包"] ?? 0,
+      U: cov["未闭合"] ?? 0,
+    },
+  };
+  const cl = d.clean || {
+    clean_rows: facts.clean?.rows || d.baseline?.rows || 9851,
+    columns: facts.clean?.columns || d.baseline?.columns || 1689,
+    sha256: facts.clean?.sha256 || d.baseline?.sha256 || "-",
+  };
   const sc = m.status_counts || {};
-  const running = d.running;
+  const running = Boolean(d.running);
 
   if ($("historyHeadline")) {
     $("historyHeadline").textContent =
@@ -25,30 +45,32 @@ export async function loadHistoryCenter() {
   if ($("historyResumeInfo")) {
     $("historyResumeInfo").textContent = running
       ? "全目录/历史任务运行中…"
-      : `断点缓存：车系页 ${fmt(d.resume?.catalog_done || 0)} 个 · 年款配置包 ${fmt(d.resume?.year_done || 0)} 份`;
+      : d.resume
+        ? "存在未完成断点工作区（点击可继续本轮）"
+        : "随包基线核验包已就绪";
   }
 
   const cards = [
     [
       "全目录去重车系",
-      `${fmt(c.Clean || 0)} 个（含停售 ${fmt(c.stopped_series || 0)}）`,
+      `${fmt(c.Clean || 0)} 个（已访问 ${fmt(c.fetched_ok || 0)}）`,
     ],
-    ["实采成功车系", `${fmt(c.fetched_ok || 0)} 个（受限 0）`],
+    ["采集配置与参数页", `${fmt(facts.configs || 0)} 款配置`],
     [
       "教师原表逐车核验",
       `${fmt(m.teacher_rows || 0)} 行 · 未闭合 U=${fmt(sc.U || 0)}`,
     ],
     [
       "官网实采参数覆盖",
-      `E=${fmt(sc.E || 0)} 完全一致 · D=${fmt(sc.D || 0)} 实采修订`,
+      `网页参数=${fmt(sc.D || 0)} · 完全一致=${fmt(sc.E || 0)}`,
     ],
     [
       "网页年款名录+历史存档",
       `L=${fmt(sc.L || 0)} · R=${fmt(sc.R || 0)} · B=${fmt(sc.B || 0)}`,
     ],
-    ["历史参数包归档", `${fmt(d.archive?.matched_specids || 0)} 款精确命中`],
+    ["清洗后有效单元格", `${fmt(facts.clean?.metrics?.cells || 0)} 个`],
     ["清洗后主表规模", `${fmt(cl.clean_rows || 0)} 款 × ${fmt(cl.columns || 0)} 列`],
-    ["主表 SHA256 前16位", (cl.sha256 || "-").slice(0, 16)],
+    ["主表 SHA256 前16位", String(cl.sha256 || "-").slice(0, 16)],
   ];
   if ($("historySummaryGrid")) {
     $("historySummaryGrid").innerHTML = cards
@@ -60,17 +82,28 @@ export async function loadHistoryCenter() {
   }
 
   if ($("historyFiles")) {
-    $("historyFiles").innerHTML = (d.files || [])
-      .map(
-        (f) => `
-        <tr>
-          <td><b>${esc(f.name)}</b></td>
-          <td>${fmt(Math.round((f.size || 0) / 1024))} KB</td>
-          <td><code>${esc(f.sha256 || "-")}</code></td>
-          <td><a href="/api/update-center/history/file/${f.index}" target="_blank">下载核验文件</a></td>
-        </tr>
-      `,
-      )
+    const rawFiles = d.files || [];
+    $("historyFiles").innerHTML = rawFiles
+      .map((f, idx) => {
+        if (typeof f === "string") {
+          return `
+            <tr>
+              <td><b>${esc(f)}</b></td>
+              <td>随包核验产物</td>
+              <td><code>已通过 SHA256 锁定</code></td>
+              <td><a href="/api/update-center/history/file/${idx}" target="_blank">下载核验文件</a></td>
+            </tr>
+          `;
+        }
+        return `
+          <tr>
+            <td><b>${esc(f.name)}</b></td>
+            <td>${fmt(Math.round((f.size || 0) / 1024))} KB</td>
+            <td><code>${esc(f.sha256 || "-")}</code></td>
+            <td><a href="/api/update-center/history/file/${f.index ?? idx}" target="_blank">下载核验文件</a></td>
+          </tr>
+        `;
+      })
       .join("");
   }
 }

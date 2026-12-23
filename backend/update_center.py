@@ -242,23 +242,9 @@ def records(c):
 
 @app.get(ROOT + "/summary")
 def summary(user=ADMIN):
-    with m.db_conn() as c:
-        cfg = get_scheduler_config(c)
-        jobs = list_recent_task_runs(c, limit=30)
-        items = records(c)
-        return dict(
-            config=cfg,
-            parameters=sc.summary(c),
-            gate=verdict(c),
-            source=SITE,
-            items=items,
-            jobs=jobs,
-            next_capture=next_month(c),
-            policy="自动校验入库",
-            busy=LOCK.locked(),
-            current=datetime.now(CST).strftime("%Y-%m"),
-            versions=m.versions(),
-        )
+    from .services.update_service import get_update_center_summary
+
+    return get_update_center_summary()
 
 
 def download(body, name):
@@ -540,62 +526,33 @@ def stop_sweep(user=ADMIN):
 
 @app.patch(ROOT + "/schedule")
 def schedule(payload: dict, user=ADMIN):
-    enabled, hours = payload.get("enabled"), payload.get("hours")
-    if type(enabled) != bool or type(hours) != int or not 24 <= hours <= 8760:
-        raise HTTPException(400, "更新周期需为 24 到 8760 之间的整数小时")
-    with m.db_conn() as c:
-        c.execute(
-            "UPDATE ev_config SET enabled=?,hours=?,next_run=?",
-            (enabled, hours, time.time() + hours * 3600),
-        )
-    from .repositories.user_repository import record_audit_log
+    from .services.scheduler_service import update_schedule
 
-    record_audit_log(
-        actor_id=user["id"],
-        actor_username=user["username"],
-        action="update_center.schedule",
-        target_type="ev_config",
-        target_id="1",
-        result="updated",
-        detail=f"设置定时更新计划：enabled={enabled}, hours={hours}",
-    )
-    return {"enabled": enabled, "hours": hours}
+    return update_schedule(payload, user)
 
 
 def tick():
-    with m.db_conn() as c:
-        cfg = c.execute("SELECT * FROM ev_config").fetchone()
-        if not cfg["enabled"] or cfg["next_run"] > time.time() or LOCK.locked():
-            return
-        c.execute(
-            "UPDATE ev_config SET next_run=?", (time.time() + cfg["hours"] * 3600,)
-        )
-    start("both", "定时任务")
+    from .services.scheduler_service import run_scheduler_tick
+
+    run_scheduler_tick()
 
 
 def scheduler():
-    import logging
+    from .services.scheduler_service import scheduler_loop
 
-    while not HALT.is_set():
-        try:
-            tick()
-        except Exception:
-            logging.exception("定时检查未完成")
-        HALT.wait(60)
+    scheduler_loop()
 
 
 def start_scheduler():
-    global WORKER
-    HALT.clear()
-    WORKER = threading.Thread(target=scheduler, daemon=True)
-    WORKER.start()
+    from .services.scheduler_service import start_scheduler_worker
+
+    start_scheduler_worker()
 
 
 def stop_scheduler():
-    HALT.set()
-    sc.STOP_SWEEP.set()
-    if WORKER:
-        WORKER.join(timeout=2)
+    from .services.scheduler_service import stop_scheduler_worker
+
+    stop_scheduler_worker()
 
 
 init_update_db()

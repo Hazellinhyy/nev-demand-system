@@ -11,6 +11,8 @@ from fastapi.responses import Response
 
 from . import autohome as ah
 from . import main as m
+from .api.dependencies import require_admin
+from .app import app as api
 from .oweidata import CST, digest, now
 from .param_data import (
     HEAD,
@@ -23,9 +25,8 @@ from .param_data import (
     project,
 )
 
-api = m.app
 ROOT = "/api/update-center/autohome"
-ADMIN = Depends(m.require_admin)
+ADMIN = Depends(require_admin)
 LIMIT = 8
 STOP_SWEEP = threading.Event()
 
@@ -381,24 +382,83 @@ def page_for(c, idx):
     return row, json.loads(row["body"])
 
 
+@api.get(ROOT + "/summary")
+def autohome_summary_paged(
+    q: str = "",
+    status: str = "",
+    page: int = 1,
+    size: int = 12,
+    user=ADMIN,
+):
+    page = max(1, int(page))
+    size = max(1, min(100, int(size)))
+    with m.db_conn() as c:
+        s = summary(c)
+    all_items = s.get("items", [])
+    q_clean = q.strip().lower()
+    filtered = [
+        x
+        for x in all_items
+        if (
+            not q_clean
+            or q_clean in str(x.get("name", "")).lower()
+            or q_clean in str(x.get("sid", "")).lower()
+        )
+        and (not status or x.get("status") == status)
+    ]
+    start_idx = (page - 1) * size
+    page_items = [
+        {
+            **it,
+            "total": it.get("n", 0),
+            "exact": it.get("matched", 0),
+            "changed": it.get("issue", 0),
+        }
+        for it in filtered[start_idx : start_idx + size]
+    ]
+    return {
+        "page": page,
+        "size": size,
+        "filtered": len(filtered),
+        "approved_specs": s.get("active", 0),
+        "items": page_items,
+    }
+
+
 @api.get(ROOT + "/pages/{idx}")
 def show(idx: int, user=ADMIN):
     with m.db_conn() as c:
         row, pg = page_for(c, idx)
+    items = [{**r, "result": compare_row(r)} for r in project(pg)]
     return dict(
+        id=row["id"],
+        sid=row["sid"],
+        name=row["name"],
+        ts=row["ts"],
+        total=row["n"],
+        added=row["added"],
+        matched=row["matched"],
+        issue=row["issue"],
+        note=row["note"],
         url=pg["url"],
         sha256=pg["sha256"],
         at=pg["observed"],
         status=row["status"],
-        items=[{**r, "result": compare_row(r)} for r in project(pg)],
+        items=items,
     )
 
 
 @api.get(ROOT + "/export")
-def export(scope: str = "validated", idx: int = 0, user=ADMIN):
+def export(
+    scope: str = "validated",
+    idx: int = 0,
+    page_id: int = 0,
+    user=ADMIN,
+):
+    target_idx = idx or page_id
     with m.db_conn() as c:
         if scope == "page":
-            _, pg = page_for(c, idx)
+            _, pg = page_for(c, target_idx)
             rows = list(project(pg))
         elif scope in ("approved", "validated"):
             rows = active(c)

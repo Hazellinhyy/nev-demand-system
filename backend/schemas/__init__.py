@@ -38,6 +38,12 @@ from .market import (
     VehiclesListResponse,
     VersionsResponse,
 )
+from .tasks import (
+    ScheduleUpdateResponse,
+    SystemStatusResponse,
+    TaskDetailResponse,
+    TaskRunItem,
+)
 
 __all__ = [
     "AdminUsersResponse",
@@ -64,8 +70,12 @@ __all__ = [
     "PublishForecastRunResponse",
     "RegisterResponse",
     "SaveForecastRunResponse",
+    "ScheduleUpdateResponse",
     "SingleForecastMetrics",
     "SystemAssetItem",
+    "SystemStatusResponse",
+    "TaskDetailResponse",
+    "TaskRunItem",
     "TopVehicleItem",
     "TopVehiclesResponse",
     "UpdateUserResponse",

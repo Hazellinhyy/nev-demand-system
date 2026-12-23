@@ -21,10 +21,14 @@ from .snapshot_repository import (
     list_snapshot_records,
 )
 from .task_repository import (
+    TASK_KIND_META,
     create_task_run,
+    enrich_task_row,
     ensure_task_columns,
     finish_task_run,
+    get_recent_task_errors,
     get_scheduler_config,
+    get_task_run_by_id,
     list_recent_task_runs,
     update_scheduler_config,
     update_task_progress,

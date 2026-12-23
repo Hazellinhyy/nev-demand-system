@@ -12,8 +12,10 @@ from .api.routers import (
     experiments_router,
     forecast_router,
     health_router,
+    history_update_router,
     market_router,
     reports_router,
+    update_center_router,
     users_router,
 )
 from .api.routers.auth import login, logout, me, register
@@ -118,6 +120,8 @@ app.include_router(reports_router)
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(datasets_router)
+app.include_router(update_center_router)
+app.include_router(history_update_router)
 
 # Import after core app/auth/database initialization to register update-centre routes.
 from . import full_api as _full_api  # noqa: F401

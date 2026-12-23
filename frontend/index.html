@@ -719,25 +719,39 @@
               <button id="nextSpec" class="btn-light" type="button">下一页</button>
             </div>
 
-            <details style="margin-top: 18px">
-              <summary><b>最近任务运行记录（销量 + 汽车之家参数）</b></summary>
-              <div class="table-wrap" style="margin-top: 10px">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>编号</th>
-                      <th>任务类型</th>
-                      <th>触发方式</th>
-                      <th>状态</th>
-                      <th>开始时间</th>
-                      <th>结束时间</th>
-                      <th>结果说明</th>
-                    </tr>
-                  </thead>
-                  <tbody id="runLogs"></tbody>
-                </table>
+            <h3 class="sourceTitle">三、统一任务调度记录与系统运行监控</h3>
+            <div id="systemStatusGrid" class="quality-grid" style="margin-bottom: 14px"></div>
+
+            <div class="table-wrap" style="margin-top: 10px">
+              <table>
+                <thead>
+                  <tr>
+                    <th>任务编号</th>
+                    <th>任务类型</th>
+                    <th>数据来源</th>
+                    <th>触发人</th>
+                    <th>状态</th>
+                    <th>当前进度步骤</th>
+                    <th>开始时间</th>
+                    <th>结束时间</th>
+                    <th>结果摘要</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="runLogs"></tbody>
+              </table>
+            </div>
+
+            <div id="taskDetailPanel" class="panel hidden" style="margin-top: 16px; background: var(--bg-subtle)">
+              <div class="panel-head">
+                <div>
+                  <h2>采集任务执行详情與影响范围</h2>
+                  <p>查看任务阶段、失败原因、瞬时重试日志、关联快照与数据影响范围</p>
+                </div>
+                <button id="closeTaskDetailBtn" class="btn-light" type="button">关闭详情</button>
               </div>
-            </details>
+              <div id="taskDetailBody"></div>
+            </div>
           </section>
 
           <dialog id="specDialog">

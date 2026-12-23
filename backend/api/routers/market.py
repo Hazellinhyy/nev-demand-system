@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from typing import Optional
+from fastapi import APIRouter, Query
+
+from ...schemas.market import (
+    DataQualityResponse,
+    EnergyDistributionResponse,
+    FiltersResponse,
+    MonthlySeriesResponse,
+    OverviewResponse,
+    TopVehiclesResponse,
+    VehiclesListResponse,
+    VersionsResponse,
+)
+from ...services.market_service import (
+    get_energy_distribution,
+    get_filters,
+    get_monthly,
+    get_overview,
+    get_top,
+    get_vehicles,
+    get_versions,
+)
+from ...services.quality_service import get_data_quality
+
+router = APIRouter(tags=["market"])
+
+
+@router.get("/api/versions", response_model=VersionsResponse)
+def versions():
+    return get_versions()
+
+
+@router.get("/api/filters", response_model=FiltersResponse)
+def filters():
+    return get_filters()
+
+
+@router.get("/api/overview")
+def overview(energy_type: Optional[str] = None):
+    return get_overview(energy_type)
+
+
+@router.get("/api/monthly", response_model=MonthlySeriesResponse)
+def monthly(energy_type: Optional[str] = None):
+    return get_monthly(energy_type)
+
+
+@router.get("/api/top", response_model=TopVehiclesResponse)
+def top(
+    month: Optional[str] = None,
+    energy_type: Optional[str] = None,
+    limit: int = Query(10, ge=1, le=50),
+):
+    return get_top(month=month, energy_type=energy_type, limit=limit)
+
+
+@router.get("/api/vehicles", response_model=VehiclesListResponse)
+def vehicles(
+    q: str = "",
+    energy_type: Optional[str] = None,
+    limit: int = Query(100, ge=1, le=500),
+):
+    return get_vehicles(q=q, energy_type=energy_type, limit=limit)
+
+
+@router.get("/api/energy-distribution", response_model=EnergyDistributionResponse)
+def energy_distribution():
+    return get_energy_distribution()
+
+
+@router.get("/api/data-quality", response_model=DataQualityResponse)
+def data_quality():
+    return get_data_quality()

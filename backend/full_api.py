@@ -10,10 +10,13 @@ from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from . import autohome as ah
-from . import main as m
 from . import spec_center as sc
+from .api.dependencies import require_admin
+from .app import app
 from .brand_index import fetch_brands
 from .clean_specs import CLEAN, rebuild
+from .core.config import get_specs_file
+from .core.database import db_conn
 from .full_catalog import read, walk
 from .full_report import REPORT, report
 from .history_audit import audit, crosswalk, package, pages
@@ -25,7 +28,7 @@ from .year_capture import alternatives, collect_config, directory, plan
 
 STORE = ROOT / "data/updates/full"
 ROUTE = "/api/update-center/history"
-ADMIN = Depends(m.require_admin)
+ADMIN = Depends(require_admin)
 FILES = [
     "质量异常.csv",
     "能源证据.csv",
@@ -60,7 +63,7 @@ def current():
     return BASE_DIR
 
 
-@m.app.get(ROUTE)
+@app.get(ROUTE)
 def overview(user=ADMIN):
     root = current()
     data = json.loads((root / "facts.json").read_text(encoding="utf8"))
@@ -74,14 +77,14 @@ def overview(user=ADMIN):
     )
 
 
-@m.app.get(ROUTE + "/clean")
+@app.get(ROUTE + "/clean")
 def clean_download(user=ADMIN):
     return FileResponse(
-        m.SPECS_FILE, filename=CLEAN, media_type="application/octet-stream"
+        get_specs_file(), filename=CLEAN, media_type="application/octet-stream"
     )
 
 
-@m.app.get(ROUTE + "/file/{idx}")
+@app.get(ROUTE + "/file/{idx}")
 def download(idx: int, user=ADMIN):
     root = current()
     if idx == -1:
@@ -377,7 +380,7 @@ def transfer(actor, progress):
     root = current()
     progress("仅筛选在售目录与参数页同车系、同编号且同名的配置")
     total = added = 0
-    with m.db_conn() as c:
+    with db_conn() as c:
         for pg in active_pages(root):
             last = c.execute(
                 "SELECT ts FROM ah_pages WHERE sid=? ORDER BY id DESC LIMIT 1",

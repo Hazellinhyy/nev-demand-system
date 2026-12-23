@@ -12,6 +12,8 @@ from fastapi.responses import Response
 
 from . import main as m
 from . import spec_center as sc
+from .api.dependencies import require_admin
+from .app import app
 from .audit import (
     BASEHASH,
     BUNDLE,
@@ -25,6 +27,8 @@ from .audit import (
     match_models,
     stats,
 )
+from .core.config import SALES_FILE
+from .core.database import db_conn
 from .history_clean import (
     baseline,
     clean_month,
@@ -38,13 +42,12 @@ from .may_reconcile import (
 )
 from .oweidata import CST, FIELDS, SITE, TARGETS, collect, now
 
-app = m.app
-ADMIN = Depends(m.require_admin)
+ADMIN = Depends(require_admin)
 ROOT = "/api/update-center"
 LOCK = threading.Lock()
 HALT = threading.Event()
 WORKER = None
-BASE_MATCH = filehash(m.SALES_FILE) == BASEHASH
+BASE_MATCH = filehash(SALES_FILE) == BASEHASH
 
 
 def dump(data):

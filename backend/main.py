@@ -1,12 +1,8 @@
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("OMP_NUM_THREADS", "1")
 import math
+import os
 import re
-from contextlib import asynccontextmanager
-from contextvars import ContextVar
 from pathlib import Path
 from typing import Optional
 
@@ -16,27 +12,22 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data" / "raw"
-SALES_FILE = Path(os.getenv("SALES_FILE", DATA / "monthly_vehicle_sales.xlsx"))
-SPECS_FILE = Path(os.getenv("SPECS_FILE", DATA / "autohome_vehicle_specs.csv"))
-
-
-@asynccontextmanager
-async def lifespan(app):
-    _update_center.start_scheduler()
-    try:
-        yield
-    finally:
-        _update_center.stop_scheduler()
-
-
-app = FastAPI(
-    lifespan=lifespan,
-    title="新能源汽车市场需求预测系统",
-    version="6.0.0",
-    description="基于月度车系销量与汽车之家配置数据",
+from .app import app, create_app, lifespan
+from .core.config import (
+    ALLOWED_ROLES,
+    DATA,
+    DB_FILE,
+    FRONTEND,
+    MAX_UPLOAD_BYTES,
+    ROOT,
+    SALES_FILE,
+    SPECS_FILE,
+    UPLOAD_DIR,
+    get_sales_file,
+    get_specs_file,
+    get_upload_dir,
 )
+from .core.version_context import ACTIVE, version_scope_middleware
 
 
 from .energy import label, series_key as clean_name
@@ -174,19 +165,7 @@ RAW_SALES, SPECS = load_data()
 EXTENDED = RAW_SALES
 APPROVED_SPEC_COUNT = 0
 SPEC_REV = ""
-ACTIVE = ContextVar("active_version", default="baseline")
-
-
-@app.middleware("http")
-async def scope(request, call_next):
-    # 同时打开两个标签页时，各自的选择互不影响，未选时始终使用教师基线。
-    flag = ACTIVE.set(
-        "extended" if request.headers.get("X-NEV-Version") == "extended" else "baseline"
-    )
-    try:
-        return await call_next(request)
-    finally:
-        ACTIVE.reset(flag)
+scope = version_scope_middleware
 
 
 def view():
@@ -508,15 +487,6 @@ def data_quality():
     }
 
 
-FRONTEND = ROOT / "frontend"
-app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
-
-
-@app.get("/")
-def index():
-    return FileResponse(FRONTEND / "index.html")
-
-
 # -------------------- 扩展功能：账户、数据集管理、模型对比与实验导出 --------------------
 import hashlib
 import hmac
@@ -529,114 +499,24 @@ from io import BytesIO
 from fastapi import Depends, File, Header, UploadFile
 from fastapi.responses import StreamingResponse
 
-DB_FILE = Path(os.getenv("NEV_DB_FILE", ROOT / "data" / "system.db"))
-UPLOAD_DIR = ROOT / "data" / "uploads"
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-
-def db_conn():
-    conn = sqlite3.connect(DB_FILE)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-
-def init_db():
-    with db_conn() as conn:
-        conn.executescript("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT UNIQUE NOT NULL,
-            password_hash TEXT NOT NULL,
-            salt TEXT NOT NULL,
-            role TEXT NOT NULL DEFAULT 'analyst',
-            is_active INTEGER NOT NULL DEFAULT 1,
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS sessions (
-            token_hash TEXT PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            expires_at TEXT NOT NULL,
-            FOREIGN KEY(user_id) REFERENCES users(id)
-        );
-        CREATE TABLE IF NOT EXISTS datasets (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            original_name TEXT NOT NULL,
-            stored_name TEXT NOT NULL,
-            file_type TEXT NOT NULL,
-            size_bytes INTEGER NOT NULL,
-            uploaded_by INTEGER NOT NULL,
-            uploaded_at TEXT NOT NULL,
-            row_count INTEGER,
-            status TEXT NOT NULL DEFAULT '待校验'
-        );
-        CREATE TABLE IF NOT EXISTS forecast_runs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            vehicle TEXT NOT NULL,
-            energy_type TEXT,
-            horizon INTEGER NOT NULL,
-            algorithm TEXT NOT NULL,
-            metrics_json TEXT,
-            result_json TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'private',
-            created_at TEXT NOT NULL
-        );
-        """)
-        # 兼容旧版数据库：为既有用户、实验记录补齐字段并迁移旧角色。
-        user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
-        if "is_active" not in user_cols:
-            conn.execute(
-                "ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"
-            )
-        conn.execute("UPDATE users SET role='viewer' WHERE role='user'")
-        run_cols = {
-            r[1] for r in conn.execute("PRAGMA table_info(forecast_runs)").fetchall()
-        }
-        if "status" not in run_cols:
-            conn.execute(
-                "ALTER TABLE forecast_runs ADD COLUMN status TEXT NOT NULL DEFAULT 'private'"
-            )
-
+from .api.dependencies import (
+    current_user,
+    require_admin,
+    require_analyst,
+    require_roles,
+)
+from .core.database import db_conn, init_db
+from .core.security import (
+    _password_hash,
+    create_session,
+    extract_bearer_token,
+    password_hash,
+    revoke_session_token,
+    token_digest,
+    verify_password,
+)
 
 init_db()
-
-
-def _password_hash(password: str, salt: str) -> str:
-    return hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 240000
-    ).hex()
-
-
-def current_user(authorization: Optional[str] = Header(default=None)):
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(401, "请先登录")
-    token = authorization.split(" ", 1)[1].strip()
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-    with db_conn() as conn:
-        row = conn.execute(
-            "SELECT u.id,u.username,u.role,u.is_active,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
-            (token_hash,),
-        ).fetchone()
-    if not row or datetime.fromisoformat(row["expires_at"]) < datetime.now(
-        timezone.utc
-    ):
-        raise HTTPException(401, "登录已过期，请重新登录")
-    if not row["is_active"]:
-        raise HTTPException(403, "账号已被管理员停用")
-    return {"id": row["id"], "username": row["username"], "role": row["role"]}
-
-
-def require_roles(*roles):
-    def checker(user=Depends(current_user)):
-        if user["role"] not in roles:
-            raise HTTPException(403, "当前角色没有执行该操作的权限")
-        return user
-
-    return checker
-
-
-require_admin = require_roles("admin")
-require_analyst = require_roles("admin", "analyst")
 
 
 def observation_log(vehicle, energy_type, series):
@@ -879,7 +759,9 @@ async def upload_dataset(file: UploadFile = File(...), user=Depends(require_anal
     if not content or len(content) > 50 * 1024 * 1024:
         raise HTTPException(400, "文件为空或超过50MB限制")
     stored = f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{secrets.token_hex(4)}{suffix}"
-    target = UPLOAD_DIR / stored
+    upload_dir = get_upload_dir()
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    target = upload_dir / stored
     target.write_bytes(content)
     rows, status = None, "待校验"
     try:
@@ -945,7 +827,7 @@ def delete_dataset(dataset_id: int, user=Depends(require_admin)):
         if not row:
             raise HTTPException(404, "数据集不存在")
         conn.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
-    (UPLOAD_DIR / row["stored_name"]).unlink(missing_ok=True)
+    (get_upload_dir() / row["stored_name"]).unlink(missing_ok=True)
     return {"deleted": dataset_id}
 
 

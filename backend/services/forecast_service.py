@@ -6,6 +6,7 @@ from typing import Optional
 import pandas as pd
 from fastapi import HTTPException
 
+from ..audit import BASEHASH
 from ..domain.forecasting import (
     compute_time_scope,
     extract_last_contiguous_series,
@@ -14,6 +15,7 @@ from ..domain.forecasting import (
 from .market_service import (
     data_label,
     filtered_sales,
+    get_spec_rev,
     month_text,
     query_name,
     view,
@@ -87,17 +89,32 @@ def get_forecast(
         periods=horizon,
         freq="MS",
     )
+    obs = observation_log(vehicle, energy_type, series)
+    maker_name = str(d.iloc[-1]["maker"]) if not d.empty else "-"
+    resolved_energy = (
+        str(energy_type)
+        if energy_type
+        else (str(d.iloc[-1]["energy_type"]) if not d.empty else "新能源汽车")
+    )
     return {
         "vehicle": vehicle,
+        "maker": maker_name,
+        "months": int(len(values)),
         **scope,
         "model": model_name,
-        "energy_type": energy_type,
+        "selected_model": model_name,
+        "energy_type": resolved_energy,
+        "version": data_label(),
+        "spec_revision": get_spec_rev(),
+        "source_digest": BASEHASH[:12],
         "history_labels": month_text(pd.Series(series.index)),
         "history_values": [int(x) for x in values],
-        "observations": observation_log(vehicle, energy_type, series),
+        "observations": obs,
+        "basis_rows": obs,
         "forecast_labels": month_text(pd.Series(future_idx)),
         "forecast_values": [int(round(max(0, x))) for x in forecast_values],
         "metrics": metrics,
+        "series_note": scope["date_note"],
         "note": scope["date_note"]
         + data_label()
         + "。预测结果为基于历史销量的统计估计，不代表实际销量承诺；从该车系最近连续月份末起算。绿色虚线代表预测，蓝线代表观察值。",

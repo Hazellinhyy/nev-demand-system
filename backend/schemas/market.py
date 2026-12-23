@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel
 
 
@@ -32,8 +32,13 @@ class OverviewResponse(BaseModel):
     latest_sales: int
     matched_rows: int
     match_rate: float
+    energy_matched_ratio: Optional[float] = None
+    month_count: Optional[int] = None
     start_month: Optional[str] = None
     end_month: Optional[str] = None
+    version: Optional[str] = None
+    spec_revision: Optional[str] = None
+    source_digest: Optional[str] = None
 
 
 class MonthlySeriesResponse(BaseModel):
@@ -87,3 +92,20 @@ class DataQualityResponse(BaseModel):
     energy_match_rate: float
     energy_types: dict[str, int]
     warnings: list[str]
+    # 阶段 7 新增客观质量、版本对比与溯源指标（兼容旧版前端字段）
+    month_range: Optional[List[str]] = None
+    month_count: Optional[int] = None
+    unique_vehicles: Optional[int] = None
+    unique_makers: Optional[int] = None
+    energy_matched_ratio: Optional[float] = None
+    duplicate_keys: Optional[int] = None
+    completeness_rate: Optional[float] = None
+    missing_cells: Optional[int] = None
+    energy_unmatched_rows: Optional[int] = None
+    pending_verify_rows: Optional[int] = None
+    identity_conflict_count: Optional[int] = None
+    isolated_snapshot_count: Optional[int] = None
+    spec_validation_pass_rate: Optional[float] = None
+    version_diff: Optional[Dict[str, Any]] = None
+    provenance: Optional[Dict[str, Any]] = None
+    metric_definitions: Optional[List[Dict[str, str]]] = None

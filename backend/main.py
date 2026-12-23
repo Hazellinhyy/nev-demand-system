@@ -18,6 +18,7 @@ from .api.routers import (
 )
 from .api.routers.auth import login, logout, me, register
 from .api.routers.datasets import (
+    dataset_detail,
     delete_dataset,
     list_datasets,
     review_dataset,

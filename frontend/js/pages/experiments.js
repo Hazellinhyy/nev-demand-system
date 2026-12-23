@@ -9,13 +9,24 @@ import {
 import { drawLine } from "../components/chart.js";
 import {
   downloadWithAuth,
-  getActiveVersion,
   request,
 } from "../api/client.js";
 import { getCurrentUser, openAuthModal } from "../auth/session.js";
 
 let lastComparisonPayload = null;
 let experimentsInitialized = false;
+
+function inferFamily(algName) {
+  const s = String(algName || "");
+  if (
+    s.includes("随机森林") ||
+    s.includes("梯度提升") ||
+    s.includes("XGBoost")
+  ) {
+    return "机器学习";
+  }
+  return "统计时序";
+}
 
 export async function runCompare() {
   const vehicle = ($("compareVehicleInput")?.value || "").trim();
@@ -43,29 +54,52 @@ export async function runCompare() {
       { cancelKey: "compare" },
     );
     lastComparisonPayload = d;
-    const note = d.series_note ? ` ${d.series_note}` : "";
+
+    const rawList = d.results || d.models || [];
+    const sortedModels = [...rawList].sort((a, b) => {
+      const ra = a.rmse !== null && a.rmse !== undefined ? a.rmse : 1e12;
+      const rb = b.rmse !== null && b.rmse !== undefined ? b.rmse : 1e12;
+      return ra - rb;
+    });
+    const bestAlg =
+      d.best_by_rmse || d.best_model || sortedModels[0]?.algorithm || "-";
+    const bestItem =
+      sortedModels.find((x) => (x.algorithm || x.model) === bestAlg) ||
+      sortedModels[0] ||
+      {};
+    const isExtrapolation =
+      d.extrapolation_enabled !== undefined
+        ? Boolean(d.extrapolation_enabled)
+        : !d.stale;
+    const totalMonths = d.history_months ?? d.months ?? d.history_values.length;
+    const testMonths = d.test_months ?? 0;
+    const trainMonths = d.train_months ?? Math.max(0, totalMonths - testMonths);
+    const note = d.series_note || d.date_note || "";
+
     if (msg) {
-      msg.className = d.extrapolation_enabled
-        ? "message success"
-        : "message warning";
+      msg.className = isExtrapolation ? "message success" : "message warning";
       msg.textContent =
-        `${d.vehicle}（${d.maker} · ${d.energy_type}）共 ${d.months} 个月连续样本，` +
-        (d.extrapolation_enabled
-          ? `按留出验证集 RMSE 评选最优模型为 ${d.best_model}。${note}`
-          : `末月早于当前数据集截止月，已仅执行历史留出回测（最优模型：${d.best_model}），不向未来外推。${note}`);
+        `${d.vehicle}（${d.energy_type || "新能源汽车"}）共 ${totalMonths} 个月连续样本，` +
+        (isExtrapolation
+          ? `按留出验证集 RMSE 评选当前测试区间最优模型为 ${bestAlg}。${note}`
+          : `末月早于当前数据集截止月，已仅执行历史留出回测（最优模型：${bestAlg}），不向未来外推。${note}`);
     }
     box?.classList.remove("hidden");
 
-    const best = d.models[0];
-    if ($("cBest")) $("cBest").textContent = d.best_model;
-    if ($("cBestRmse")) $("cBestRmse").textContent = fmt(best.rmse);
+    if ($("cBest")) $("cBest").textContent = bestAlg;
+    if ($("cBestRmse")) $("cBestRmse").textContent = fmt(bestItem.rmse);
     if ($("cSplit")) {
-      $("cSplit").textContent = `${d.train_months} / ${d.test_months} 个月`;
+      $("cSplit").textContent = `${trainMonths} / ${testMonths} 个月`;
     }
     if ($("cHorizon")) {
-      $("cHorizon").textContent = d.extrapolation_enabled
+      $("cHorizon").textContent = isExtrapolation
         ? `${d.horizon} 个月`
         : "仅回测";
+    }
+    if ($("compareProvenance")) {
+      $("compareProvenance").textContent =
+        `数据溯源：${d.version || "-"} · 样本截至 ${d.as_of || "-"}（最后观测 ${d.last_observation || "-"}）` +
+        ` · 主表摘要 ${d.source_digest || "-"} · 参数版本 ${d.spec_revision || "baseline"}`;
     }
 
     const allLabels = [...d.history_labels, ...d.forecast_labels];
@@ -74,17 +108,24 @@ export async function runCompare() {
       ...Array(d.forecast_labels.length).fill(null),
     ];
     const palette = ["#0F766E", "#D97706", "#7C3AED"];
-    const topModels = d.extrapolation_enabled ? d.models.slice(0, 3) : [];
-    const modelLines = topModels.map((m, idx) => ({
-      name: `${m.model} (${m.family})`,
-      values: [
-        ...Array(Math.max(0, d.history_values.length - 1)).fill(null),
-        d.history_values[d.history_values.length - 1],
-        ...m.forecast_values,
-      ],
-      color: palette[idx % palette.length],
-      dash: idx === 0 ? [] : [5, 4],
-    }));
+    const validTop = sortedModels
+      .filter((m) => (m.forecast || m.forecast_values || []).length > 0)
+      .slice(0, 3);
+    const topModels = isExtrapolation ? validTop : [];
+    const modelLines = topModels.map((m, idx) => {
+      const alg = m.algorithm || m.model;
+      const fvals = m.forecast || m.forecast_values || [];
+      return {
+        name: `${alg} (${m.family || inferFamily(alg)})`,
+        values: [
+          ...Array(Math.max(0, d.history_values.length - 1)).fill(null),
+          d.history_values[d.history_values.length - 1],
+          ...fvals,
+        ],
+        color: palette[idx % palette.length],
+        dash: idx === 0 ? [] : [5, 4],
+      };
+    });
 
     drawLine(
       "compareChart",
@@ -97,24 +138,31 @@ export async function runCompare() {
     );
 
     if ($("compareTable")) {
-      $("compareTable").innerHTML = d.models
-        .map(
-          (m, i) => `
+      $("compareTable").innerHTML = sortedModels
+        .map((m, i) => {
+          const alg = m.algorithm || m.model;
+          const fam = m.family || inferFamily(alg);
+          const fvals = m.forecast || m.forecast_values || [];
+          return `
           <tr>
             <td>#${i + 1}</td>
-            <td>${esc(m.model)}</td>
-            <td>${renderStatusBadge(m.family)}</td>
-            <td>${fmt(m.mae)}</td>
-            <td><b>${fmt(m.rmse)}</b></td>
+            <td><b>${esc(alg)}</b></td>
+            <td>${renderStatusBadge(fam)}</td>
+            <td>${m.mae !== null && m.mae !== undefined ? fmt(m.mae) : "-"}</td>
+            <td><b>${m.rmse !== null && m.rmse !== undefined ? fmt(m.rmse) : "-"}</b></td>
             <td>${m.mape !== null && m.mape !== undefined ? `${m.mape}%` : "-"}</td>
-            <td>${m.forecast_values.length ? `${fmt(m.forecast_values[0])} 辆` : "仅回测"}</td>
-            <td>${m.forecast_values.length ? `${fmt(m.forecast_values[m.forecast_values.length - 1])} 辆` : "仅回测"}</td>
+            <td>${fvals.length ? `${fmt(fvals[0])} 辆` : esc(m.status || "仅回测")}</td>
+            <td>${fvals.length ? `${fmt(fvals[fvals.length - 1])} 辆` : esc(m.status || "仅回测")}</td>
           </tr>
-        `,
-        )
+        `;
+        })
         .join("");
     }
-    renderBasisRows("compareBasisTable", "compareBasisCount", d.basis_rows);
+    renderBasisRows(
+      "compareBasisTable",
+      "compareBasisCount",
+      d.basis_rows || d.observations,
+    );
   } catch (e) {
     box?.classList.add("hidden");
     if (msg) {
@@ -137,7 +185,13 @@ export async function saveCurrentRun() {
     }
     return;
   }
-  const best = lastComparisonPayload.models[0];
+  const list = lastComparisonPayload.results || lastComparisonPayload.models || [];
+  const bestAlg =
+    lastComparisonPayload.best_by_rmse ||
+    lastComparisonPayload.best_model ||
+    list[0]?.algorithm;
+  const best =
+    list.find((x) => (x.algorithm || x.model) === bestAlg) || list[0] || {};
   try {
     await request("/api/forecast-runs", {
       method: "POST",
@@ -146,23 +200,15 @@ export async function saveCurrentRun() {
         vehicle: lastComparisonPayload.vehicle,
         energy_type: lastComparisonPayload.energy_type,
         horizon: lastComparisonPayload.horizon,
-        algorithm: lastComparisonPayload.best_model,
-        metrics: { mae: best.mae, rmse: best.rmse, mape: best.mape },
-        result: {
-          forecast_labels: lastComparisonPayload.forecast_labels,
-          best_forecast: best.forecast_values,
-          data_version: getActiveVersion(),
-          latest_month:
-            lastComparisonPayload.history_labels[
-              lastComparisonPayload.history_labels.length - 1
-            ],
-        },
+        algorithm: bestAlg,
+        metrics: best,
+        comparison: lastComparisonPayload,
       }),
     });
     if ($("compareMessage")) {
       $("compareMessage").className = "message success";
       $("compareMessage").textContent =
-        `已将 ${lastComparisonPayload.vehicle} 的实验结果保存至数据库（当前状态：私有，可由管理员发布）。`;
+        `已将 ${lastComparisonPayload.vehicle} 的实验结果保存至数据库（已绑定版本 ${lastComparisonPayload.version}，当前状态：私有，可由管理员发布）。`;
     }
     showToast("实验结果已保存至数据库", "success");
     await loadForecastRuns();
@@ -192,6 +238,7 @@ export async function loadForecastRuns() {
     .map((r) => {
       const m = r.metrics || {};
       const statusText = r.status === "published" ? "已发布(公开)" : "私有草稿";
+      const verTag = r.data_version ? `<br/><small style="color:var(--text-muted)">${esc(r.data_version)}</small>` : "";
       const actionCell = isAdmin
         ? r.status === "published"
           ? `<button class="tiny-danger" data-unpublish-run="${r.id}">撤回发布</button>`
@@ -200,7 +247,7 @@ export async function loadForecastRuns() {
       return `
         <tr>
           <td>#${r.id}</td>
-          <td>${esc(r.vehicle)}</td>
+          <td>${esc(r.vehicle)}${verTag}</td>
           <td>${r.horizon} 个月</td>
           <td>${esc(r.algorithm)}</td>
           <td>RMSE: ${fmt(m.rmse)} / MAPE: ${m.mape ?? "-"}%</td>

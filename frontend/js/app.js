@@ -9,9 +9,9 @@ import {
 } from "./auth/session.js";
 import {
   initDashboardModule,
-  loadQuality,
   loadVersions,
 } from "./pages/dashboard.js";
+import { initQualityModule, loadQuality } from "./pages/quality.js";
 import {
   initMarketModule,
   loadEnergyFilters,
@@ -112,6 +112,7 @@ export async function bootstrapApp() {
   initUpdatesModule();
   initHistoryModule();
   initUsersModule();
+  initQualityModule();
 
   // 2. 注册后台采集轮询刷新钩子与登录态切换钩子
   setPollRefreshHook(async () => {

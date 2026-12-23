@@ -14,17 +14,25 @@ class SingleForecastMetrics(BaseModel):
 
 class ForecastResponse(BaseModel):
     vehicle: str
+    maker: Optional[str] = None
+    months: Optional[int] = None
     mode: str
     stale: bool
     last_observation: str
     as_of: str
     date_note: str
     model: str
+    selected_model: Optional[str] = None
     energy_type: Optional[str] = None
+    version: Optional[str] = None
+    spec_revision: Optional[str] = None
+    source_digest: Optional[str] = None
     history_labels: list[str]
     history_values: list[int]
     observations: list[dict[str, Any]]
+    basis_rows: Optional[list[dict[str, Any]]] = None
     forecast_labels: list[str]
     forecast_values: list[int]
     metrics: Optional[SingleForecastMetrics] = None
     note: str
+    series_note: Optional[str] = None

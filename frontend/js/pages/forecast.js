@@ -29,21 +29,28 @@ export async function runForecast() {
       `/api/forecast?vehicle=${encodeURIComponent(vehicle)}&horizon=${horizon}`,
       { cancelKey: "forecast" },
     );
-    const note = d.series_note ? `（${d.series_note}）` : "";
+    const modelName = d.selected_model || d.model || "-";
+    const monthsCount = d.months ?? (d.history_values ? d.history_values.length : 0);
+    const note = d.series_note || d.date_note || "";
     if (msg) {
       msg.className = "message success";
-      msg.textContent = `${d.vehicle}（${d.maker}，${d.energy_type}）共 ${d.months} 个月样本${note}，已按验证集自动优选 ${d.selected_model}。`;
+      msg.textContent = `${d.vehicle}（${d.maker || "-"}，${d.energy_type || "新能源汽车"}）共 ${monthsCount} 个月连续样本（${note}），已按验证集自动优选 ${modelName}。`;
     }
     box?.classList.remove("hidden");
 
-    if ($("fModel")) $("fModel").textContent = d.selected_model;
-    if ($("fMAE")) $("fMAE").textContent = d.metrics.mae ?? "-";
-    if ($("fRMSE")) $("fRMSE").textContent = d.metrics.rmse ?? "-";
+    if ($("fModel")) $("fModel").textContent = modelName;
+    if ($("fMAE")) $("fMAE").textContent = d.metrics?.mae ?? "-";
+    if ($("fRMSE")) $("fRMSE").textContent = d.metrics?.rmse ?? "-";
     if ($("fMAPE")) {
       $("fMAPE").textContent =
-        d.metrics.mape !== null && d.metrics.mape !== undefined
+        d.metrics?.mape !== null && d.metrics?.mape !== undefined
           ? `${d.metrics.mape}%`
           : "-";
+    }
+    if ($("forecastProvenance")) {
+      $("forecastProvenance").textContent =
+        `数据溯源：${d.version || "-"} · 样本截至 ${d.as_of || "-"}（最后观测 ${d.last_observation || "-"}）` +
+        ` · 主表摘要 ${d.source_digest || "-"} · 参数版本 ${d.spec_revision || "baseline"}`;
     }
 
     const allLabels = [...d.history_labels, ...d.forecast_labels];
@@ -80,7 +87,11 @@ export async function runForecast() {
         )
         .join("");
     }
-    renderBasisRows("forecastBasisTable", "forecastBasisCount", d.basis_rows);
+    renderBasisRows(
+      "forecastBasisTable",
+      "forecastBasisCount",
+      d.basis_rows || d.observations,
+    );
   } catch (e) {
     box?.classList.add("hidden");
     if (msg) {

@@ -273,9 +273,17 @@ def get_overview(energy_type: Optional[str] = None) -> dict:
             "latest_sales": 0,
             "matched_rows": 0,
             "match_rate": 0,
+            "energy_matched_ratio": 0,
+            "month_count": 0,
+            "version": data_label(),
+            "spec_revision": get_spec_rev(),
+            "source_digest": BASEHASH[:12],
         }
     latest = d.month.max()
     latest_sales = d[d.month.eq(latest)].sales.sum()
+    match_rate = round(
+        float((~d.energy_type.isin(UNRESOLVED)).mean() * 100), 2
+    )
     return {
         "total_sales": int(d.sales.sum()),
         "vehicle_count": int(d.vehicle.nunique()),
@@ -283,11 +291,14 @@ def get_overview(energy_type: Optional[str] = None) -> dict:
         "latest_month": latest.strftime("%Y-%m"),
         "latest_sales": int(latest_sales),
         "matched_rows": int((~d.energy_type.isin(UNRESOLVED)).sum()),
-        "match_rate": round(
-            float((~d.energy_type.isin(UNRESOLVED)).mean() * 100), 2
-        ),
+        "match_rate": match_rate,
+        "energy_matched_ratio": match_rate,
+        "month_count": int(d.month.nunique()),
         "start_month": d.month.min().strftime("%Y-%m"),
         "end_month": latest.strftime("%Y-%m"),
+        "version": data_label(),
+        "spec_revision": get_spec_rev(),
+        "source_digest": BASEHASH[:12],
     }
 
 

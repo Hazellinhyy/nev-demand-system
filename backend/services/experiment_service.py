@@ -7,6 +7,7 @@ from typing import Optional
 import pandas as pd
 from fastapi import HTTPException
 
+from ..audit import BASEHASH
 from ..core.database import db_conn
 from ..domain.forecasting import (
     ALGORITHM_NAMES,
@@ -115,6 +116,7 @@ def run_compare_models(
     return {
         "version": data_label(),
         "spec_revision": _resolve_spec_rev(),
+        "source_digest": BASEHASH[:12],
         "energy_type": energy_type,
         "vehicle": vehicle,
         "horizon": horizon,

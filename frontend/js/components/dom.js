@@ -79,12 +79,12 @@ export function renderBasisRows(tableId, countId, rows) {
     .map(
       (r) => `
       <tr>
-        <td>${esc(r.year_month)}</td>
-        <td>${esc(r.rank)}</td>
-        <td>${esc(r.maker)}</td>
-        <td><b>${fmt(r.sales)}</b></td>
-        <td>${renderStatusBadge(r.energy_type)}</td>
-        <td>${esc(r.energy_Rule || r.energy_evidence)}</td>
+        <td>${esc(r.year_month ?? r["月份"])}</td>
+        <td>${esc(r.rank ?? r["排名"])}</td>
+        <td>${esc(r.maker ?? r["厂商"])}</td>
+        <td><b>${fmt(r.sales ?? r["销量"])}</b></td>
+        <td>${renderStatusBadge(r.energy_type ?? r["能源类别"])}</td>
+        <td>${esc(r.energy_Rule || r.energy_evidence || r["依据及生效月"])}</td>
       </tr>
     `,
     )

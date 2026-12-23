@@ -4,12 +4,14 @@ from fastapi import APIRouter, Depends, File, UploadFile
 
 from ...schemas.datasets import (
     DatasetDeleteResponse,
+    DatasetDetailResponse,
     DatasetReviewResponse,
     DatasetsListResponse,
     DatasetUploadResponse,
 )
 from ...services.dataset_service import (
     delete_dataset_item,
+    get_dataset_detail,
     get_datasets_list,
     review_dataset_item,
     upload_dataset_file,
@@ -22,6 +24,13 @@ router = APIRouter(tags=["datasets"])
 @router.get("/api/datasets", response_model=DatasetsListResponse)
 def list_datasets(user=Depends(require_analyst)):
     return get_datasets_list(user)
+
+
+@router.get(
+    "/api/datasets/{dataset_id}", response_model=DatasetDetailResponse
+)
+def dataset_detail(dataset_id: int, user=Depends(require_analyst)):
+    return get_dataset_detail(dataset_id, user)
 
 
 @router.post("/api/datasets/upload", response_model=DatasetUploadResponse)

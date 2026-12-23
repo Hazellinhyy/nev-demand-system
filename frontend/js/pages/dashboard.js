@@ -1,12 +1,15 @@
-import { $, esc, fmt, showToast } from "../components/dom.js";
+import { $, fmt, showToast } from "../components/dom.js";
 import {
   getActiveVersion,
   setActiveVersion,
   request,
 } from "../api/client.js";
+import { loadQuality } from "./quality.js";
 
 let versionMeta = { baseline: "2026-05", extended: "2026-05" };
 let dashboardInitialized = false;
+
+export { loadQuality };
 
 export function getVersionMeta() {
   return versionMeta;
@@ -14,24 +17,29 @@ export function getVersionMeta() {
 
 export function renderOverviewKpis(ov) {
   if (!ov) return;
+  const ratio = ov.energy_matched_ratio ?? ov.match_rate ?? 0;
+  const monthCount = ov.month_count ?? "-";
   if ($("kpiTotal")) $("kpiTotal").textContent = fmt(ov.total_sales);
   if ($("kpiVehicles")) $("kpiVehicles").textContent = fmt(ov.vehicle_count);
   if ($("kpiMakers")) $("kpiMakers").textContent = fmt(ov.maker_count);
   if ($("kpiLatest")) $("kpiLatest").textContent = fmt(ov.latest_sales);
   if ($("kpiLatestRange")) {
     $("kpiLatestRange").textContent =
-      `${ov.start_month} 至 ${ov.latest_month}（共 ${ov.month_count} 个月）`;
+      `${ov.start_month || "-"} 至 ${ov.latest_month || "-"}（共 ${monthCount} 个月）`;
   }
   if ($("kpiRatio")) {
-    $("kpiRatio").textContent = `参数能源关联率 ${ov.energy_matched_ratio}%`;
+    $("kpiRatio").textContent = `参数能源关联率 ${ratio}%`;
   }
   if ($("cockpitMonthSpan")) {
     $("cockpitMonthSpan").textContent =
-      `${ov.start_month} ~ ${ov.latest_month}（${ov.month_count} 个月）`;
+      `${ov.start_month || "-"} ~ ${ov.latest_month || "-"}（${monthCount} 个月）`;
   }
   if ($("cockpitMatchRate")) {
-    $("cockpitMatchRate").textContent =
-      `${ov.energy_matched_ratio}% 销量具备确切动力依据`;
+    $("cockpitMatchRate").textContent = `${ratio}% 销量具备确切动力依据`;
+  }
+  if ($("overviewProvenanceHint")) {
+    $("overviewProvenanceHint").textContent =
+      `数据溯源：${ov.version || "-"} · 主表 SHA256 前缀 ${ov.source_digest || "-"} · 参数版本 ${ov.spec_revision || "baseline"}`;
   }
 }
 
@@ -72,37 +80,6 @@ export async function loadVersions() {
         : `数据源正常 · 清洗主表 (${versionMeta.baseline})`;
   }
   return versionMeta;
-}
-
-export async function loadQuality() {
-  const q = await request("/api/data-quality");
-  const cells = [
-    ["销量记录行数", fmt(q.sales_rows)],
-    ["参数配置行数", fmt(q.spec_rows)],
-    ["时间跨度", `${q.month_range[0]} ~ ${q.month_range[1]}`],
-    ["覆盖月份数", `${fmt(q.month_count)} 个月`],
-    ["独立车型数", fmt(q.unique_vehicles)],
-    ["生产厂商数", fmt(q.unique_makers)],
-    ["能源匹配率", `${q.energy_matched_ratio}%`],
-    ["同月多排名组数", fmt(q.duplicate_keys)],
-  ];
-  if ($("qualityGrid")) {
-    $("qualityGrid").innerHTML = cells
-      .map(
-        ([k, v]) => `<div class="quality-item"><small>${k}</small><b>${v}</b></div>`,
-      )
-      .join("");
-  }
-  if ($("qualityWarnings")) {
-    $("qualityWarnings").innerHTML = q.warnings
-      .map((w) => `<li>${esc(w)}</li>`)
-      .join("");
-  }
-  if ($("cockpitRowSummary")) {
-    $("cockpitRowSummary").textContent =
-      `销量 ${fmt(q.sales_rows)} 行 · 参数 ${fmt(q.spec_rows)} 款 · 车系 ${fmt(q.unique_vehicles)} 个`;
-  }
-  return q;
 }
 
 export function initDashboardModule({ onVersionChanged } = {}) {

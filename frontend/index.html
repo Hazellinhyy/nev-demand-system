@@ -220,6 +220,7 @@
               <div class="chart-wrap">
                 <canvas id="monthlyChart"></canvas>
               </div>
+              <p class="hint" id="overviewProvenanceHint">数据溯源读取中…</p>
             </div>
 
             <div class="panel">
@@ -352,6 +353,7 @@
                 <div><small>验证集 RMSE</small><b id="fRMSE">-</b></div>
                 <div><small>验证集 MAPE</small><b id="fMAPE">-</b></div>
               </div>
+              <p class="hint" id="forecastProvenance" style="margin: 8px 0">数据溯源读取中…</p>
               <div class="chart-wrap forecast-chart">
                 <canvas id="forecastChart"></canvas>
               </div>
@@ -419,6 +421,7 @@
                 <div><small>训练 / 测试样本数</small><b id="cSplit">-</b></div>
                 <div><small>未来外推期数</small><b id="cHorizon">-</b></div>
               </div>
+              <p class="hint" id="compareProvenance" style="margin: 8px 0">数据溯源读取中…</p>
 
               <div class="export-actions">
                 <button id="saveRunBtn" class="btn-light" type="button">保存本次实验记录</button>
@@ -487,21 +490,44 @@
             </div>
           </section>
 
-          <!-- 数据集归档管理模块 -->
+          <!-- 数据资产中心（系统资产 + 上传归档） -->
           <section class="panel" id="datasets" data-roles="admin,analyst">
             <div class="panel-head">
               <div>
-                <h2>外部数据集上传与归档管理</h2>
-                <p>支持分析人员上传补充 CSV / Excel 数据集并由管理员审核归档，与正式预测数据源隔离存放</p>
+                <h2>数据资产中心与外部数据集归档管理</h2>
+                <p>统一盘点系统基线数据源、网页采集增量资产与外部上传归档数据集；明确区分“审核通过”与“已用于模型”，上传归档不会自动覆盖基线数据源</p>
               </div>
               <span class="tag">分析员上传 / 管理员审核</span>
             </div>
+
+            <h3 class="sourceTitle">一、系统内置正式数据资产目录（只读基线 + 物理隔离增量）</h3>
+            <div class="table-wrap" style="margin-bottom: 14px">
+              <table>
+                <thead>
+                  <tr>
+                    <th>资产名称</th>
+                    <th>来源分类</th>
+                    <th>类型</th>
+                    <th>版本</th>
+                    <th>覆盖范围</th>
+                    <th>记录数</th>
+                    <th>大小</th>
+                    <th>SHA256 摘要</th>
+                    <th>状态</th>
+                    <th>用途边界</th>
+                  </tr>
+                </thead>
+                <tbody id="systemAssetsTable"></tbody>
+              </table>
+            </div>
+
+            <h3 class="sourceTitle">二、外部上传归档数据集（隔离登记区，不自动进入训练集）</h3>
             <div class="upload-row">
               <input type="file" id="datasetFile" accept=".csv,.xlsx,.xls" />
               <button id="uploadDatasetBtn" type="button">上传并登记数据集</button>
             </div>
             <div id="datasetMessage" class="message">
-              上传文件仅做格式与行数校验，不会覆盖系统正在使用的主销量表；管理员可将合规数据标记为“已审核通过”。
+              上传文件仅做格式校验、行数与 SHA256 摘要登记，不会覆盖系统正在使用的主销量表；管理员可将合规数据标记为“已审核通过”，但正式切换为建模源仍需字段映射与审批。
             </div>
             <div class="table-wrap" style="margin-top: 14px">
               <table>
@@ -509,9 +535,12 @@
                   <tr>
                     <th>编号</th>
                     <th>原始文件名</th>
+                    <th>来源分类</th>
                     <th>格式</th>
+                    <th>版本</th>
                     <th>记录行数</th>
                     <th>文件大小</th>
+                    <th>SHA256 摘要</th>
                     <th>上传人</th>
                     <th>状态</th>
                     <th>上传时间</th>
@@ -520,6 +549,17 @@
                 </thead>
                 <tbody id="datasetsTable"></tbody>
               </table>
+            </div>
+
+            <div id="datasetDetailPanel" class="panel hidden" style="margin-top: 16px; background: var(--bg-subtle)">
+              <div class="panel-head">
+                <div>
+                  <h2>数据集资产详情与客观质量报告</h2>
+                  <p>字段结构、编码、时间范围、SHA256 摘要及标准销量字段映射状态</p>
+                </div>
+                <button id="closeDatasetDetailBtn" class="btn-light" type="button">关闭详情</button>
+              </div>
+              <div id="datasetDetailBody"></div>
             </div>
           </section>
 
@@ -803,12 +843,49 @@
           <section class="panel" id="quality">
             <div class="panel-head">
               <div>
-                <h2>数据质量与治理说明</h2>
-                <p>展示当前数据集的完整性、匹配率及清洗策略，保障分析结论可靠</p>
+                <h2>数据质量中心与版本溯源治理</h2>
+                <p>展示当前数据集的非空完整率、能源匹配率、同月多排名组、异常隔离数、基线/扩展版本差异对比与指标计算口径</p>
               </div>
-              <span class="tag">自动校验</span>
+              <span class="tag">客观指标校验</span>
             </div>
             <div id="qualityGrid" class="quality-grid"></div>
+
+            <h3 class="sourceTitle">一、当前激活数据源与摘要溯源</h3>
+            <div id="qualityProvenance" class="metric-row" style="margin-bottom: 14px"></div>
+
+            <h3 class="sourceTitle">二、清洗主表 (baseline) 与自动更新版 (extended) 版本差异对比</h3>
+            <div class="table-wrap" style="margin-bottom: 14px">
+              <table>
+                <thead>
+                  <tr>
+                    <th>版本标识</th>
+                    <th>时间截止</th>
+                    <th>销量总行数</th>
+                    <th>新增行数</th>
+                    <th>删除行数</th>
+                    <th>新增月份清单</th>
+                    <th>参数规模与隔离情况</th>
+                    <th>对账与版本说明</th>
+                  </tr>
+                </thead>
+                <tbody id="qualityVersionDiff"></tbody>
+              </table>
+            </div>
+
+            <h3 class="sourceTitle">三、质量指标计算公式与数据字段溯源</h3>
+            <div class="table-wrap" style="margin-bottom: 14px">
+              <table>
+                <thead>
+                  <tr>
+                    <th>质量指标名称</th>
+                    <th>对应数据表与字段来源</th>
+                    <th>计算逻辑与口径说明</th>
+                  </tr>
+                </thead>
+                <tbody id="qualityMetricDefs"></tbody>
+              </table>
+            </div>
+
             <ul id="qualityWarnings" class="warnings"></ul>
           </section>
 

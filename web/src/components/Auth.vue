@@ -3,6 +3,8 @@ import { ref, nextTick } from 'vue'
 import { useSession } from '../stores/session'
 import { useAction } from '../api/view'
 import Modal from './Modal.vue'
+
+defineOptions({ name: 'AuthDialog' })
 const session = useSession()
 const { busy, problem, perform } = useAction()
 const username = ref('')

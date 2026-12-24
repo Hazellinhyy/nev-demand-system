@@ -114,7 +114,7 @@ body:has(dialog[open]) { overflow:hidden }
 .rail .router-link-active { background:#1f4661;color:#fff;font-weight:610 }
 .rail .router-link-active svg { color:#63f1cf }
 .rail footer { padding:9px 12px 16px; border-top:1px solid #ffffff14; color:#a8bad0 }
-.rail footer a, .rail footer button { font-size:13px; min-height:35px }
+.rail footer button { font-size:13px; min-height:35px }
 .workspace { margin-left:var(--rail) }
 .topbar { height:65px; position:sticky;top:0; z-index:10;display:flex;align-items:center;gap:14px; padding:0 clamp(16px,2.7vw,46px);background:#fff;border-bottom:1px solid var(--line) }
 .breadcrumbs,.version { display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px }

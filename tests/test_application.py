@@ -78,13 +78,16 @@ def test_imports_do_not_touch_database(tmp_path):
     assert not db.exists()
 
 
-def test_missing_web_build_serves_legacy(tmp_path, monkeypatch):
-    monkeypatch.setattr(application, "ROOT", tmp_path)
+def test_vue_only_application():
     client = TestClient(application.create_app())
-    for url in ("/", "/legacy", "/static/index.html"):
-        assert client.get(url).content == (config.FRONTEND / "index.html").read_bytes()
-    assert client.get("/static/app.js").status_code == 200
-    assert client.get("/web/").status_code == 404
+    for url in ("/", "/web/", "/web/index.html"):
+        response = client.get(url)
+        assert response.content == (config.WEB_DIST / "index.html").read_bytes()
+        assert response.headers["cache-control"] == "no-cache"
+        assert response.headers["x-request-id"]
+    for url in ("/legacy", "/legacy/", "/static/index.html", "/static/app.js",
+                "/static/style.css", "/web/assets/missing.js", "/api/does-not-exist"):
+        assert client.get(url).status_code == 404
 
 
 def test_upgrade_0004_copy_to_research_schema(tmp_path, monkeypatch):

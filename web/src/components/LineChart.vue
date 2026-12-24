@@ -80,7 +80,7 @@ function move(delta: number) {
       <div class="plot" tabindex="0" role="group" aria-label="左右方向键逐月查看数值"
         @focus="hover < 0 && (hover = count - 1)" @blur="hover = -1"
         @keydown.left.prevent="move(-1)" @keydown.right.prevent="move(1)" @keydown.esc="hover = -1"
-        @pointermove="point" @pointerdown="point" @pointerleave="hover = -1">
+        @pointermove="point" @pointerdown="point" @pointerleave="$event.pointerType !== 'touch' && (hover = -1)">
         <svg width="100%" height="238" aria-hidden="true">
           <defs>
             <linearGradient :id="fills" x1="0%" y1="0%" x2="0%" y2="100%">

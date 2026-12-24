@@ -2,8 +2,8 @@ import { query } from '.'
 import { useLoad } from './view'
 
 export interface Versions {
-  baseline: string
-  extended: string
+  baseline: string | null
+  extended: string | null
   approved_specs: number
   spec_revision: string
 }
@@ -23,28 +23,64 @@ interface Candidate extends Vehicle {
 // 市场分析与预测共用候选查询，取消句柄归各自的视图所有。
 export function useVehicleSearch(energy: string) {
   const { load, ...state } = useLoad<{ items: Candidate[] }>()
+  let lastQuery = ''
   function search(term = '') {
-    return load('/api/vehicles' + query({ energy_type: energy, q: term.trim(), limit: 120 }))
+    const url = '/api/vehicles' + query({ energy_type: energy, q: term.trim(), limit: 120 })
+    if (state.loading.value && lastQuery === url) return
+    lastQuery = url
+    return load(url)
   }
   return { ...state, search }
 }
 
 export interface DataQuality {
-  sales_rows: number; sales_start: string; sales_end: string; sales_months: number
-  sales_vehicles: number; sales_makers: number; spec_rows: number; spec_columns_loaded: number
-  energy_matched_rows: number; energy_match_rate: number; multi_rank_groups: number
-  completeness_rate?: number; missing_cells?: number; energy_unmatched_rows?: number
-  pending_verify_rows?: number; identity_conflict_count?: number; isolated_snapshot_count?: number
-  spec_validation_pass_rate?: number; warnings: string[]
+  sales_rows: number
+  sales_start: string | null
+  sales_end: string | null
+  sales_months: number
+  sales_vehicles: number
+  sales_makers: number
+  spec_rows: number
+  spec_columns_loaded: number
+  energy_matched_rows: number
+  energy_match_rate: number | null
+  energy_unknown_rows: number
+  multi_rank_groups: number
+  completeness_rate?: number | null
+  missing_cells?: number
+  energy_unmatched_rows?: number
+  pending_verify_rows?: number
+  identity_conflict_count?: number
+  isolated_snapshot_count?: number
+  spec_validation_pass_rate?: number | null
+  warnings: string[]
   version_diff?: {
-    baseline_cutoff: string; extended_cutoff: string; baseline_rows: number; extended_rows: number
-    added_rows: number; deleted_rows: number; added_months: string[]
-    may_2026_reconciled_cells: number; history_53_groups_reconciled: number
-    high_45_outliers_reconciled: number; approved_incremental_specs: number; isolated_incremental_specs: number
+    baseline_cutoff: string | null
+    extended_cutoff: string | null
+    baseline_rows: number
+    extended_rows: number
+    added_rows: number
+    deleted_rows: number
+    revised_rows: number
+    rank_changed_rows: number
+    added_months: string[]
+    may_2026_reconciled_cells: number | null
+    may_2026_reconciled_rows: number | null
+    historical_scope: string
+    history_53_groups_reconciled: number | null
+    high_45_outliers_reconciled: number | null
+    approved_incremental_specs: number
+    isolated_incremental_specs: number
   }
   provenance?: {
-    active_version: string; cutoff_month: string; spec_revision: string
-    sales_source_file: string; sales_source_sha256: string; specs_source_file: string; specs_source_sha256: string
+    version_digest: string
+    active_version: string
+    cutoff_month: string | null
+    spec_revision: string
+    sales_source_file: string
+    sales_source_sha256: string
+    specs_source_file: string
+    specs_source_sha256: string
   }
   metric_definitions?: { metric: string; field_source: string; formula: string }[]
 }

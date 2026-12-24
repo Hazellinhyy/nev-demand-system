@@ -12,6 +12,8 @@ import History from '../components/History.vue'
 
 import type { Task, TaskDetail, SystemStatus, UpdateSummary } from '../api/updates'
 
+defineOptions({ name: 'UpdatesView' })
+
 const base = '/api/update-center'
 const history = useRoute().path === '/history'
 const session = useSession()
@@ -27,6 +29,7 @@ const running = computed(() => d.value?.busy || d.value?.runs.some(r => r.state 
 const locked = computed(() => busy.value || running.value || !d.value || !!error.value)
 const active = computed<Task | undefined>(() => d.value?.runs.find(r => r.state === '运行中'))
 const stoppable = computed(() => active.value && ['full','sweep'].includes(active.value.kind || ''))
+const trigger = { manual: '手动', scheduled: '定时', retry: '重试或续跑' }
 const files = [
   ['5 月 · 按排名','compare.csv?mode=rank'], ['5 月 · 按车型','compare.csv?mode=model'], ['5 月 · 固化核验','compare.csv?mode=release'],
   ['全部月销量','history.csv'], ['新能源月销量','nev-history.csv'], ['历史复核分组','historical-groups.csv'],
@@ -52,14 +55,23 @@ async function refresh(poll = false) {
   const current = ++generation
   window.clearTimeout(timer)
   await load(base + '/summary', true)
-  if (current !== generation || disposed || !d.value) return
+  if (current !== generation || disposed) return
+  if (error.value || !d.value) {
+    if (running.value) timer = window.setTimeout(() => refresh(true), 3500)
+    return
+  }
   if (!initialized) {
     enabled.value = !!d.value.config.enabled
     interval.value = d.value.config.hours
     initialized = true
   } else if (!poll || !running.value) {
     revision.value++
-    void session.updateConfig(d.value.versions)
+  }
+  const next = d.value.versions
+  const prev = session.versions
+  if (!prev || prev.extended !== next.extended || prev.baseline !== next.baseline ||
+    prev.spec_revision !== next.spec_revision || prev.approved_specs !== next.approved_specs) {
+    void session.updateConfig(next)
   }
   if (!history) void checkStatus()
   if (selected.value) void task()
@@ -67,8 +79,9 @@ async function refresh(poll = false) {
 }
 onScopeDispose(() => { disposed = true; window.clearTimeout(timer) })
 function command(path: string) {
-  return perform(async () => {
+  return perform(async signal => {
     const result = await post<{id?: number; message?: string}>(base + path)
+    if (signal.aborted) return
     close()
     session.notify(result.message || ('已提交任务 #' + result.id), 'success')
     await refresh()
@@ -81,23 +94,24 @@ function run(kind: string, params: Record<string, unknown> = {}) {
     : '全量联网核验可能耗时较长，运行期间可请求停止。确认启动？')) return
   return command('/run/' + kind + query(params))
 }
-function retry(r: Task) {
-  if (locked.value || !confirm('确定' + (r.can_resume ? '续跑' : '重试') + '任务 #' + r.id + '？')) return
-  return command('/tasks/' + r.id + '/retry')
+function retry(id: number, resume: boolean) {
+  if (locked.value || !confirm('确定' + (resume ? '续跑' : '重试') + '任务 #' + id + '？')) return
+  return command('/tasks/' + id + '/retry')
 }
 function stop() {
   if (!busy.value && stoppable.value && confirm('请求停止当前轮查并保留已完成记录？')) return command('/stop-sweep')
 }
 function schedule() {
-  return perform(async () => {
+  return perform(async signal => {
     await patch(base + '/schedule', { enabled: enabled.value, hours: interval.value })
+    if (signal.aborted) return
     initialized = false
     session.notify('更新计划已保存', 'success')
     await refresh()
   })
 }
 function snapshot(id: number, month: string, ext: string) {
-  return perform(() => download(base + '/snapshots/' + id + '?fmt=' + ext, month + '_' + id + '.' + ext))
+  return perform(signal => download(base + '/snapshots/' + id + '?fmt=' + ext, month + '_' + id + '.' + ext, signal))
 }
 void refresh()
 </script>
@@ -114,7 +128,7 @@ void refresh()
       <button class="push" :disabled="busy || loading" @click="refresh()"><RefreshCw :size="15"/>刷新状态</button>
       <button v-if="stoppable" id="stopSweepBtn" class="danger" :disabled="busy" @click="stop">停止轮查</button>
     </div>
-    <History v-if="history" :locked="locked" :revision="revision" @run="run" />
+    <History v-if="history" @resume="retry($event, true)" :locked="locked" :revision="revision" @run="run" />
     <template v-else-if="d">
       <Feedback :error="statusError" :on-retry="checkStatus" />
       <template v-if="system">
@@ -158,12 +172,12 @@ void refresh()
       <div v-if="d.runs.length" class="table-wrap" style="max-height:375px"><table>
         <thead><tr><th>任务</th><th>状态</th><th>进度与结果</th><th>发起人</th><th>开始时间</th><th>操作</th></tr></thead>
         <tbody><tr v-for="r in d.runs" :key="r.id">
-          <td>#{{ r.id }} · {{ r.label || r.kind }}</td>
+          <td>#{{ r.id }} · {{ r.label || r.kind }}<small v-if="r.parent_task_id"> · 原任务 #{{ r.parent_task_id }}</small></td>
           <td><span :class="['tag', r.error_detail ? 'bad' : r.state==='运行中' ? 'warn' : '']">{{ r.state }}</span></td>
           <td class="wrap">{{ r.progress_step }} {{ r.message || r.result_summary }}</td>
           <td>{{ r.actor }}</td><td>{{ dateTime(r.started) }}</td>
           <td><div class="toolbar"><button @click="inspect(r.id)">详情</button>
-            <button v-if="r.can_retry || r.can_resume" :disabled="locked" @click="retry(r)">{{ r.can_resume ? '续跑' : '重试' }}</button>
+            <button v-if="r.can_retry || r.can_resume" :disabled="locked" @click="retry(r.id, r.can_resume)">{{ r.can_resume ? '续跑' : '重试' }}</button>
           </div></td>
         </tr></tbody>
       </table></div>
@@ -185,7 +199,7 @@ void refresh()
           </tr></tbody>
         </table></div>
         <details><summary>下载销量与核验明细 · CSV</summary>
-          <div class="toolbar"><button v-for="[name,path] in files" :key="path" :disabled="busy" @click="perform(() => download(base + '/' + path, name + '.csv'))">{{ name }}</button></div>
+          <div class="toolbar"><button v-for="[name,path] in files" :key="path" :disabled="busy" @click="perform(signal => download(base + '/' + path, name + '.csv', signal))">{{ name }}</button></div>
         </details>
       </section>
       <SpecCenter :stats="d.parameters" :autohome="d.autohome" :locked="locked" :revision="revision" @run="run" />
@@ -196,18 +210,33 @@ void refresh()
         <dl class="facts">
           <div><dt>进度</dt><dd>{{ details.task.state }} · {{ details.task.progress_step }}</dd></div>
           <div><dt>来源 / 发起人</dt><dd>{{ details.task.source }} / {{ details.task.actor }}</dd></div>
+          <div v-if="details.task.trigger_source"><dt>触发方式</dt><dd>{{ trigger[details.task.trigger_source] }}</dd></div>
+          <div v-if="details.task.parent_task_id"><dt>原任务</dt><dd><button class="link" @click="inspect(details.task.parent_task_id)">任务 #{{ details.task.parent_task_id }}</button></dd></div>
+          <div v-if="details.task.params"><dt>创建参数</dt><dd>{{ details.task.params.kind }}
+            <span v-if="details.task.params.sid"> · 车系 {{ details.task.params.sid }}</span>
+            <span v-if="details.task.params.limit != null"> · 上限 {{ fmt(details.task.params.limit) }}</span>
+          </dd></div>
           <div><dt>影响范围</dt><dd>{{ details.task.impact_scope }}</dd></div>
           <div><dt>开始时间</dt><dd>{{ dateTime(details.task.started) }}</dd></div>
           <div><dt>完成时间</dt><dd>{{ dateTime(details.task.finished) }}</dd></div>
-          <div><dt>重试记录数</dt><dd>{{ details.retry_attempts_logged }}</dd></div>
+          <div><dt>网页请求重试</dt><dd>{{ fmt(details.retry_attempts_logged) }} 次</dd></div>
+          <div><dt>用户重新发起</dt><dd>{{ fmt(details.retry_count) }} 次</dd></div>
         </dl>
         <p>{{ details.task.result_summary || details.task.message }}</p>
         <p v-if="details.task.error_detail" class="error">{{ details.task.error_detail }}</p>
+        <p v-if="details.task.snapshot_link_status === 'legacy_unknown'" class="notice">历史记录未建立关联。</p>
+        <p v-if="!details.task.params && !details.task.can_retry && !details.task.can_resume" class="notice">原任务未记录完整参数，如需重新发起请重新选择参数。</p>
+        <details v-if="details.task.targets?.length">
+          <summary>原定目标 {{ fmt(details.task.targets.length) }} 个 · 已完成 {{ fmt(details.task.completed.length) }} 个</summary>
+          <p>目标编号 {{ details.task.targets.join('、') }}</p>
+          <p>已完成编号 {{ details.task.completed.join('、') || '—' }}</p>
+        </details>
+        <p v-for="page in details.related_spec_pages" :key="'spec-' + page.id">关联参数页 #{{ page.id }} · {{ page.sid }} {{ page.name }} · {{ page.status }} · {{ fmt(page.n) }} 条</p>
         <p v-for="s in details.related_snapshots" :key="s.id">关联快照 #{{ s.id }} · {{ s.month }} · {{ s.state }} · {{ fmt(s.row_count) }} 行 · {{ s.note }}</p>
         <details v-if="details.retry_logs.length"><summary>重试详情</summary><pre>{{ JSON.stringify(details.retry_logs, null, 2) }}</pre></details>
         <div class="toolbar">
-          <button v-if="details.task.can_retry || details.task.can_resume" :disabled="locked" @click="retry(details.task)">{{ details.task.can_resume ? '续跑' : '重试' }}</button>
-          <button v-if="stoppable && selected === active?.id" class="danger" :disabled="busy" @click="stop">停止轮查</button>
+          <button v-if="details.task.can_resume ? details.supported_actions.includes('resume') : details.task.can_retry && details.supported_actions.includes('retry')" :disabled="locked" @click="retry(details.task.id, details.task.can_resume)">{{ details.task.can_resume ? '续跑' : '重试' }}</button>
+          <button v-if="stoppable && selected === active?.id && details.supported_actions.includes('stop')" class="danger" :disabled="busy" @click="stop">停止轮查</button>
         </div>
         <p v-if="problem" class="error">{{ problem }}</p>
       </div>

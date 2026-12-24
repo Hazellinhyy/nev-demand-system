@@ -1,0 +1,174 @@
+{
+  "_Feedback.vue_vue_type_script_setup_true_lang-DcFKJ1-o.js": {
+    "file": "assets/Feedback.vue_vue_type_script_setup_true_lang-DcFKJ1-o.js",
+    "name": "Feedback.vue_vue_type_script_setup_true_lang",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "_LineChart-BEGT0NIh.css": {
+    "file": "assets/LineChart-BEGT0NIh.css",
+    "src": "_LineChart-BEGT0NIh.css"
+  },
+  "_LineChart-BumetGzE.js": {
+    "file": "assets/LineChart-BumetGzE.js",
+    "name": "LineChart",
+    "imports": [
+      "index.html"
+    ],
+    "css": [
+      "assets/LineChart-BEGT0NIh.css"
+    ]
+  },
+  "_market-DeA3NojT.js": {
+    "file": "assets/market-DeA3NojT.js",
+    "name": "market",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "_refresh-cw-CE_KE-rk.js": {
+    "file": "assets/refresh-cw-CE_KE-rk.js",
+    "name": "refresh-cw",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "_save-8DiqC0Yn.js": {
+    "file": "assets/save-8DiqC0Yn.js",
+    "name": "save",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "_search-a68_6mMl.js": {
+    "file": "assets/search-a68_6mMl.js",
+    "name": "search",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "index.html": {
+    "file": "assets/index-Cf7Sn5Og.js",
+    "name": "index",
+    "src": "index.html",
+    "isEntry": true,
+    "dynamicImports": [
+      "src/views/Market.vue",
+      "src/views/Market.vue",
+      "src/views/Quality.vue",
+      "src/views/Prediction.vue",
+      "src/views/Prediction.vue",
+      "src/views/Research.vue",
+      "src/views/Reports.vue",
+      "src/views/Datasets.vue",
+      "src/views/Updates.vue",
+      "src/views/Updates.vue",
+      "src/views/Users.vue"
+    ],
+    "css": [
+      "assets/index-D3jMRBNc.css"
+    ]
+  },
+  "src/views/Datasets.vue": {
+    "file": "assets/Datasets-CLvZ5xa_.js",
+    "name": "Datasets",
+    "src": "src/views/Datasets.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_Feedback.vue_vue_type_script_setup_true_lang-DcFKJ1-o.js",
+      "_refresh-cw-CE_KE-rk.js"
+    ]
+  },
+  "src/views/Market.vue": {
+    "file": "assets/Market-D5t-OvSQ.js",
+    "name": "Market",
+    "src": "src/views/Market.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_market-DeA3NojT.js",
+      "_Feedback.vue_vue_type_script_setup_true_lang-DcFKJ1-o.js",
+      "_LineChart-BumetGzE.js",
+      "_search-a68_6mMl.js"
+    ],
+    "css": [
+      "assets/Market-BlWEph6N.css"
+    ]
+  },
+  "src/views/Prediction.vue": {
+    "file": "assets/Prediction-Cp-73DqT.js",
+    "name": "Prediction",
+    "src": "src/views/Prediction.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_market-DeA3NojT.js",
+      "_Feedback.vue_vue_type_script_setup_true_lang-DcFKJ1-o.js",
+      "_LineChart-BumetGzE.js",
+      "_save-8DiqC0Yn.js"
+    ]
+  },
+  "src/views/Quality.vue": {
+    "file": "assets/Quality-Bhd5U_HP.js",
+    "name": "Quality",
+    "src": "src/views/Quality.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_Feedback.vue_vue_type_script_setup_true_lang-DcFKJ1-o.js"
+    ]
+  },
+  "src/views/Reports.vue": {
+    "file": "assets/Reports-CZk17y13.js",
+    "name": "Reports",
+    "src": "src/views/Reports.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_Feedback.vue_vue_type_script_setup_true_lang-DcFKJ1-o.js",
+      "_LineChart-BumetGzE.js",
+      "_search-a68_6mMl.js"
+    ],
+    "css": [
+      "assets/Reports-Cf3Q4mER.css"
+    ]
+  },
+  "src/views/Research.vue": {
+    "file": "assets/Research-ChuNTvPV.js",
+    "name": "Research",
+    "src": "src/views/Research.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_LineChart-BumetGzE.js",
+      "_save-8DiqC0Yn.js"
+    ],
+    "css": [
+      "assets/Research-BkWThrGG.css"
+    ]
+  },
+  "src/views/Updates.vue": {
+    "file": "assets/Updates-DH4FQsex.js",
+    "name": "Updates",
+    "src": "src/views/Updates.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_Feedback.vue_vue_type_script_setup_true_lang-DcFKJ1-o.js",
+      "_refresh-cw-CE_KE-rk.js"
+    ]
+  },
+  "src/views/Users.vue": {
+    "file": "assets/Users-D6yONPq0.js",
+    "name": "Users",
+    "src": "src/views/Users.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_Feedback.vue_vue_type_script_setup_true_lang-DcFKJ1-o.js",
+      "_refresh-cw-CE_KE-rk.js"
+    ]
+  }
+}

@@ -9,6 +9,8 @@ import Feedback from '../components/Feedback.vue'
 import Modal from '../components/Modal.vue'
 import LineChart from '../components/LineChart.vue'
 
+defineOptions({ name: 'ReportsView' })
+
 const types = { compare: '销量对比', rolling: '滚动回测', battery: '电池需求' }
 type Kind = keyof typeof types
 type Row = Record<string, unknown>
@@ -20,8 +22,8 @@ interface Algorithm {
 interface Config {
   executed_at?: string; executed_by?: string; version_key?: string; as_of?: string
   train_start?: string; train_end?: string; test_start?: string; test_end?: string
-  parameters?: Row; libraries?: Row; added_months?: string[]; source_digest?: string
-  base_file_digest?: string; input_digest?: string; stale?: boolean; mode?: string
+  parameters?: Row; libraries?: Row; added_months?: string[]; source_digest?: string; version_digest?: string
+  base_file_digest?: string; specs_file_digest?: string; input_digest?: string; stale?: boolean; mode?: string
 }
 interface RecordItem {
   id: number; title: string; kind: Kind; config: Config; status: 'private'|'published'
@@ -80,24 +82,27 @@ const open = (id?: number) => router.replace({ path: '/reports', query: id ? { i
 
 function saveFile(item: RecordItem, format: 'xlsx'|'md') {
   const name = format === 'xlsx' ? 'export.xlsx' : 'report.md'
-  void perform(() => download(base + '/' + item.id + '/' + name, 'nev_run_' + item.id + '.' + format))
+  void perform(signal => download(base + '/' + item.id + '/' + name, 'nev_run_' + item.id + '.' + format, signal))
 }
 function publish(item: RecordItem) {
   const published = item.status !== 'published'
   const prompt = published ? '发布后，只读用户可以查看并下载完整报告和输入快照。' : '撤回后，只读用户将无法再访问该报告。'
   if (!window.confirm('实验 #' + item.id + ' · ' + prompt + '确认继续？')) return
-  void perform(async () => {
+  void perform(async signal => {
     await patch('/api/admin/forecast-runs/' + item.id + '/publish', { published })
+    if (signal.aborted) return
     session.notify(published ? '报告已发布' : '报告已撤回', 'success')
     if (selected.value?.id === item.id) readDetail()
     await search(page.value)
   })
 }
 function rerun(item: RecordItem) {
-  void perform(async () => {
+  void perform(async signal => {
     const { id } = await post<{id: number}>(base + '/' + item.id + '/rerun')
-    await open(id)
-    await search()
+    if (signal.aborted) return
+    if (selected.value?.id === item.id) await open(id)
+    await search(page.value)
+    if (signal.aborted) return
     session.notify('重跑完成，已创建私有实验 #' + id, 'success')
   })
 }
@@ -315,9 +320,11 @@ const metrics = computed(() => Object.keys(selected.value?.metrics || {}).filter
               <p v-if="selected.config.libraries">依赖版本 · {{ text(selected.config.libraries) }}</p>
               <p v-if="selected.config.added_months?.length">增量月份 · {{ selected.config.added_months.join('、') }}</p>
               <p v-if="selected.config.base_file_digest">销量主表摘要 · <code>{{ selected.config.base_file_digest }}</code></p>
+              <p v-if="selected.config.specs_file_digest">参数表摘要 · <code>{{ selected.config.specs_file_digest }}</code></p>
               <p v-if="research?.inputs?.book">教师原表 · {{ research.inputs.book.name }}<br><code>{{ research.inputs.book.sha256 }}</code></p>
               <p v-if="research?.inputs?.supplement_hash">补证摘要 · {{ research.inputs.release_id ? '批次 #' + research.inputs.release_id : '内置核验包' }}<br><code>{{ research.inputs.supplement_hash }}</code></p>
-              <p v-if="selected.config.source_digest && selected.config.source_digest !== selected.config.input_digest">来源摘要 · <code>{{ selected.config.source_digest }}</code></p>
+              <p v-if="selected.config.version_digest">完整版本摘要 · <code>{{ selected.config.version_digest }}</code></p>
+              <p v-else-if="selected.config.source_digest && selected.config.source_digest !== selected.config.input_digest">历史实验摘要 · <code>{{ selected.config.source_digest }}</code></p>
               <p v-if="selected.config.input_digest">输入摘要 · <code>{{ selected.config.input_digest }}</code></p>
             </div>
           </details>

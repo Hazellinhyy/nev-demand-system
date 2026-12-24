@@ -8,6 +8,8 @@ import type { DatasetList, DatasetDetail } from '../api/datasets'
 import Feedback from '../components/Feedback.vue'
 import Modal from '../components/Modal.vue'
 
+defineOptions({ name: 'DatasetsView' })
+
 const session = useSession()
 const { data, loading, error, load } = useLoad<DatasetList>()
 const { data: item, loading: checking, error: checkError, load: inspect, reset } = useLoad<DatasetDetail>()

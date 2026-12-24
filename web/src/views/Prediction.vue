@@ -9,6 +9,8 @@ import { useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
 import LineChart from '../components/LineChart.vue'
 
+defineOptions({ name: 'PredictionView' })
+
 interface Result {
   algorithm: string; status: string; mae: number | null; rmse: number | null; mape: number | null; smape: number | null
   validation_forecast: number[]; forecast: number[]
@@ -16,7 +18,7 @@ interface Result {
 interface Prediction {
   vehicle: string; energy_type: string; maker?: string; history_labels: string[]; history_values: number[]
   forecast_labels: string[]; forecast_values: number[]; observations: Record<string, string | number | null>[]
-  version: string; spec_revision: string; source_digest: string; last_observation: string; as_of: string
+  version: string; spec_revision: string; source_digest: string; version_digest: string; last_observation: string; as_of: string
   stale: boolean; date_note: string; note?: string; model?: string
   metrics?: { validation_model: string; test_months: number; mae: number; rmse: number; mape: number | null }
   results?: Result[]; executed_at?: string; test_months: number; train_months: number
@@ -31,7 +33,7 @@ const saved = ref<number>()
 const validating = ref(false)
 const model = ref('')
 const { data, loading, error, load, reset } = useLoad<Prediction>()
-const { data: options, error: optionsError, search: suggest } = useVehicleSearch(session.energy)
+const { data: options, error: optionsError, search: suggest, reset: resetOptions } = useVehicleSearch(session.energy)
 const { busy, problem, perform } = useAction()
 const params = computed(() => query({ vehicle: vehicle.value.trim(), horizon: horizon.value, energy_type: session.energy }))
 const candidates = computed(() => (data.value?.results || [])
@@ -59,6 +61,8 @@ const display = computed(() => {
 })
 
 let timer: number
+let fallback = false
+watch(() => route.query.vehicle, next => { vehicle.value = String(next || 'Model Y') })
 watch([vehicle, horizon], () => {
   reset()
   saved.value = undefined
@@ -66,12 +70,16 @@ watch([vehicle, horizon], () => {
 })
 watch(vehicle, () => {
   window.clearTimeout(timer)
+  if (fallback) return
+  resetOptions()
   timer = window.setTimeout(() => suggest(vehicle.value), 280)
-})
+}, { flush: 'sync' })
 onScopeDispose(() => window.clearTimeout(timer))
-void suggest().then(() => {
+void suggest()?.then(() => {
   if (!route.query.vehicle && vehicle.value === 'Model Y' && !options.value?.items.some(v => v.vehicle === vehicle.value)) {
+    fallback = true
     vehicle.value = options.value?.items[0]?.vehicle || vehicle.value
+    fallback = false
   }
 })
 
@@ -85,8 +93,9 @@ async function run() {
 }
 function save() {
   if (!data.value?.snapshot_token || saved.value) return
-  return perform(async () => {
+  return perform(async signal => {
     const result = await post<{id:number}>('/api/forecast-runs', { comparison: data.value })
+    if (signal.aborted) return
     saved.value = result.id
     session.notify('实验已保存到报告中心', 'success')
   })
@@ -94,8 +103,8 @@ function save() {
 function exportFile(ext: 'xlsx'|'md') {
   const base = saved.value ? '/api/forecast-runs/' + saved.value : '/api/experiment'
   const path = ext === 'xlsx' ? '/export.xlsx' : '/report.md'
-  return perform(() => download(base + path + (saved.value ? '' : params.value),
-    vehicle.value + '_模型对比' + (saved.value ? '_' + saved.value : '') + '.' + ext))
+  return perform(signal => download(base + path + (saved.value ? '' : params.value),
+    vehicle.value + '_模型对比' + (saved.value ? '_' + saved.value : '') + '.' + ext, signal))
 }
 </script>
 
@@ -186,7 +195,7 @@ function exportFile(ext: 'xlsx'|'md') {
       </section>
       <details class="panel">
         <summary>样本明细与能源依据 · {{ data.observations.length }} 条</summary>
-        <p class="muted">{{ data.version }} · 参数版本 {{ data.spec_revision || '—' }} · 来源摘要 {{ data.source_digest }}</p>
+        <p class="muted">{{ data.version }} · 参数版本 {{ data.spec_revision || '—' }} · 销量原文件摘要 {{ data.source_digest }} · 版本摘要 {{ data.version_digest?.slice(0,12) || '—' }}</p>
         <div class="table-wrap"><table>
           <thead><tr><th>月份</th><th>排名</th><th>厂商</th><th>销量</th><th>能源类别</th><th>依据及生效月</th></tr></thead>
           <tbody><tr v-for="(r,i) in data.observations" :key="i">

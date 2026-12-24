@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .core import config as cfg
 from .core.files import file_sha256
+from .core.web_build import require_web_build
 from .db import migrator
 
 HOST = "127.0.0.1"
@@ -88,6 +89,7 @@ def _check() -> bool:
     print(f"{cfg.PROFILE} · Python {sys.version.split()[0]} · SQLite {sqlite3.sqlite_version} · 依赖版本通过")
     print(f"数据库 {cfg.DB_FILE}\n上传 {cfg.UPLOAD_DIR}\n版本 {cfg.UPDATES_DIR}\n"
           f"教师资料 {cfg.RESEARCH_DIR}\n备份 {cfg.BACKUP_DIR}\n日志 {cfg.LOG_DIR}")
+    require_web_build(cfg.WEB_DIST)
     facts = json.loads((cfg.ROOT / "evidence/full/facts.json").read_text(encoding="utf-8"))
     for path, original, digest in (
         (cfg.SALES_FILE, cfg.DATA / "monthly_vehicle_sales.xlsx", BASEHASH),
@@ -97,14 +99,12 @@ def _check() -> bool:
             raise FileNotFoundError(f"找不到有效数据文件：{path}")
         if path.resolve() == original.resolve() and file_sha256(path) != digest:
             raise ValueError(f"基线数据摘要不匹配：{path}")
-    for file in (cfg.FRONTEND / "index.html", cfg.ROOT / "evidence/full/能源证据.csv",
+    for file in (cfg.ROOT / "evidence/full/能源证据.csv",
                  cfg.ROOT / "evidence/full/在售配置快照.jsonl.gz"):
         if not file.is_file() or not file.stat().st_size:
             raise FileNotFoundError(file)
     migrator.verify_research_files(cfg.RESEARCH_DIR)
     print("五份教师工作簿和补证资料摘要校验通过")
-    if not (cfg.ROOT / "web/dist/index.html").is_file():
-        print("提示：尚未构建 web/dist，降级使用旧版前端")
     for folder in (cfg.DB_FILE.parent, cfg.UPLOAD_DIR, cfg.UPDATES_DIR, cfg.BACKUP_DIR, cfg.LOG_DIR):
         while not folder.exists():
             folder = folder.parent

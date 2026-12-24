@@ -1,4 +1,6 @@
 <script setup lang="ts">
+
+defineOptions({ name: 'LoadFeedback' })
 defineProps<{ error?: string; loading?: boolean; empty?: boolean; label?: string; onRetry?: () => unknown }>()
 </script>
 

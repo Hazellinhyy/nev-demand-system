@@ -7,7 +7,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data" / "raw"
-FRONTEND = ROOT / "frontend"
+WEB_DIST = ROOT / "web" / "dist"
 
 PROFILE = os.getenv("NEV_PROFILE", "local")
 if PROFILE not in {"local", "demo", "dev"}:

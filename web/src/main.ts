@@ -10,11 +10,10 @@ async function bootstrap() {
   const app = createApp(Shell)
   app.use(createPinia())
   const session = useSession()
-  app.config.errorHandler = error => session.notify(message(error), 'error')
+  app.config.errorHandler = (error) => session.notify(message(error), 'error')
   await session.restore()
   app.use(router)
   await router.isReady()
   app.mount('#app')
-  void session.updateConfig()
 }
 void bootstrap()

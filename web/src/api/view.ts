@@ -3,7 +3,7 @@ import { api, message } from '.'
 
 export const fmt = (n: number | null | undefined, digits = 3) =>
   n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('zh-CN', { maximumFractionDigits: digits })
-export const pct = (n: number | null | undefined) => n == null ? '—' : fmt(n) + '%'
+export const pct = (n: number | null | undefined) => (n == null ? '—' : fmt(n) + '%')
 export function size(n?: number | null) {
   if (n == null) return '未采集'
   if (!n) return '0 B'
@@ -24,6 +24,7 @@ export function useLoad<T>() {
   const loading = ref(false)
   const error = ref('')
   let current: AbortController | undefined
+  let disposed = false
   function reset() {
     current?.abort()
     loading.value = false
@@ -31,8 +32,9 @@ export function useLoad<T>() {
     error.value = ''
   }
   async function load(source: string | ((signal: AbortSignal) => Promise<T>), retain = false) {
+    if (disposed) return
     current?.abort()
-    const { signal } = current = new AbortController()
+    const { signal } = (current = new AbortController())
     if (!retain) data.value = undefined
     error.value = ''
     loading.value = true
@@ -45,18 +47,31 @@ export function useLoad<T>() {
       if (!signal.aborted) loading.value = false
     }
   }
-  onScopeDispose(reset)
+  onScopeDispose(() => {
+    disposed = true
+    reset()
+  })
   return { data, loading, error, reset, load }
 }
 
 export function useAction() {
   const busy = ref(false)
   const problem = ref('')
-  async function perform(fn: () => Promise<unknown>) {
-    if (busy.value) return
+  // 已提交的写操作可以由服务器完成。离开页面后不再触发后续跳转或全局通知。
+  const action = new AbortController()
+  const { signal } = action
+  onScopeDispose(() => action.abort())
+  async function perform(fn: (signal: AbortSignal) => Promise<unknown>) {
+    if (busy.value || signal.aborted) return
     busy.value = true
     problem.value = ''
-    try { await fn() } catch (e) { problem.value = message(e) } finally { busy.value = false }
+    try {
+      await fn(signal)
+    } catch (e) {
+      problem.value = message(e)
+    } finally {
+      busy.value = false
+    }
   }
   return { busy, problem, perform }
 }

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { PanelLeftOpen, PanelLeftClose, Menu, X, ExternalLink, LogOut, LogIn, Layers, ChevronRight } from '@lucide/vue'
+import { PanelLeftOpen, PanelLeftClose, Menu, X, LogOut, LogIn, Layers, ChevronRight } from '@lucide/vue'
 import { useSession, roleName } from '../stores/session'
 import { sections, allowed } from '../router'
 import Auth from '../components/Auth.vue'
+
+defineOptions({ name: 'AppShell' })
 
 const session = useSession()
 const route = useRoute()
@@ -14,6 +16,11 @@ const drawer = ref(false)
 const visible = computed(() => sections.filter(s => allowed(s.access)))
 const groups = computed(() => [...new Set(visible.value.map(s => s.group))])
 const showEnergy = computed(() => ['/', '/analysis', '/forecast', '/compare'].includes(route.path))
+
+// 任务与历史页的汇总已经包含版本，直接从这两个页面进入时复用该响应。
+watch([() => route.path, () => session.version, () => session.user], () => {
+  if (!session.versions && !['/updates', '/history'].includes(route.path)) void session.updateConfig()
+}, { immediate: true })
 
 watch(collapsed, value => localStorage.setItem('nev_sidebar_collapsed', value ? '1' : '0'))
 watch(() => route.path, () => { drawer.value = false })
@@ -43,7 +50,6 @@ watch(() => session.user, () => {
         </div>
       </nav>
       <footer>
-        <a href="/legacy" title="切换至旧版"><ExternalLink :size="17" /><span>切换至旧版</span></a>
         <button class="desktop" @click="collapsed = !collapsed" :title="collapsed ? '展开导航' : '折叠导航'">
           <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" :size="17" /><span>折叠导航</span>
         </button>
@@ -63,7 +69,7 @@ watch(() => session.user, () => {
         </div>
         <template v-if="session.user">
           <div class="identity" :title="session.user.username"><b>{{ session.user.username }}</b><small>{{ roleName[session.user.role] }}</small></div>
-          <button id="logoutBtn" class="icon" title="退出登录" @click="session.logout"><LogOut :size="16"/></button>
+          <button id="logoutBtn" :disabled="session.loggingOut" class="icon" title="退出登录" @click="session.logout"><LogOut :size="16"/></button>
         </template>
         <button v-else id="openAuthBtn" class="primary" @click="session.authOpen = true"><LogIn :size="15"/>登录</button>
       </header>

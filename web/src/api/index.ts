@@ -1,7 +1,8 @@
 export const TOKEN_KEY = 'nev_auth_token'
 export const VERSION_KEY = 'nev-version'
-export const activeVersion = () => sessionStorage.getItem(VERSION_KEY) === 'baseline' ? 'baseline' : 'extended'
-export const message = (error: unknown) => error instanceof Error ? error.message : String(error)
+export const activeVersion = () =>
+  sessionStorage.getItem(VERSION_KEY) === 'baseline' ? 'baseline' : 'extended'
+export const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export function query(params: Record<string, unknown>): string {
   const pairs = new URLSearchParams()
@@ -17,7 +18,8 @@ export async function request(url: string, options: RequestInit = {}): Promise<R
   const token = localStorage.getItem(TOKEN_KEY)
   headers.set('X-NEV-Version', activeVersion())
   if (token) headers.set('Authorization', 'Bearer ' + token)
-  if (typeof options.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (typeof options.body === 'string' && !headers.has('Content-Type'))
+    headers.set('Content-Type', 'application/json')
   const res = await fetch(url, { ...options, headers, redirect: 'error' })
   if (token !== localStorage.getItem(TOKEN_KEY)) throw new Error('登录状态变更，请刷新重试')
   if (!res.ok) {
@@ -25,15 +27,18 @@ export async function request(url: string, options: RequestInit = {}): Promise<R
       window.dispatchEvent(new Event('nev:unauthorized'))
     }
     const detail = (await res.json().catch(() => ({}))).detail
-    const reason = Array.isArray(detail) ? detail.map(v => v.msg).join(' / ') : detail
+    const reason = Array.isArray(detail) ? detail.map((v) => v.msg).join(' / ') : detail
     throw new Error(reason || '请求失败 (' + res.status + ')')
   }
   return res
 }
 
 export async function api<T = unknown>(url: string, options?: RequestInit): Promise<T> {
+  const token = localStorage.getItem(TOKEN_KEY)
   const response = await request(url, options)
-  return response.status === 204 ? undefined as T : response.json()
+  const body = response.status === 204 ? undefined : await response.json()
+  if (token !== localStorage.getItem(TOKEN_KEY)) throw new Error('登录状态变更，请刷新重试')
+  return body as T
 }
 
 export const post = <T = unknown>(url: string, body?: unknown) =>
@@ -42,8 +47,11 @@ export const post = <T = unknown>(url: string, body?: unknown) =>
 export const patch = <T = unknown>(url: string, body: unknown) =>
   api<T>(url, { method: 'PATCH', body: JSON.stringify(body) })
 
-export async function download(url: string, filename: string) {
-  const blob = await (await request(url)).blob()
+export async function download(url: string, filename: string, signal: AbortSignal) {
+  const token = localStorage.getItem(TOKEN_KEY)
+  const version = activeVersion()
+  const blob = await (await request(url, { signal })).blob()
+  if (signal.aborted || token !== localStorage.getItem(TOKEN_KEY) || version !== activeVersion()) return
   const link = document.createElement('a')
   const objectUrl = URL.createObjectURL(blob)
   link.href = objectUrl

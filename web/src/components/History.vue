@@ -6,8 +6,10 @@ import type { HistorySummary } from '../api/updates'
 import Feedback from './Feedback.vue'
 import Modal from './Modal.vue'
 
+defineOptions({ name: 'HistoryReview' })
+
 const props = defineProps<{ locked: boolean; revision: number }>()
-const emit = defineEmits<{ run: [kind: string] }>()
+const emit = defineEmits<{ run: [kind: string]; resume: [taskId: number] }>()
 const base = '/api/update-center/history'
 const { data, loading, error, load } = useLoad<HistorySummary>()
 const { busy, problem, perform } = useAction()
@@ -15,10 +17,26 @@ const { data: html, loading: opening, error: previewError, load: fetchPreview, r
 const opened = ref(false)
 const facts = computed(() => data.value?.data)
 const refresh = () => load(base)
-const save = (path: string, name: string) => perform(() => download(base + path, name))
+const save = (path: string, name: string) => perform(signal => download(base + path, name, signal))
 function preview() {
   opened.value = true
   return fetchPreview(async signal => (await request(base + '/file/-1', { signal })).text())
+}
+function openWindow() {
+  if (!html.value) return
+  const popup = window.open('about:blank', '_blank')
+  if (!popup) {
+    problem.value = '浏览器未允许打开新窗口'
+    return
+  }
+  popup.opener = null
+  popup.document.title = '全目录与历史年款核验'
+  const frame = popup.document.createElement('iframe')
+  frame.title = '核验报告预览'
+  frame.setAttribute('sandbox', 'allow-scripts')
+  frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0'
+  frame.srcdoc = html.value
+  popup.document.body.append(frame)
 }
 watch(() => props.revision, refresh, { immediate: true })
 </script>
@@ -39,7 +57,7 @@ watch(() => props.revision, refresh, { immediate: true })
       </dl>
       <p class="muted">清洗主表 SHA-256 · <code>{{ facts.clean?.sha256 || '—' }}</code></p>
       <div class="toolbar">
-        <button id="runHistoryBtn" class="primary" :disabled="locked" @click="emit('run','full')">{{ data.resume ? '从断点继续核验' : '全目录联网核验' }}</button>
+        <button id="runHistoryBtn" class="primary" :disabled="locked" @click="data.resume_task_id ? emit('resume',data.resume_task_id) : emit('run','full')">{{ data.resume_task_id ? '从断点继续核验' : '全目录联网核验' }}</button>
         <button id="transferHistoryBtn" :disabled="locked" @click="emit('run','transfer')">投递在售记录</button>
         <RouterLink to="/updates" class="push">任务与参数管理 →</RouterLink>
       </div>
@@ -64,6 +82,8 @@ watch(() => props.revision, refresh, { immediate: true })
     </section>
     <Modal v-if="opened" title="全目录与历史年款核验" @close="opened = false; reset()">
       <Feedback :loading="opening" :error="previewError" :on-retry="preview" />
+      <button v-if="html" @click="openWindow">新窗口打开</button>
+      <p v-if="problem" class="error">{{ problem }}</p>
       <!-- 随包报告自带离线搜索和字段解压脚本。隔离来源，禁止访问父页及凭据。 -->
       <iframe v-if="html" title="核验报告预览" :srcdoc="html" sandbox="allow-scripts" style="width:100%;height:66vh;border:none"></iframe>
     </Modal>

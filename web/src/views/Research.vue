@@ -9,6 +9,8 @@ import LineChart from '../components/LineChart.vue'
 import ScoreTable from '../components/ScoreTable.vue'
 import type { Overview, Release, Result } from '../api/research'
 
+defineOptions({ name: 'ResearchView' })
+
 type Mode = 'rolling' | 'battery'
 const session = useSession()
 const mode = ref<Mode>('rolling')

@@ -9,10 +9,12 @@ import { useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
 import LineChart from '../components/LineChart.vue'
 
+defineOptions({ name: 'MarketView' })
+
 interface Overview {
   total_sales: number; latest_month: string | null; latest_sales: number; vehicle_count: number
   maker_count: number; start_month?: string; month_count: number; energy_matched_ratio: number
-  source_digest: string; version: string; spec_revision: string
+  source_digest: string; version_digest: string; version: string; spec_revision: string
 }
 interface Monthly { labels: string[]; values: number[] }
 interface Distribution { labels: string[]; sales: number[]; vehicles: number[] }
@@ -202,7 +204,7 @@ if (analysis) void findVehicles()
       <section class="panel stack">
         <header class="section-head"><h2>数据范围</h2><RouterLink to="/quality">质量看板 <ArrowUpRight :size="14"/></RouterLink></header>
         <p>{{ metrics.version }} · 按当前能源筛选的匹配率 {{ pct(metrics.energy_matched_ratio) }}</p>
-        <p class="muted">销量工作簿摘要 {{ metrics.source_digest }} · 参数版本 {{ metrics.spec_revision || 'baseline' }}。销量用于近似观测需求，样本不能代表全国市场总量。</p>
+        <p class="muted">销量原文件摘要 {{ metrics.source_digest }} · 版本摘要 {{ metrics.version_digest?.slice(0,12) || '—' }} · 参数版本 {{ metrics.spec_revision || 'baseline' }}。销量用于近似观测需求，样本不能代表全国市场总量。</p>
         <div v-if="session.analyst" class="toolbar"><RouterLink to="/forecast">销量预测</RouterLink><RouterLink to="/compare">多模型对比</RouterLink><RouterLink to="/research">教师数据与需求预测</RouterLink></div>
         <p v-else-if="session.user" class="notice">当前账号为只读用户，可在<RouterLink to="/reports">报告中心</RouterLink>查阅已发布实验。</p>
         <p v-else class="muted">访客可查看市场数据和质量信息。<button class="link" @click="session.authOpen=true">登录</button>后可按角色使用预测工具及报告中心。</p>

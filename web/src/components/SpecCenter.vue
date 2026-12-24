@@ -35,7 +35,7 @@ function show(id: number) {
   return inspect(base + '/pages/' + id)
 }
 function exportTable(scope: string, filename: string, idx?: number) {
-  return perform(() => download(base + '/export' + query({ scope, idx }), filename + '.csv'))
+  return perform(signal => download(base + '/export' + query({ scope, idx }), filename + '.csv', signal))
 }
 watch(() => props.revision, () => refresh(), { immediate: true })
 </script>

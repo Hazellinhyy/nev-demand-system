@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { RefreshCw } from '@lucide/vue'
 import { patch } from '../api'
 import { dateTime, useAction, useLoad } from '../api/view'
 import { roleName, useSession, type User } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
+
+defineOptions({ name: 'UsersView' })
 
 interface Account extends User { is_active: boolean; created_at: string }
 interface AuditLog {
@@ -17,15 +19,18 @@ const { data: logs, loading: waiting, error: auditError, load: audit } = useLoad
 const { busy, problem, perform } = useAction()
 const roles = ref<Record<number, User['role']>>({})
 const refreshLogs = () => audit('/api/admin/audit-logs?limit=100')
-async function refresh() {
-  await Promise.all([load('/api/admin/users'), refreshLogs()])
-  roles.value = Object.fromEntries(data.value?.items.map(u => [u.id, u.role]) || [])
+watch(data, users => {
+  roles.value = Object.fromEntries(users?.items.map(u => [u.id, u.role]) || [])
+})
+function refresh() {
+  return Promise.all([load('/api/admin/users'), refreshLogs()])
 }
 function update(u: Account, toggle = false) {
   const action = toggle ? (u.is_active ? '停用' : '启用') : '调整为' + roleName[roles.value[u.id]]
   if (!confirm('用户「' + u.username + '」将' + action + '，确认继续？')) return
-  return perform(async () => {
+  return perform(async signal => {
     await patch('/api/admin/users/' + u.id, toggle ? { is_active: !u.is_active } : { role: roles.value[u.id] })
+    if (signal.aborted) return
     session.notify('已更新用户 ' + u.username, 'success')
     await refresh()
   })

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+from collections import Counter, defaultdict
 import math
 import os
 import re
@@ -107,42 +109,6 @@ def server():
                     proc.wait()
 
 
-# Record rendered legacy Canvas paths without modifying any HTTP response.
-CANVAS = """
-window.drawn = {};
-const ctx = CanvasRenderingContext2D.prototype;
-for (const k of ['clearRect','beginPath','moveTo','lineTo','stroke']) {
-  const original = ctx[k];
-  ctx[k] = function(...a) {
-    const id = this.canvas.id;
-    if (k === 'clearRect') window.drawn[id] = {height:a[3], paths:[]};
-    if (k === 'beginPath') this.points = [];
-    if (k === 'moveTo' || k === 'lineTo') this.points?.push(a);
-    if (k === 'stroke' && this.lineWidth >= 2 && this.points?.length && window.drawn[id])
-      window.drawn[id].paths.push(this.points);
-    return original.apply(this,a);
-  }
-}
-"""
-
-
-def legacy_chart(tab, chart, expected):
-    tab.wait_for_function("id => window.drawn[id]?.paths.length", arg=chart)
-    result = tab.evaluate("id => window.drawn[id]", chart)
-    paths = result["paths"]
-    # Invert frontend/js/components/chart.js's linear Y scale. The two charts
-    # use different axes, so compare quantities, not CSS pixels.
-    height = result["height"] - 28 - 36
-    maximum = 1.12 * max(v for series in expected for v in series)
-    assert len(paths) == len(expected)
-    for path, series in zip(paths, expected):
-        assert len(path) == len(series), (chart, len(path), len(series))
-        for (_, y), value in zip(path, series):
-            assert math.isclose(
-                (28 + height - y) / height * maximum, value, abs_tol=1e-4
-            )
-
-
 def vue_chart(tab, chart, labels, expected):
     """Read every visible SVG tooltip through the same arrow-key path as users."""
     plot = tab.locator("#" + chart + " .plot")
@@ -237,93 +203,124 @@ def kpis(tab, overview):
         expect(tab.locator("#" + key)).to_have_text(f"{overview[field]:,}")
 
 
-def parity(tab, url):
-    # The legacy page eagerly runs comparison and single-vehicle forecasts on
-    # login. Wait until both finish before submitting the controlled input.
-    with (
-        tab.expect_response(lambda r: urlsplit(r.url).path == "/api/monthly") as months,
-        tab.expect_response(
-            lambda r: urlsplit(r.url).path == "/api/compare"
-        ) as old_compare,
-    ):
-        ov = response(tab, "/api/overview", lambda: tab.goto(url + "/legacy")).json()
-    tab.locator("#forecastResult:not(.hidden)").wait_for()
-    assert tab.locator("#energyFilter").input_value() == ENERGY
-    kpis(tab, ov)
-    monthly = months.value.json()
-    legacy_chart(tab, "monthlyChart", [monthly["values"]])
-    tab.locator("#vehicleInput").fill(VEHICLE)
-    tab.locator("#horizonSelect").select_option("6")
-    old = response(tab, "/api/forecast", tab.locator("#forecastBtn").click, auth=True)
-    before = old.json()
-    assert before["vehicle"] == VEHICLE
-    expect(tab.locator("#fModel")).to_have_text(before["model"])
-    legacy_chart(
-        tab,
-        "forecastChart",
-        [
-            before["history_values"],
-            [before["history_values"][-1], *before["forecast_values"]],
-        ],
-    )
-    old_points = tab.locator("#forecastPoints b").all_text_contents()
-    prior = old_compare.value.json()
-    assert prior["vehicle"] == VEHICLE
-    best = sorted(
-        (r for r in prior["results"] if r["status"] == "成功"), key=lambda r: r["rmse"]
-    )[:3]
-    assert best and prior["forecast_labels"]
-    legacy_chart(
-        tab,
-        "compareChart",
-        [
-            prior["history_values"],
-            *[[prior["history_values"][-1], *r["forecast"]] for r in best],
-        ],
-    )
-    old_bars = tab.locator("#energyBars .bar-value").all_text_contents()
+def expected_market():
+    """独立读取随包能源依据，按同一截止月汇总。七列销量表尚未统一历史别名。"""
+    totals = Counter()
+    monthly = Counter()
+    vehicles, makers = set(), set()
+    models = defaultdict(set)
+    history = {}
+    with (ROOT / "结果数据/分析用销量与能源依据.csv").open(encoding="utf-8-sig", newline="") as file:
+        for row in csv.DictReader(file):
+            energy, vehicle, maker = row["能源类别"], row["车型"], row["厂商"]
+            month, sales = row["年月"], int(row["销量"])
+            totals[energy] += sales
+            models[energy].add(vehicle)
+            if energy not in {"纯电动", "插电式混合动力", "增程式", "氢燃料", "新能源（多种动力）"}:
+                continue
+            monthly[month] += sales
+            vehicles.add(vehicle)
+            makers.add(maker)
+            if vehicle == VEHICLE and maker == "特斯拉中国":
+                assert month not in history
+                history[month] = sales
+    assert max(monthly) == "2026-10" and len(monthly) == 127 and len(history) == 69
+    kpi = dict(total_sales=sum(monthly.values()), latest_sales=monthly[max(monthly)],
+               vehicle_count=len(vehicles), maker_count=len(makers), latest_month=max(monthly))
+    distribution = [(k, v, len(models[k])) for k, v in totals.most_common(12)]
+    return kpi, sorted(monthly.items()), distribution, sorted(history.items())
 
-    new = response(tab, "/api/overview", lambda: tab.goto(url + "/"), auth=True)
-    assert new.json() == ov
-    kpis(tab, ov)
-    vue_chart(tab, "monthlyChart", monthly["labels"], [[n] for n in monthly["values"]])
-    bars = tab.locator("#energyBars strong").all_text_contents()
-    assert bars and bars == old_bars, (bars, old_bars)
-    print(
-        "PASS 旧 Canvas 与 Vue SVG 逐月核对",
-        ENERGY,
-        ov["latest_month"],
-        {name: ov[key] for name, key in KPI.items()},
-        "能源条数",
-        len(bars),
-    )
+
+def check_metrics(result, values):
+    actual, train = values[-12:], values[:-12]
+    for field, observed, steps in [("validation_forecast", train, 12), ("forecast", values, 6)]:
+        raw = result[field + "_raw"]
+        assert len(raw) == steps and result[field] == [round(value) for value in raw]
+        if result["algorithm"] == "季节性朴素":
+            expected = observed[-12:][:steps]
+        elif result["algorithm"] == "移动平均":
+            expected = [sum(observed[-3:]) / 3] * steps
+        else:
+            continue
+        assert all(math.isclose(a,b,rel_tol=1e-12,abs_tol=1e-9) for a,b in zip(raw,expected))
+    pairs = list(zip(actual, result["validation_forecast_raw"]))
+    errors = [abs(x-y) for x,y in pairs]
+    assert result["mae"] == round(sum(errors)/12, 3)
+    assert result["rmse"] == round(math.sqrt(sum(e*e for e in errors)/12), 3)
+    assert result["mape"] == round(sum(abs(x-y)/x for x,y in pairs)*100/12, 3)
+    assert result["smape"] == round(sum(200*abs(x-y)/(x+y+1e-9) for x,y in pairs)/12, 3)
+
+
+def check_points(tab, months, series):
+    rows = tab.locator("#forecastPoints tr")
+    expect(rows).to_have_count(len(months))
+    cells = rows.evaluate_all("rows => rows.map(r => Array.from(r.cells, c => c.textContent.trim()))")
+    for i, month in enumerate(months):
+        assert cells[i] == [month, *[f"{v[i]:,}" if v else "—" for v in series]], cells[i]
+
+
+def check_predictions(tab, url):
+    expected, monthly, distribution, history = expected_market()
+    labels = [month for month, _ in history]
+    values = [v for _,v in history]
+    future = ["2026-11", "2026-12", "2027-01", "2027-02", "2027-03", "2027-04"]
+    with tab.expect_response("**/api/monthly?*") as sequence, tab.expect_response("**/api/energy-distribution") as bars:
+        overview = response(tab, "/api/overview", lambda: tab.goto(url + "/"), auth=True).json()
+    assert {k: overview[k] for k in expected} == expected
+    kpis(tab, expected)
+    data = sequence.value.json()
+    assert data == {"labels":[m for m,_ in monthly], "values":[v for _,v in monthly]}
+    vue_chart(tab, "monthlyChart", data["labels"], [[v] for _,v in monthly])
+    plot = tab.locator("#monthlyChart .plot")
+    plot.hover(position={"x":53, "y":75})
+    expect(plot.locator(".tip")).to_contain_text(monthly[0][0])
+    dist = bars.value.json()
+    assert list(zip(dist["labels"], dist["sales"], dist["vehicles"], strict=True)) == distribution
+    assert tab.locator("#energyBars .bar span").all_text_contents() == [key for key,_,_ in distribution[:7]]
+    assert tab.locator("#energyBars strong").all_text_contents() == [f"{n:,}" for _,n,_ in distribution[:7]]
+    print("PASS 独立核算 KPI、能源结构、127 个月销量和键盘、鼠标、触控查看")
     menu(tab, ANALYST)
     visit(tab, "forecast", "#vehicleInput")
     tab.locator("#vehicleInput").fill(VEHICLE)
+    tab.locator("#horizonSelect").select_option("6")
     after = response(tab, "/api/forecast", tab.locator("#forecastBtn").click, auth=True)
-    assert parse_qs(urlsplit(after.url).query) == parse_qs(urlsplit(old.url).query)
-    assert before == after.json()
-    vue_chart(
-        tab,
-        "forecastChart",
-        before["history_labels"] + before["forecast_labels"],
-        [[n] for n in before["history_values"] + before["forecast_values"]],
-    )
-    points = tab.locator("#forecastPoints td:nth-child(2)").all_text_contents()
-    assert [v + " 辆" for v in points] == old_points
-    print(
-        "PASS",
-        VEHICLE,
-        before["model"],
-        "历史",
-        len(before["history_values"]),
-        "外推",
-        list(zip(before["forecast_labels"], before["forecast_values"])),
-    )
+    before = after.json()
+    assert parse_qs(urlsplit(after.url).query) == {"vehicle":[VEHICLE], "horizon":["6"], "energy_type":[ENERGY]}
+    assert before["vehicle"] == VEHICLE and before["forecast_labels"] == future
+    assert before["source_digest"] == before["base_file_digest"][:12]
+    assert before["version_key"] == "extended"
+    # 直接请求测试服务，逐项断言权限与版本冲突。页面自身仍禁止任何非预期错误。
+    headers = {"Authorization": after.request.headers["authorization"]}
+    assert tab.request.get(url + "/api/admin/users", headers=headers).status == 403
+    assert tab.request.get(url + "/api/forecast?vehicle=UnknownModel1234", headers=headers).status == 404
+    assert before["history_labels"] == labels and before["history_values"] == values
+    assert before["model"] == "SARIMA(1,1,1)(1,1,1,12)"
+    assert before["forecast_values"] == [42890, 52731, 14136, 14140, 36259, 15351]
+    vue_chart(tab, "forecastChart", labels + future, [[n] for n in values + before["forecast_values"]])
+    check_points(tab, future, [before["forecast_values"]])
+    tab.locator("details.panel summary").click()
+    expect(tab.locator("details.panel tbody tr")).to_have_count(len(values))
+    print("PASS Model Y 单车样本依据和预测边界", list(zip(future, before["forecast_values"])))
     visit(tab, "compare", "#compareVehicleInput")
-    latest = response(
-        tab, "/api/compare", tab.locator("#compareBtn").click, auth=True
-    ).json()
+    tab.locator("#compareVehicleInput").fill(VEHICLE)
+    tab.locator("#compareHorizonSelect").select_option("6")
+    latest = response(tab, "/api/compare", tab.locator("#compareBtn").click, auth=True).json()
+    prior = response(tab, "/api/compare", tab.locator("#compareBtn").click, auth=True).json()
+    assert latest["history_labels"] == labels and latest["history_values"] == values
+    assert latest["forecast_labels"] == future and latest["test_months"] == 12
+    assert latest["train_months"] == len(values)-12 and len(latest["results"]) == 8
+    assert latest["source_digest"] == before["source_digest"]
+    assert latest["version_digest"] == before["version_digest"]
+    conflict = tab.request.post(url + "/api/forecast-runs", headers={**headers, "X-NEV-Version":"baseline"},data={"comparison":latest})
+    assert conflict.status == 409 and "重新" in conflict.json()["detail"]
+    best = sorted((r for r in prior["results"] if r["status"] == "成功"), key=lambda r: r["rmse"])[:3]
+    assert best[0]["algorithm"] == latest["best_by_rmse"] == "季节性朴素"
+    for result in latest["results"]:
+        if result["algorithm"] == "XGBoost" and result["status"].startswith("不可用"):
+            assert not result["forecast"] and result["rmse"] is None
+            continue
+        check_metrics(result, values)
+    check_points(tab, future, [r["forecast"] for r in latest["results"]])
     for key in (
         "history_values",
         "forecast_labels",
@@ -352,6 +349,7 @@ def parity(tab, url):
         + [[r["forecast"][i] for r in best] for i in range(prior["horizon"])],
     )
     btn(tab, "查看回测").click()
+    check_points(tab, labels[-12:], [values[-12:], *[r["validation_forecast"] for r in latest["results"]]])
     first = prior["train_months"]
     vue_chart(
         tab,
@@ -368,14 +366,14 @@ def parity(tab, url):
         ],
     )
     print(
-        "PASS 新旧 KPI、能源结构、逐月图表、单车预测、多模型对比",
-        len(monthly["labels"]),
+        "PASS API、逐月图表、预测与回测表格、原始误差",
+        len(monthly),
         "个月",
     )
     saved = response(
         tab, "/api/forecast-runs", tab.locator("#saveRunBtn").click, auth=True
     )
-    assert saved.request.post_data_json["comparison"] == latest
+    assert saved.request.post_data_json["comparison"] == prior
     rid = saved.json()["id"]
     md = downloaded(tab, tab.locator("#exportMdBtn")).read_text(encoding="utf-8")
     assert VEHICLE in md
@@ -392,6 +390,11 @@ def parity(tab, url):
 
 def admin_pages(tab, shots):
     visit(tab, "analysis", "#topTable tr")
+    tab.reload()
+    tab.locator("#topTable tr").first.wait_for()
+    visit(tab, "quality", "#qualityGrid")
+    tab.go_back()
+    tab.locator("#topTable tr").first.wait_for()
     tab.get_by_label("榜单长度").select_option("10")
     expect(tab.locator("#topTable tr")).to_have_count(10)
     tab.locator(".makers summary").click()
@@ -438,7 +441,12 @@ def admin_pages(tab, shots):
     btn(tab, "关闭").click()
     downloaded(tab, btn(tab, "下载文件"))
     visit(tab, "users", "tbody tr")
-    print("PASS 市场检索、质量、研究入口、上传审核删除、计划、配置快照、历史报告、用户")
+    analyst_row = tab.locator("tr").filter(has=tab.get_by_label("test_analyst 的角色"))
+    analyst_row.get_by_role("button", name="停用", exact=True).click()
+    expect(analyst_row).to_contain_text("已禁用")
+    analyst_row.get_by_role("button", name="启用", exact=True).click()
+    expect(analyst_row).to_contain_text("正常启用")
+    print("PASS 市场检索、质量、研究入口、上传审核删除、计划、配置快照、历史报告、用户停启")
     for path, ready in [
         ("", "#kpiTotal"),
         ("analysis", "#topTable tr"),
@@ -466,6 +474,10 @@ def admin_pages(tab, shots):
             if shots:
                 tab.screenshot(path=shots / f"{path or 'overview'}-{width}.png")
         tab.set_viewport_size({"width": 1440, "height": 900})
+    visit(tab, "", "#monthlyChart .plot")
+    plot = tab.locator("#monthlyChart .plot")
+    plot.tap(position={"x":53, "y":80})
+    expect(plot.locator(".tip")).to_contain_text("2016-04")
     print("PASS 11 路由 × 1440 / 1024 / 768 / 390 px 无页面横向溢出")
 
 
@@ -474,6 +486,7 @@ def run(tab, url, shots):
         tab, "/api/overview", lambda: tab.goto(url + "/web/"), auth=False
     ).json()
     menu(tab, PUBLIC)
+    assert tab.request.get(url + "/api/forecast?vehicle=Model%20Y").status == 401
     kpis(tab, initial)
     for version in ("baseline", "extended"):
         ov = response(
@@ -513,7 +526,7 @@ def run(tab, url, shots):
     logout(tab)
     account(tab, "test_analyst", analyst, register=False)
     menu(tab, ANALYST)
-    rid, md = parity(tab, url)
+    rid, md = check_predictions(tab, url)
     visit(tab, "reports", "button.title")
     btn(tab, "详情").click()
     tab.locator("dialog .facts.conditions").wait_for()
@@ -551,7 +564,18 @@ def run(tab, url, shots):
     btn(tab, "关闭").click()
     tab.locator("dialog").wait_for(state="detached")
     logout(tab)
-    print("PASS 访客、管理员、分析员、只读用户；保存快照、发布、下载及退出")
+    account(tab, "test_admin", admin, register=False)
+    tab.goto(f"{url}/web/#/reports?id={rid}")
+    tab.locator("dialog .facts.conditions").wait_for()
+    btn(tab, "撤回发布").click()
+    btn(tab, "发布报告").wait_for()
+    btn(tab, "关闭").click()
+    logout(tab)
+    account(tab, "test_viewer", viewer, register=False)
+    visit(tab, "reports", "main h2 .tag")
+    expect(tab.locator("main h2 .tag")).to_have_text("0 条")
+    logout(tab)
+    print("PASS 访客、管理员、分析员、只读用户，保存快照、发布、下载、撤回及退出")
 
 
 def main():
@@ -568,11 +592,13 @@ def main():
     with server() as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=args.channel, headless=True)
         print(args.channel, browser.version)
-        tab = browser.new_page(viewport={"width": 1440, "height": 900})
-        tab.add_init_script(CANVAS)
+        tab = browser.new_page(viewport={"width": 1440, "height": 900}, has_touch=True)
+
         tab.set_default_timeout(90000)
         expect.set_options(timeout=20000)
         errors = []
+        tab.on("request", lambda req: errors.append(req.url)
+               if urlsplit(req.url).path.startswith(("/legacy", "/static/")) else None)
         tab.on("pageerror", lambda error: errors.append(str(error)))
         tab.on(
             "console",

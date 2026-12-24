@@ -2,6 +2,8 @@
 import { ref, onMounted, onBeforeUnmount, useId } from 'vue'
 import { X } from '@lucide/vue'
 
+defineOptions({ name: 'AppModal' })
+
 defineProps<{ title: string; compact?: boolean }>()
 const close = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()

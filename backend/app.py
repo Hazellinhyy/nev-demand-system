@@ -12,8 +12,9 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
 from .api.routers import ROUTERS
-from .core.config import FRONTEND, ROOT
+from .core import config
 from .core.version_context import version_scope_middleware
+from .core.web_build import require_web_build, web_build_issue
 from .services import scheduler_service
 from .update_center import init_update_db
 
@@ -44,6 +45,7 @@ async def _request_id(request: Request, call_next: RequestResponseEndpoint) -> R
 async def lifespan(app: FastAPI):
     """单进程内共享同一份销量视图和调度器，最后一个实例退出时才停止任务。"""
     global _active_apps
+    require_web_build(app.state.web_dist)
     with _lifecycle_lock:
         if not _active_apps:
             init_update_db()
@@ -67,25 +69,17 @@ def _build_base_app() -> FastAPI:
     )
     application.middleware("http")(version_scope_middleware)
     application.middleware("http")(_request_id)
-    application.mount("/static", StaticFiles(directory=FRONTEND), name="static")
-
-    dist = ROOT / "web" / "dist"
-    has_web = (dist / "index.html").is_file()
-    if has_web:
-        application.mount("/web", StaticFiles(directory=dist, html=True), name="web")
+    dist = application.state.web_dist = config.WEB_DIST
 
     @application.get("/", include_in_schema=False)
-    def index() -> FileResponse:
-        if has_web and (dist / "index.html").is_file():
-            return FileResponse(
-                dist / "index.html", headers={"Cache-Control": "no-cache"}
-            )
-        return FileResponse(FRONTEND / "index.html")
+    @application.get("/web/", include_in_schema=False)
+    @application.get("/web/index.html", include_in_schema=False)
+    def index() -> Response:
+        if issue := web_build_issue(dist):
+            return PlainTextResponse(f"Vue 构建不可用。{issue}", status_code=503)
+        return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
 
-    @application.get("/legacy", include_in_schema=False)
-    def legacy() -> FileResponse:
-        return FileResponse(FRONTEND / "index.html")
-
+    application.mount("/web", StaticFiles(directory=dist, check_dir=False), name="web")
     return application
 
 

@@ -4,7 +4,6 @@ import hashlib
 import json
 import secrets
 from datetime import datetime, timezone
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -14,19 +13,21 @@ from fastapi import HTTPException, UploadFile
 from ..audit import BASEHASH
 from ..core.config import (
     MAX_UPLOAD_BYTES,
-    SALES_FILE,
-    SPECS_FILE,
     get_sales_file,
     get_specs_file,
     get_upload_dir,
 )
 from ..core.database import db_conn
+from ..core.files import cached_sha256
 from ..domain.teacher_books import LABELS, inspect_template
 from .research_assets import teacher_catalog
 from ..repositories.dataset_repository import (
     SOURCE_CATEGORIES,
     USAGE_SCOPE_TEXT,
-    ensure_dataset_columns,
+    delete_dataset,
+    find_uploaded_copy,
+    get_dataset,
+    set_review_status,
     insert_dataset,
     list_datasets_rows,
 )
@@ -50,16 +51,11 @@ STANDARD_ALIASES = {
 }
 
 
-@lru_cache(maxsize=4)
-def _cached_file_sha256(path_str: str, mtime_ns: int) -> str:
-    return hashlib.sha256(Path(path_str).read_bytes()).hexdigest()
-
-
 def _safe_file_digest_and_size(path: Path) -> Tuple[str, int, str]:
     if not path.is_file():
         return "未知", 0, "未知"
     stat = path.stat()
-    sha = _cached_file_sha256(str(path), stat.st_mtime_ns)
+    sha = cached_sha256(path)
     mtime_iso = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
     return sha, int(stat.st_size), mtime_iso
 
@@ -127,7 +123,7 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
     ]
 
 
-def _inspect_dataframe_Frame(
+def _inspect_dataframe(
     frame: pd.DataFrame, status: str
 ) -> Tuple[str, Dict[str, Any]]:
     col_names = [str(c).strip() for c in frame.columns]
@@ -232,7 +228,7 @@ def get_datasets_list(user: dict) -> Dict[str, object]:
     return {
         "items": items,
         "system_assets": build_system_assets_catalog() + teacher_catalog(),
-        "active_sources": [SALES_FILE.name, SPECS_FILE.name],
+        "active_sources": [get_sales_file().name, get_specs_file().name],
         "source_categories": SOURCE_CATEGORIES,
         "note": "普通上传文件只用于归档与核验。教师模板审核通过后可在研究页选择，不覆盖正式销量。",
     }
@@ -240,18 +236,7 @@ def get_datasets_list(user: dict) -> Dict[str, object]:
 
 def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
     with db_conn() as conn:
-        ensure_dataset_columns(conn)
-        row = conn.execute(
-            """
-            SELECT d.id,d.original_name,d.stored_name,d.file_type,d.size_bytes,
-                   d.uploaded_at,d.row_count,d.status,d.uploaded_by,d.sha256,
-                   d.source_type,d.columns_json,d.reviewed_by,d.reviewed_at,u.username
-            FROM datasets d
-            LEFT JOIN users u ON u.id=d.uploaded_by
-            WHERE d.id=?
-            """,
-            (dataset_id,),
-        ).fetchone()
+        row = get_dataset(conn, dataset_id)
     if not row:
         raise HTTPException(404, "数据集不存在")
     if (
@@ -280,7 +265,7 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
             else:
                 frame, encoding_label = _read_stored_dataset_frame(stored_path, suffix)
                 cols_meta = [str(c) for c in frame.columns[:50]]
-                time_range, quality_report = _inspect_dataframe_Frame(frame, str(row["status"]))
+                time_range, quality_report = _inspect_dataframe(frame, str(row["status"]))
             sha_val = (
                 row["sha256"]
                 or hashlib.sha256(stored_path.read_bytes()).hexdigest()
@@ -301,7 +286,7 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
     else:
         sha_val = row["sha256"] or "未知"
         empty_df = pd.DataFrame(columns=cols_meta)
-        _, quality_report = _inspect_dataframe_Frame(
+        _, quality_report = _inspect_dataframe(
             empty_df, str(row["status"])
         )
         quality_report["sample_rows_checked"] = int(row["row_count"] or 0)
@@ -313,7 +298,7 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
         time_range = research["time_range"]
         cols_meta = research["sheets"]
         frame = pd.json_normalize(research["rows"]).map(lambda x: str(x) if isinstance(x,list) else x)
-        _, quality_report = _inspect_dataframe_Frame(frame, str(row["status"]))
+        _, quality_report = _inspect_dataframe(frame, str(row["status"]))
         quality_report.update(field_mapping_ready=True, matched_standard_fields=cols_meta,
                               missing_standard_fields=[], switch_approval_status="独立研究模板，审核后可手动选择")
     elif source_type in LABELS.values():
@@ -377,7 +362,7 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
             frame, encoding_label = _read_stored_dataset_frame(target, suffix)
             rows = int(len(frame))
             columns = [str(c) for c in frame.columns[:30]]
-            time_range, _ = _inspect_dataframe_Frame(frame, "待审核")
+            time_range, _ = _inspect_dataframe(frame, "待审核")
         status = "待审核"
     except Exception as exc:
         target.unlink(missing_ok=True)
@@ -388,10 +373,7 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
     with db_conn() as conn:
         if teacher:
             conn.execute("BEGIN IMMEDIATE")
-            old = conn.execute(
-                "SELECT * FROM datasets WHERE uploaded_by=? AND sha256=? AND source_type=? ORDER BY id LIMIT 1",
-                (user["id"], sha256_digest, source_type),
-            ).fetchone()
+            old = find_uploaded_copy(conn, user["id"], sha256_digest, source_type)
             if old:
                 target.unlink(missing_ok=True)
                 return dict(id=old["id"],filename=old["original_name"],original_name=old["original_name"],
@@ -451,17 +433,10 @@ def review_dataset_item(
     status = "已审核通过" if decision == "approve" else "审核未通过"
     reviewed_at = datetime.now(timezone.utc).isoformat()
     with db_conn() as conn:
-        ensure_dataset_columns(conn)
-        row = conn.execute(
-            "SELECT id,original_name,source_type FROM datasets WHERE id=?",
-            (dataset_id,),
-        ).fetchone()
+        row = get_dataset(conn, dataset_id)
         if not row:
             raise HTTPException(404, "数据集不存在")
-        conn.execute(
-            "UPDATE datasets SET status=?,reviewed_by=?,reviewed_at=? WHERE id=?",
-            (status, user["username"], reviewed_at, dataset_id),
-        )
+        set_review_status(conn, dataset_id, status, user["username"], reviewed_at)
         record_audit_log(
             actor_id=user["id"],
             actor_username=user["username"],
@@ -482,13 +457,10 @@ def review_dataset_item(
 
 def delete_dataset_item(dataset_id: int, user: dict) -> Dict[str, object]:
     with db_conn() as conn:
-        row = conn.execute(
-            "SELECT original_name,stored_name FROM datasets WHERE id=?",
-            (dataset_id,),
-        ).fetchone()
+        row = get_dataset(conn, dataset_id)
         if not row:
             raise HTTPException(404, "数据集不存在")
-        conn.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
+        delete_dataset(conn, dataset_id)
         record_audit_log(
             actor_id=user["id"],
             actor_username=user["username"],

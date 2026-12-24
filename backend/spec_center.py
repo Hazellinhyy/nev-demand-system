@@ -1,6 +1,5 @@
 """参数更新、自动校验与合并导出。历史对照只读，只有符合要求的在售配置可更新。"""
 
-import hashlib
 import json
 import threading
 from collections import Counter
@@ -11,6 +10,7 @@ from fastapi import HTTPException
 
 from . import autohome as ah
 from .core.database import db_conn
+from .core.files import file_sha256
 from .oweidata import CST, digest, now
 from .param_data import (
     HEAD,
@@ -138,7 +138,7 @@ def initialize(c):
     if specs.seed_version(c) < 2:
         data = BASE_DIR / "在售配置快照.jsonl.gz"
         if (
-            hashlib.sha256(data.read_bytes()).hexdigest()
+            file_sha256(data)
             != (BASE_DIR / "在售配置快照.sha256").read_text(encoding="ascii").strip()
         ):
             raise ValueError("在售增量摘要不符")

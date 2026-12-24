@@ -15,6 +15,7 @@ from fastapi import HTTPException
 
 from ..core.config import RESEARCH_DIR, ROOT, get_upload_dir
 from ..core.database import db_conn
+from ..core.files import cached_sha256
 from ..domain.teacher_books import LABELS, MAKERS, inspect_template, month_at
 from ..oweidata import now
 from ..repositories import research_repository as repo
@@ -24,6 +25,7 @@ from ..repositories.task_repository import (
     update_task_progress,
 )
 from ..repositories.user_repository import record_audit_log
+from ..update_center import LOCK
 from .market_service import view
 
 
@@ -135,7 +137,6 @@ def get_release(release_id: int | None = None) -> tuple[str, dict]:
 
 def sync_release(user: dict) -> dict:
     """只接收项目核验包。和整月销量任务共用排他锁及运行记录。"""
-    from ..update_center import LOCK
 
     if not LOCK.acquire(blocking=False):
         raise HTTPException(409, "有采集任务正在运行")
@@ -439,7 +440,7 @@ def vehicle_ranges(cutoff: str) -> list[dict]:
     expected = json.loads((path.parent / "校验摘要.json").read_text(encoding="utf-8"))[
         path.name
     ]["sha256"]
-    if _config_digest(path, path.stat().st_mtime_ns) != expected:
+    if cached_sha256(path) != expected:
         raise HTTPException(409, "配置文件摘要异常")
     configs = _configurations(path, expected)
     frame = view()
@@ -469,17 +470,10 @@ def vehicle_ranges(cutoff: str) -> list[dict]:
     return output
 
 
-@lru_cache(maxsize=2)
-def _config_digest(path: Path, mtime: int) -> str:
-    with path.open("rb") as source:
-        return sha256(source.read()).hexdigest()
-
-
 def fetch_release(
     user: dict, domain: str, month: str, url: str, base_id: int | None = None
 ) -> dict:
     """只创建候选版本。保留旧版本及失败任务参数，便于复核和重试。"""
-    from ..update_center import LOCK
     from .research_collection import collect_month
 
     if not LOCK.acquire(blocking=False):

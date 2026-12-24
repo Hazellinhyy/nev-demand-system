@@ -3,23 +3,10 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 from ..core.database import db_conn
 from ..schemas.experiments import CompareModelsResponse
-
-
-def ensure_experiment_columns(conn: sqlite3.Connection) -> None:
-    """幂等确保 forecast_runs 包含 status、data_version、spec_revision、config_json 列。"""
-    cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(forecast_runs)").fetchall()}
-    if "status" not in cols:
-        conn.execute("ALTER TABLE forecast_runs ADD COLUMN status TEXT NOT NULL DEFAULT 'private'")
-    if "data_version" not in cols:
-        conn.execute("ALTER TABLE forecast_runs ADD COLUMN data_version TEXT")
-    if "spec_revision" not in cols:
-        conn.execute("ALTER TABLE forecast_runs ADD COLUMN spec_revision TEXT")
-    if "config_json" not in cols:
-        conn.execute("ALTER TABLE forecast_runs ADD COLUMN config_json TEXT")
 
 
 def insert_experiment_run(
@@ -36,7 +23,6 @@ def insert_experiment_run(
     created_at: str,
     conn: sqlite3.Connection,
 ) -> int:
-    ensure_experiment_columns(conn)
     cur = conn.execute(
         """
         INSERT INTO forecast_runs(
@@ -193,7 +179,6 @@ def search_experiment_runs(
     limit = page_size or (200 if user["role"] == "admin" else 100)
     active = conn if conn is not None else db_conn()
     try:
-        ensure_experiment_columns(active)
         total = active.execute("SELECT count(*)" + sql, args).fetchone()[0]
         rows = active.execute(
             "SELECT f.*,u.username" + sql + " ORDER BY f.id DESC LIMIT ? OFFSET ?",
@@ -210,14 +195,7 @@ def search_experiment_runs(
             active.close()
 
 
-def query_experiment_runs_for_user(
-    user: Dict[str, object], conn: Optional[sqlite3.Connection] = None
-) -> List[Dict[str, object]]:
-    return search_experiment_runs(user, conn=conn)["items"]
-
-
 def get_experiment_run_by_id(run_id: int, conn: sqlite3.Connection) -> Optional[Dict[str, object]]:
-    ensure_experiment_columns(conn)
     row = conn.execute(
         "SELECT * FROM forecast_runs WHERE id=?",
         (run_id,),

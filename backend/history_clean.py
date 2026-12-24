@@ -2,7 +2,8 @@
 
 from collections import defaultdict
 from functools import lru_cache
-from .audit import ROOT, history_rows, load_json, filehash, BOOK, BASEHASH
+from .core.files import file_sha256
+from .audit import ROOT, history_rows, load_json, BOOK, BASEHASH
 from .may_reconcile import repair_history
 from .high_sales import apply as apply_sales, evidence_labels
 from .oweidata import digest, validate
@@ -74,7 +75,7 @@ def clean_month(rows):
 
 @lru_cache(maxsize=1)
 def baseline():
-    if filehash(BOOK) != BASEHASH:
+    if file_sha256(BOOK) != BASEHASH:
         raise ValueError("教师原表与核验版本不一致")
     buckets = defaultdict(list)
     for row in repair_history(history_rows()):

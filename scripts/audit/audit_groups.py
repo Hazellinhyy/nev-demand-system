@@ -4,12 +4,12 @@ import argparse, csv, json, base64
 from collections import Counter, defaultdict
 from pathlib import Path
 from scripts.paths import add_report_dir, report_path
+from backend.core.files import file_sha256
 from backend.audit import (
     ROOT,
     BASEHASH,
     BOOK,
     BUNDLE,
-    filehash,
     history_rows,
     load_json,
     csv_data,
@@ -68,7 +68,7 @@ def live(month, section):
 
 
 def original():
-    require(filehash(BOOK) == BASEHASH, "教师原始文件版本不匹配")
+    require(file_sha256(BOOK) == BASEHASH, "教师原始文件版本不匹配")
     buckets = defaultdict(list)
     for r in repair_history(history_rows()):
         buckets[r[0]].append(r)

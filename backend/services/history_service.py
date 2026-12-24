@@ -60,7 +60,9 @@ def current():
 def history_overview():
     root = current()
     data = json.loads((root / "facts.json").read_text(encoding="utf8"))
-    baseline = json.loads((BASE_DIR / "facts.json").read_text(encoding="utf8"))["clean"]
+    baseline = data["clean"] if root == BASE_DIR else json.loads(
+        (BASE_DIR / "facts.json").read_text(encoding="utf8")
+    )["clean"]
     return dict(
         data=data,
         baseline=baseline,

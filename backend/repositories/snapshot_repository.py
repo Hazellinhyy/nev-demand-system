@@ -144,3 +144,18 @@ def recent_by_actor(conn: sqlite3.Connection, actor: str) -> list[sqlite3.Row]:
         "WHERE origin=? ORDER BY id DESC LIMIT 10",
         (actor,),
     ).fetchall()
+
+
+def quality_counts(conn: sqlite3.Connection) -> tuple[int, int, int, int]:
+    """按同一快照统计隔离销量、最新隔离参数页、配置问题和有效配置。"""
+    row = conn.execute(
+        """
+        SELECT (SELECT COUNT(*) FROM ev_snapshots WHERE state='异常隔离'),
+               COALESCE(SUM(CASE WHEN status='异常隔离' THEN 1 ELSE 0 END), 0),
+               COALESCE(SUM(issue), 0),
+               (SELECT COUNT(*) FROM ah_active)
+        FROM ah_pages
+        WHERE id IN (SELECT MAX(id) FROM ah_pages GROUP BY sid)
+        """
+    ).fetchone()
+    return tuple(row)

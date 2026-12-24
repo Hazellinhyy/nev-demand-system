@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+from backend.core.files import file_sha256
 from backend.audit import (
     BASEHASH,
     BOOK,
@@ -16,7 +17,6 @@ from backend.audit import (
     compare,
     comparison_csv,
     csv_data,
-    filehash,
     load_json,
     match_models,
     stats,
@@ -27,7 +27,7 @@ from scripts.paths import RECHECKS, add_report_dir, directory_url, report_path
 
 
 def build(dest, report_dir=None):
-    assert filehash(BOOK) == BASEHASH
+    assert file_sha256(BOOK) == BASEHASH
     (dest / "live").mkdir(exist_ok=True, parents=True)
     live = {}
     for path in sorted(BUNDLE.glob("20??-??.json")):
@@ -87,8 +87,8 @@ def build(dest, report_dir=None):
         },
         newRows=len(new),
         pageTotal=len(page_log),
-        rawSHA256=filehash(BOOK),
-        specSHA256=filehash(BOOK.parent / "autohome_vehicle_specs.csv"),
+        rawSHA256=file_sha256(BOOK),
+        specSHA256=file_sha256(BOOK.parent / "autohome_vehicle_specs.csv"),
     )
     save_json(dest / "summary.json", meta)
     meta.update(

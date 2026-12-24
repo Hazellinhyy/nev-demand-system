@@ -3,7 +3,8 @@
 from collections import Counter
 from functools import lru_cache
 
-from .audit import BASEHASH, BOOK, BUNDLE, check_source, filehash, load_json, teacher
+from .core.files import file_sha256
+from .audit import BASEHASH, BOOK, BUNDLE, check_source, load_json, teacher
 from .oweidata import digest, validate
 
 MAY = "2026-05"
@@ -105,7 +106,7 @@ def prepare(ref, web):
 
 @lru_cache(maxsize=1)
 def certificate():
-    if filehash(BOOK) != BASEHASH:
+    if file_sha256(BOOK) != BASEHASH:
         raise ValueError("教师原始工作簿摘要变化")
     snap = load_json(BUNDLE / "2026-05.json")
     check_source(snap, MAY)

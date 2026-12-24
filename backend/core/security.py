@@ -25,10 +25,6 @@ def password_hash(password: str, salt: str) -> str:
     ).hex()
 
 
-# 向后兼容别名
-_password_hash = password_hash
-
-
 def verify_password(password: str, salt: str, expected_hash: str) -> bool:
     """常量时间比对密码哈希。"""
     return hmac.compare_digest(expected_hash, password_hash(password, salt))

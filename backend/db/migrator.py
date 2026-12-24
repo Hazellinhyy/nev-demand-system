@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 
+from ..core.database import db_conn
+from ..core.files import file_sha256
 from ..core.config import BACKUP_DIR, RESEARCH_DIR, UPDATES_DIR, get_db_file, get_upload_dir
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
@@ -39,15 +41,6 @@ _ALTER_ADD_COL_RE = re.compile(
     r"^ALTER\s+TABLE\s+([A-Za-z0-9_]+)\s+ADD\s+(?:COLUMN\s+)?([A-Za-z0-9_]+)\b",
     re.IGNORECASE,
 )
-
-
-def _open_conn(target: Optional[Path] = None) -> sqlite3.Connection:
-    path = Path(target) if target is not None else get_db_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=30.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout = 5000")
-    return conn
 
 
 def ensure_schema_migrations_table(conn: sqlite3.Connection) -> None:
@@ -111,7 +104,7 @@ def run_migrations(
     """按序幂等执行 backend/db/migrations/*.sql，每个版本在独立事务中提交，失败自动回滚。"""
     own_conn = not isinstance(conn_or_path, sqlite3.Connection)
     conn = (
-        _open_conn(conn_or_path)
+        db_conn(conn_or_path)
         if own_conn
         else conn_or_path  # type: ignore[assignment]
     )
@@ -177,7 +170,7 @@ def collect_table_counts(
     """统计数据库内各业务表的真实记录数，用于迁移前后与备份恢复核验。"""
     own_conn = not isinstance(conn_or_path, sqlite3.Connection)
     conn = (
-        _open_conn(conn_or_path)
+        db_conn(conn_or_path)
         if own_conn
         else conn_or_path  # type: ignore[assignment]
     )
@@ -200,7 +193,7 @@ def get_migration_status(
     db_path: Optional[Path] = None,
 ) -> Dict[str, object]:
     """查询当前数据库的 schema_migrations 版本记录与表行数摘要。"""
-    with closing(_open_conn(db_path)) as conn:
+    with closing(db_conn(db_path)) as conn:
         ensure_schema_migrations_table(conn)
         rows = conn.execute(
             "SELECT version, name, checksum, applied_at FROM schema_migrations ORDER BY version"
@@ -213,14 +206,6 @@ def get_migration_status(
         "migrations": applied,
         "table_counts": counts,
     }
-
-
-def _file_sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _inventory(directory: Path, key: str) -> list[dict]:
@@ -236,7 +221,7 @@ def _inventory(directory: Path, key: str) -> list[dict]:
                 items.append({
                     key: path.relative_to(directory).as_posix(),
                     "size_bytes": path.stat().st_size,
-                    "sha256": _file_sha256(path),
+                    "sha256": file_sha256(path),
                 })
     return items
 
@@ -245,7 +230,7 @@ def _verify_database(path: Path, manifest: dict) -> dict:
     """只读打开独立副本，核查物理完整性、表行数、数据库引用的上传文件。"""
     if path.is_symlink() or not path.is_file() or not path.stat().st_size:
         raise ValueError("备份数据库缺失、为空或为符号链接")
-    if _file_sha256(path) != manifest["db_sha256"] or path.stat().st_size != manifest["db_size_bytes"]:
+    if file_sha256(path) != manifest["db_sha256"] or path.stat().st_size != manifest["db_size_bytes"]:
         raise ValueError("备份数据库 SHA256 或大小校验失败")
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as conn:
         if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
@@ -335,7 +320,7 @@ def verify_backup_bundle(bundle_dir: Union[str, Path]) -> dict:
         raise ValueError("未知备份格式")
     if version == 2:
         checksum = bundle / "manifest.sha256"
-        if checksum.is_symlink() or not checksum.is_file() or checksum.read_text().strip() != _file_sha256(info):
+        if checksum.is_symlink() or not checksum.is_file() or checksum.read_text().strip() != file_sha256(info):
             raise ValueError("备份清单摘要不符")
     elif ("research" in manifest or (bundle / "manifest.sha256").exists()
           or "research_releases" in manifest["table_counts"]):
@@ -395,7 +380,7 @@ def create_backup_bundle(
             "bundle_dir": str(final),
             "source_db": str(db),
             "db_file": "system.db",
-            "db_sha256": _file_sha256(snapshot),
+            "db_sha256": file_sha256(snapshot),
             "db_size_bytes": snapshot.stat().st_size,
             "table_counts": counts,
         }
@@ -405,7 +390,7 @@ def create_backup_bundle(
                 shutil.copytree(folder, temporary / kind, symlinks=True)
         info = temporary / "manifest.json"
         info.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        (temporary / "manifest.sha256").write_text(_file_sha256(info), encoding="ascii")
+        (temporary / "manifest.sha256").write_text(file_sha256(info), encoding="ascii")
         verify_backup_bundle(temporary)
         os.replace(temporary, final)
         return manifest

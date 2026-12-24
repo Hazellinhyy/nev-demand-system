@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import hashlib
-from functools import lru_cache
-from pathlib import Path
 from typing import Any, Dict, List
 
-from ..audit import BASEHASH
 from ..core.config import get_sales_file, get_specs_file
 from ..core.database import db_conn
+from ..core.files import cached_sha256
 from ..core.version_context import ACTIVE
+from ..repositories.snapshot_repository import quality_counts
 from .market_service import (
     UNRESOLVED,
     data_label,
@@ -21,50 +19,15 @@ from .market_service import (
 )
 
 
-@lru_cache(maxsize=4)
-def _file_sha256_prefix(path_str: str, mtime_ns: int) -> str:
-    return hashlib.sha256(Path(path_str).read_bytes()).hexdigest()
-
-
 def _query_isolation_and_conflict_stats() -> Dict[str, Any]:
     """从 SQLite 快照表与参数表读取真实的异常隔离与身份冲突统计。"""
-    isolated_sales_snapshots = 0
-    isolated_spec_pages = 0
-    spec_issue_count = 0
-    active_spec_count = 0
-    try:
-        with db_conn() as conn:
-            tables = {
-                str(r[0])
-                for r in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                ).fetchall()
-            }
-            if "ev_snapshots" in tables:
-                isolated_sales_snapshots = int(
-                    conn.execute(
-                        "SELECT COUNT(*) FROM ev_snapshots WHERE state='异常隔离'"
-                    ).fetchone()[0]
-                )
-            if "ah_pages" in tables:
-                row = conn.execute(
-                    """
-                    SELECT
-                        COALESCE(SUM(CASE WHEN status='异常隔离' THEN 1 ELSE 0 END), 0),
-                        COALESCE(SUM(issue), 0)
-                    FROM ah_pages
-                    WHERE id IN (SELECT MAX(id) FROM ah_pages GROUP BY sid)
-                    """
-                ).fetchone()
-                if row:
-                    isolated_spec_pages = int(row[0] or 0)
-                    spec_issue_count = int(row[1] or 0)
-            if "ah_active" in tables:
-                active_spec_count = int(
-                    conn.execute("SELECT COUNT(*) FROM ah_active").fetchone()[0]
-                )
-    except Exception:
-        pass
+    with db_conn() as conn:
+        (
+            isolated_sales_snapshots,
+            isolated_spec_pages,
+            spec_issue_count,
+            active_spec_count,
+        ) = quality_counts(conn)
 
     total_evaluated = active_spec_count + spec_issue_count
     pass_rate = (
@@ -159,7 +122,7 @@ def get_data_quality() -> dict:
     sales_file = get_sales_file()
     specs_file = get_specs_file()
     specs_sha = (
-        _file_sha256_prefix(str(specs_file), specs_file.stat().st_mtime_ns)
+        cached_sha256(specs_file)
         if specs_file.is_file()
         else "未知"
     )
@@ -168,7 +131,7 @@ def get_data_quality() -> dict:
         "data_label": data_label(),
         "cutoff_month": sales_end,
         "sales_source_file": sales_file.name,
-        "sales_source_sha256": BASEHASH,
+        "sales_source_sha256": cached_sha256(sales_file) if sales_file.is_file() else "未知",
         "specs_source_file": specs_file.name,
         "specs_source_sha256": specs_sha,
         "added_months": added_months if ACTIVE.get() == "extended" else [],
@@ -221,7 +184,7 @@ def get_data_quality() -> dict:
             "按车型取最近连续月份建模，缺月不补零。新能源计数限于参数表可归类的样本。",
             "油电并存的车系单列待核验。历史同销量缺项已按月核对，同月同厂商的不同编号分列。排名为清洗后的顺序。",
         ],
-        # 阶段 7 扩展客观指标与旧版前端兼容别名
+        # 客观指标与旧版前端兼容别名
         "month_range": [sales_start, sales_end],
         "month_count": sales_months,
         "unique_vehicles": sales_vehicles,

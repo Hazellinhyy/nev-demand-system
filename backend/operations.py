@@ -18,6 +18,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from .core import config as cfg
+from .core.files import file_sha256
 from .db import migrator
 
 HOST = "127.0.0.1"
@@ -94,7 +95,7 @@ def _check() -> bool:
     ):
         if not path.is_file() or not path.stat().st_size:
             raise FileNotFoundError(f"找不到有效数据文件：{path}")
-        if path.resolve() == original.resolve() and migrator._file_sha256(path) != digest:
+        if path.resolve() == original.resolve() and file_sha256(path) != digest:
             raise ValueError(f"基线数据摘要不匹配：{path}")
     for file in (cfg.FRONTEND / "index.html", cfg.ROOT / "evidence/full/能源证据.csv",
                  cfg.ROOT / "evidence/full/在售配置快照.jsonl.gz"):

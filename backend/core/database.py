@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import List, Optional
+from typing import Optional
 
 from .config import get_db_file
 
@@ -15,10 +15,3 @@ def db_conn(db_path: Optional[Path] = None) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 5000")
     return conn
-
-
-def init_db(db_path: Optional[Path] = None) -> List[str]:
-    """通过增量迁移执行器幂等初始化或升级全部业务表，并记录 schema_migrations 版本。"""
-    from ..db.migrator import run_migrations
-
-    return run_migrations(db_path)

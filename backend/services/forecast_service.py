@@ -21,21 +21,26 @@ from .market_service import (
 )
 
 
-def _series_for_vehicle(vehicle: str, energy_type: Optional[str]) -> pd.Series:
+def _vehicle_rows(vehicle: str, energy_type: Optional[str]) -> pd.DataFrame:
     d = filtered_sales(energy_type)
     d = d[d.vehicle.eq(query_name(vehicle))]
     if d.empty:
         raise HTTPException(
             404, "没有找到该车型在当前能源类型筛选下的销量记录"
         )
-    return extract_last_contiguous_series(d)
+    return d
+
+
+def _series_for_vehicle(vehicle: str, energy_type: Optional[str]) -> pd.Series:
+    return extract_last_contiguous_series(_vehicle_rows(vehicle, energy_type))
 
 
 def observation_log(vehicle: str, energy_type: Optional[str], series: pd.Series) -> list[dict]:
-    d = filtered_sales(energy_type)
-    d = d[
-        d.vehicle.eq(query_name(vehicle)) & d.month.isin(series.index)
-    ].sort_values(["month", "rank"])
+    return _observations(_vehicle_rows(vehicle, energy_type), series)
+
+
+def _observations(rows: pd.DataFrame, series: pd.Series) -> list[dict]:
+    d = rows[rows.month.isin(series.index)].sort_values(["month", "rank"])
     return [
         {
             "月份": r.month.strftime("%Y-%m"),
@@ -59,13 +64,8 @@ def get_forecast(
     horizon: int = 6,
     energy_type: Optional[str] = None,
 ) -> dict:
-    d = filtered_sales(energy_type)
-    d = d[d.vehicle.eq(query_name(vehicle))]
-    if d.empty:
-        raise HTTPException(
-            404, "没有找到该车型在当前能源类型筛选下的销量记录"
-        )
-    series = _series_for_vehicle(vehicle, energy_type)
+    d = _vehicle_rows(vehicle, energy_type)
+    series = extract_last_contiguous_series(d)
     scope = time_scope(series)
     if scope["stale"]:
         raise HTTPException(409, scope["date_note"] + "请进入算法对比查看回测。")
@@ -80,13 +80,9 @@ def get_forecast(
         periods=horizon,
         freq="MS",
     )
-    obs = observation_log(vehicle, energy_type, series)
-    maker_name = str(d.iloc[-1]["maker"]) if not d.empty else "-"
-    resolved_energy = (
-        str(energy_type)
-        if energy_type
-        else (str(d.iloc[-1]["energy_type"]) if not d.empty else "新能源汽车")
-    )
+    obs = _observations(d, series)
+    maker_name = str(d.iloc[-1]["maker"])
+    resolved_energy = str(energy_type or d.iloc[-1]["energy_type"])
     return {
         "vehicle": vehicle,
         "maker": maker_name,

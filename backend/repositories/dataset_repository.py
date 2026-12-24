@@ -17,21 +17,35 @@ SOURCE_CATEGORIES: Dict[str, str] = {
 USAGE_SCOPE_TEXT = "上传归档待字段映射，不自动覆盖系统基线分析数据源"
 
 
-def ensure_dataset_columns(conn: sqlite3.Connection) -> None:
-    """幂等确保 datasets 表包含 sha256、source_type、columns_json、reviewed_by、reviewed_at 字段。"""
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(datasets)").fetchall()}
-    if "sha256" not in cols:
-        conn.execute("ALTER TABLE datasets ADD COLUMN sha256 TEXT")
-    if "source_type" not in cols:
-        conn.execute(
-            "ALTER TABLE datasets ADD COLUMN source_type TEXT NOT NULL DEFAULT '上传归档'"
-        )
-    if "columns_json" not in cols:
-        conn.execute("ALTER TABLE datasets ADD COLUMN columns_json TEXT")
-    if "reviewed_by" not in cols:
-        conn.execute("ALTER TABLE datasets ADD COLUMN reviewed_by TEXT")
-    if "reviewed_at" not in cols:
-        conn.execute("ALTER TABLE datasets ADD COLUMN reviewed_at TEXT")
+def get_dataset(conn: sqlite3.Connection, dataset_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        """SELECT d.*,u.username FROM datasets d
+           LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.id=?""",
+        (dataset_id,),
+    ).fetchone()
+
+
+def find_uploaded_copy(
+    conn: sqlite3.Connection, user_id: int, digest: str, source_type: str
+) -> sqlite3.Row | None:
+    return conn.execute(
+        """SELECT * FROM datasets WHERE uploaded_by=? AND sha256=? AND source_type=?
+           ORDER BY id LIMIT 1""",
+        (user_id, digest, source_type),
+    ).fetchone()
+
+
+def set_review_status(
+    conn: sqlite3.Connection, dataset_id: int, status: str, reviewer: str, reviewed_at: str
+) -> None:
+    conn.execute(
+        "UPDATE datasets SET status=?,reviewed_by=?,reviewed_at=? WHERE id=?",
+        (status, reviewer, reviewed_at, dataset_id),
+    )
+
+
+def delete_dataset(conn: sqlite3.Connection, dataset_id: int) -> None:
+    conn.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
 
 
 def insert_dataset(
@@ -48,7 +62,6 @@ def insert_dataset(
     columns: List[str],
     conn: sqlite3.Connection,
 ) -> int:
-    ensure_dataset_columns(conn)
     cur = conn.execute(
         """
         INSERT INTO datasets(
@@ -75,7 +88,6 @@ def insert_dataset(
 
 def list_datasets_rows() -> List[Dict[str, object]]:
     with db_conn() as conn:
-        ensure_dataset_columns(conn)
         rows = conn.execute(
             """
             SELECT d.id,d.original_name,d.file_type,d.size_bytes,d.uploaded_at,

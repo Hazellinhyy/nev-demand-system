@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import hashlib
 import hmac
 import json
 import secrets
 from datetime import datetime, timezone
-from functools import lru_cache
-from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -17,6 +14,7 @@ from pydantic import ValidationError
 
 from ..core.config import get_sales_file
 from ..core.database import db_conn
+from ..core.files import cached_sha256
 from ..core.version_context import get_active_version
 from ..domain import forecasting
 from ..domain.forecasting import ALGORITHM_NAMES
@@ -56,11 +54,6 @@ def _comparison_fields(value: dict) -> dict:
     )
 
 
-@lru_cache(maxsize=4)
-def _file_digest(path: Path, mtime_ns: int) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _capture_inputs(vehicle: str, horizon: int, energy_type: Optional[str]) -> dict:
     series = _series_for_vehicle(vehicle, energy_type)
     scope = time_scope(series)
@@ -71,7 +64,7 @@ def _capture_inputs(vehicle: str, horizon: int, energy_type: Optional[str]) -> d
         series.index.max() + pd.offsets.MonthBegin(1), periods=horizon, freq="MS"
     )
     sales_file = get_sales_file()
-    digest = _file_digest(sales_file, sales_file.stat().st_mtime_ns)
+    digest = cached_sha256(sales_file)
     base_end = get_raw_sales().month.max().strftime("%Y-%m")
     inputs = {
         "version": data_label(),
@@ -114,7 +107,10 @@ def _evaluate(inputs: dict) -> dict:
             issues = []
             pred = forecasting._predict_named(train, test_size, name, issues)
             metrics = forecasting._metrics(actual, pred)
-            future = [] if inputs["stale"] else forecasting._predict_named(values, inputs["horizon"], name, issues)
+            future = (
+                [] if inputs["stale"]
+                else forecasting._predict_named(values, inputs["horizon"], name, issues)
+            )
             results.append(
                 {
                     "algorithm": name,

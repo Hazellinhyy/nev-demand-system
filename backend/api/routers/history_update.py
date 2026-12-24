@@ -31,5 +31,7 @@ def download(idx: int, user=ADMIN):
         path = download_path(idx)
     except IndexError as exc:
         raise HTTPException(404, str(exc)) from exc
-    media_type = None if path.suffix == ".html" or path.name == CLEAN else "application/octet-stream"
+    media_type = (
+        None if path.suffix == ".html" or path.name == CLEAN else "application/octet-stream"
+    )
     return FileResponse(path, filename=path.name, media_type=media_type)

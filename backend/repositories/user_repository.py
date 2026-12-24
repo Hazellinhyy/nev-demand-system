@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
@@ -11,25 +12,6 @@ ROLE_DESCRIPTIONS: Dict[str, str] = {
     "analyst": "业务分析师：可执行单车型预测、多算法对比实验、实验报告导出及数据集上传",
     "viewer": "普通查看用户：可浏览公开市场概览、月度趋势、车系排行与已发布的实验成果",
 }
-
-
-def ensure_audit_table(conn: sqlite3.Connection) -> None:
-    """确保 audit_logs 表在任何测试或运行期数据库实例中均存在。"""
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS audit_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            actor_id INTEGER,
-            actor_username TEXT NOT NULL,
-            action TEXT NOT NULL,
-            target_type TEXT NOT NULL,
-            target_id TEXT NOT NULL,
-            result TEXT NOT NULL,
-            detail TEXT,
-            created_at TEXT NOT NULL
-        )
-        """
-    )
 
 
 def record_audit_log(
@@ -44,43 +26,13 @@ def record_audit_log(
 ) -> int:
     """持久化记录关键业务操作审计日志。"""
     now_iso = datetime.now(timezone.utc).isoformat()
-    if conn is not None:
-        ensure_audit_table(conn)
-        cur = conn.execute(
+    with (nullcontext(conn) if conn is not None else db_conn()) as active:
+        cur = active.execute(
             """
             INSERT INTO audit_logs(actor_id,actor_username,action,target_type,target_id,result,detail,created_at)
             VALUES(?,?,?,?,?,?,?,?)
             """,
-            (
-                actor_id,
-                actor_username,
-                action,
-                target_type,
-                str(target_id),
-                result,
-                detail,
-                now_iso,
-            ),
-        )
-        return int(cur.lastrowid)
-
-    with db_conn() as local_conn:
-        ensure_audit_table(local_conn)
-        cur = local_conn.execute(
-            """
-            INSERT INTO audit_logs(actor_id,actor_username,action,target_type,target_id,result,detail,created_at)
-            VALUES(?,?,?,?,?,?,?,?)
-            """,
-            (
-                actor_id,
-                actor_username,
-                action,
-                target_type,
-                str(target_id),
-                result,
-                detail,
-                now_iso,
-            ),
+            (actor_id, actor_username, action, target_type, str(target_id), result, detail, now_iso),
         )
         return int(cur.lastrowid)
 
@@ -88,7 +40,6 @@ def record_audit_log(
 def list_audit_logs(limit: int = 100) -> List[Dict[str, object]]:
     """按时间倒序查询系统操作审计日志。"""
     with db_conn() as conn:
-        ensure_audit_table(conn)
         rows = conn.execute(
             "SELECT id,actor_id,actor_username,action,target_type,target_id,result,detail,created_at FROM audit_logs ORDER BY id DESC LIMIT ?",
             (int(limit),),
@@ -122,21 +73,28 @@ def create_first_or_default_user(
     return uid, role
 
 
-def get_user_by_username(username: str) -> Optional[Dict[str, object]]:
-    with db_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM users WHERE username=?", (username,)
-        ).fetchone()
-    return dict(row) if row else None
+def get_user_by_username(conn: sqlite3.Connection, username: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
 
 
-def get_user_by_id(user_id: int) -> Optional[Dict[str, object]]:
-    with db_conn() as conn:
-        row = conn.execute(
-            "SELECT id,username,role,is_active,created_at FROM users WHERE id=?",
-            (user_id,),
-        ).fetchone()
-    return dict(row) if row else None
+def get_user_by_id(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT id,username,role,is_active,created_at FROM users WHERE id=?", (user_id,)
+    ).fetchone()
+
+
+def count_enabled_admins(conn: sqlite3.Connection) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM users WHERE role='admin' AND is_active=1"
+    ).fetchone()[0]
+
+
+def set_user_access(conn: sqlite3.Connection, user_id: int, role: str, active: int) -> None:
+    conn.execute(
+        "UPDATE users SET role=?,is_active=? WHERE id=?", (role, active, user_id)
+    )
+    if not active:
+        conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
 
 
 def list_all_users() -> List[Dict[str, object]]:

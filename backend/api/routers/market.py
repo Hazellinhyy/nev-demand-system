@@ -8,7 +8,6 @@ from ...schemas.market import (
     EnergyDistributionResponse,
     FiltersResponse,
     MonthlySeriesResponse,
-    OverviewResponse,
     TopVehiclesResponse,
     VehiclesListResponse,
     VersionsResponse,

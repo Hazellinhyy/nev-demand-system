@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from typing import Optional
@@ -8,7 +7,8 @@ from typing import Optional
 import pandas as pd
 from fastapi import HTTPException
 
-from ..audit import BASEHASH, filehash
+from ..core.files import file_sha256
+from ..audit import BASEHASH
 from ..core.config import DATA, ROOT, get_sales_file, get_specs_file
 from ..core.version_context import ACTIVE
 from ..energy import label, series_key as clean_name
@@ -30,7 +30,7 @@ SALES_COLUMNS = [
 
 def _is_teacher_source() -> bool:
     path = get_sales_file()
-    return path.is_file() and filehash(path) == BASEHASH
+    return path.is_file() and file_sha256(path) == BASEHASH
 
 
 USING_TEACHER = _is_teacher_source()
@@ -74,7 +74,7 @@ def load_data():
         expected = json.loads(
             (ROOT / "evidence/full/facts.json").read_text(encoding="utf8")
         )["clean"]["sha256"]
-        if hashlib.sha256(specs_file.read_bytes()).hexdigest() != expected:
+        if file_sha256(specs_file) != expected:
             raise RuntimeError("分析主表摘要不匹配，请检查清洗文件")
     if USING_TEACHER:
         sales = pd.DataFrame(baseline(), columns=SALES_COLUMNS)

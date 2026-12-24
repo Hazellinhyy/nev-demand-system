@@ -1,7 +1,6 @@
 """对原表和公开榜单做逐排名核验。截图样本永远不能触发入库。"""
 
 import csv
-import hashlib
 import json
 import re
 from collections import Counter
@@ -18,10 +17,6 @@ BUNDLE = ROOT / "evidence" / "live"
 RAW = ROOT / "data" / "raw"
 BOOK = RAW / "monthly_vehicle_sales.xlsx"
 BASEHASH = "64ba1f070cad43db45c2786d34e82c0af1d510603947f649a8994b2976b7813d"
-
-
-def filehash(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def load_json(path):

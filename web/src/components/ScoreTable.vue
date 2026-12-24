@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { fmt } from '../api/view'
-defineProps<{ rows: Record<string, any>[] }>()
-const percent = (x?: number) => x == null ? '—' : fmt(100*x, 2)+'%'
+import type { Score } from '../api/research'
+defineProps<{ rows: Score[] }>()
+const percent = (x?: number | null) => x == null ? '—' : fmt(100*x, 2)+'%'
 </script>
 
 <template>

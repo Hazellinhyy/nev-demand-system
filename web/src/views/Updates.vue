@@ -10,24 +10,23 @@ import Modal from '../components/Modal.vue'
 import SpecCenter from '../components/SpecCenter.vue'
 import History from '../components/History.vue'
 
-interface Task {
-  id: number; label: string; kind: string; state: string; can_retry: boolean; can_resume: boolean
-}
+import type { Task, TaskDetail, SystemStatus, UpdateSummary } from '../api/updates'
+
 const base = '/api/update-center'
 const history = useRoute().path === '/history'
 const session = useSession()
-const { data: d, loading, error, load } = useLoad()
-const { data: system, error: statusError, load: status } = useLoad()
-const { data: details, loading: reading, error: detailError, load: detail, reset } = useLoad()
+const { data: d, loading, error, load } = useLoad<UpdateSummary>()
+const { data: system, error: statusError, load: status } = useLoad<SystemStatus>()
+const { data: details, loading: reading, error: detailError, load: detail, reset } = useLoad<TaskDetail>()
 const { problem, busy, perform } = useAction()
 const interval = ref(168)
 const enabled = ref(false)
 const selected = ref<number>()
 const revision = ref(0)
-const running = computed(() => d.value?.busy || d.value?.runs.some((r: Task) => r.state === '运行中'))
+const running = computed(() => d.value?.busy || d.value?.runs.some(r => r.state === '运行中'))
 const locked = computed(() => busy.value || running.value || !d.value || !!error.value)
-const active = computed<Task | undefined>(() => d.value?.runs.find((r: Task) => r.state === '运行中'))
-const stoppable = computed(() => active.value && ['full','sweep'].includes(active.value.kind))
+const active = computed<Task | undefined>(() => d.value?.runs.find(r => r.state === '运行中'))
+const stoppable = computed(() => active.value && ['full','sweep'].includes(active.value.kind || ''))
 const files = [
   ['5 月 · 按排名','compare.csv?mode=rank'], ['5 月 · 按车型','compare.csv?mode=model'], ['5 月 · 固化核验','compare.csv?mode=release'],
   ['全部月销量','history.csv'], ['新能源月销量','nev-history.csv'], ['历史复核分组','historical-groups.csv'],
@@ -60,7 +59,7 @@ async function refresh(poll = false) {
     initialized = true
   } else if (!poll || !running.value) {
     revision.value++
-    void session.updateConfig()
+    void session.updateConfig(d.value.versions)
   }
   if (!history) void checkStatus()
   if (selected.value) void task()
@@ -69,7 +68,7 @@ async function refresh(poll = false) {
 onScopeDispose(() => { disposed = true; window.clearTimeout(timer) })
 function command(path: string) {
   return perform(async () => {
-    const result = await post(base + path)
+    const result = await post<{id?: number; message?: string}>(base + path)
     close()
     session.notify(result.message || ('已提交任务 #' + result.id), 'success')
     await refresh()

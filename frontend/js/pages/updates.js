@@ -1,5 +1,6 @@
 import { $, esc, fmt, renderStatusBadge, showToast } from "../components/dom.js";
 import { downloadWithAuth, request } from "../api/client.js";
+import { renderVersions } from "./dashboard.js";
 import { hasRole } from "../auth/session.js";
 
 let pollTimer = null;
@@ -68,6 +69,7 @@ export async function loadSystemStatus() {
 export async function loadUpdates() {
   if (!hasRole("admin")) return;
   const d = await request("/api/update-center/summary");
+  if (d.versions) renderVersions(d.versions);
   const runs = d.runs || d.jobs || [];
   const snapshots = d.snapshots || d.items || [];
 
@@ -279,7 +281,7 @@ export async function runUpdateJob(kind, body = null) {
     await request(url, {
       method: "POST",
     });
-    await Promise.all([loadUpdates(), loadSpecPages(specPage)]);
+    await Promise.all([loadUpdates(), loadSpecPages(kind === "transfer" ? 1 : specPage)]);
   } catch (e) {
     if ($("updateMsg")) {
       $("updateMsg").className = "message error";

@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { fmt, pct } from '../api/view'
 
-type Row = Record<string, any>
-const props = defineProps<{months: Row[]}>()
+import type { Month } from '../api/research'
+const props = defineProps<{months: Month[]}>()
 const selected = ref('')
 watch(() => props.months, rows => { selected.value = rows.at(-1)?.month || '' }, { immediate: true })
 const record = computed(() => props.months.find(r => r.month === selected.value))

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, ChevronRight, Search } from '@lucide/vue'
+import { useVehicleSearch, type Vehicle } from '../api/market'
 import { api, query } from '../api'
 import { fmt, pct, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
@@ -15,9 +16,7 @@ interface Overview {
 }
 interface Monthly { labels: string[]; values: number[] }
 interface Distribution { labels: string[]; sales: number[]; vehicles: number[] }
-interface Vehicle { vehicle: string; maker: string; energy_type: string }
 interface Leader extends Vehicle { price_range: string; sales: number }
-interface Candidate extends Vehicle { latest_month: string; total_sales: number; latest_sales: number }
 
 const session = useSession()
 const analysis = useRoute().path === '/analysis'
@@ -25,7 +24,7 @@ const { energy } = session
 const params = query({energy_type: energy})
 const { load, loading, error, data } = useLoad<{ overview: Overview; monthly: Monthly; dist: Distribution }>()
 const { load: loadTop, loading: topLoading, error: topError, data: top } = useLoad<{ month: string; items: Leader[] }>()
-const candidates = useLoad<{items: Candidate[]}>()
+const candidates = useVehicleSearch(energy)
 const start = ref('')
 const end = ref('')
 const month = ref('')
@@ -47,7 +46,7 @@ function refreshTop() {
   return loadTop('/api/top' + query({ month: month.value, energy_type: energy, limit: limit.value }))
 }
 function findVehicles() {
-  return candidates.load('/api/vehicles' + query({energy_type: energy, q: search.value.trim(), limit: 120}))
+  return candidates.search(search.value)
 }
 const metrics = computed(() => data.value?.overview)
 const bars = computed(() => {
@@ -183,7 +182,7 @@ if (analysis) void findVehicles()
         <header class="section-head">
           <h2>车系检索</h2>
           <form class="toolbar" @submit.prevent="findVehicles">
-            <input type="search" v-model="search" aria-label="查找车系" placeholder="输入车系或厂商">
+            <input type="search" v-model="search" aria-label="查找车系" placeholder="输入车系">
             <button><Search :size="15"/>检索</button>
           </form>
         </header>

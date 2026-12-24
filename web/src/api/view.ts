@@ -4,14 +4,14 @@ import { api, message } from '.'
 export const fmt = (n: number | null | undefined, digits = 3) =>
   n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('zh-CN', { maximumFractionDigits: digits })
 export const pct = (n: number | null | undefined) => n == null ? '—' : fmt(n) + '%'
-export function size(n?: number) {
+export function size(n?: number | null) {
   if (n == null) return '未采集'
   if (!n) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)))
   return fmt(n / 1024 ** i, 2) + ' ' + units[i]
 }
-export function dateTime(value?: string) {
+export function dateTime(value?: string | null) {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.valueOf())) return value
@@ -19,7 +19,7 @@ export function dateTime(value?: string) {
 }
 
 // 每个视图请求保留自己的取消句柄，切页或改变筛选时丢弃迟到的结果。
-export function useLoad<T = any>() {
+export function useLoad<T>() {
   const data = shallowRef<T>()
   const loading = ref(false)
   const error = ref('')

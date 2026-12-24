@@ -3,21 +3,25 @@ import { ref } from 'vue'
 import { RefreshCw } from '@lucide/vue'
 import { patch } from '../api'
 import { dateTime, useAction, useLoad } from '../api/view'
-import { roleName, useSession } from '../stores/session'
+import { roleName, useSession, type User } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
 
-interface User { id: number; username: string; role: string; is_active: boolean; created_at: string }
+interface Account extends User { is_active: boolean; created_at: string }
+interface AuditLog {
+  id: number; actor_username: string; action: string; target_type: string; target_id: string
+  result: string; detail: string | null; created_at: string
+}
 const session = useSession()
-const { data, loading, error, load } = useLoad<{items: User[]; roles: string[]; role_descriptions: Record<string,string>}>()
-const { data: logs, loading: waiting, error: auditError, load: audit } = useLoad()
+const { data, loading, error, load } = useLoad<{items: Account[]; roles: User['role'][]; role_descriptions: Record<string,string>}>()
+const { data: logs, loading: waiting, error: auditError, load: audit } = useLoad<{total: number; items: AuditLog[]}>()
 const { busy, problem, perform } = useAction()
-const roles = ref<Record<number,string>>({})
+const roles = ref<Record<number, User['role']>>({})
 const refreshLogs = () => audit('/api/admin/audit-logs?limit=100')
 async function refresh() {
   await Promise.all([load('/api/admin/users'), refreshLogs()])
   roles.value = Object.fromEntries(data.value?.items.map(u => [u.id, u.role]) || [])
 }
-function update(u: User, toggle = false) {
+function update(u: Account, toggle = false) {
   const action = toggle ? (u.is_active ? '停用' : '启用') : '调整为' + roleName[roles.value[u.id]]
   if (!confirm('用户「' + u.username + '」将' + action + '，确认继续？')) return
   return perform(async () => {

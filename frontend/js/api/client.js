@@ -80,7 +80,7 @@ export async function request(url, options = {}) {
     }
     return data;
   } finally {
-    if (cancelKey) {
+    if (cancelKey && pendingControllers.get(cancelKey)?.signal === signal) {
       pendingControllers.delete(cancelKey);
     }
   }

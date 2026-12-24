@@ -74,7 +74,7 @@ watch(() => session.user, () => {
             <option v-for="t in (session.filters.length ? session.filters : [session.energy])" :key="t">{{ t }}</option>
           </select>
         </div>
-        <p v-if="session.configError" class="error">版本信息读取失败 · {{ session.configError }} <button @click="session.updateConfig">重试</button></p>
+        <p v-if="session.configError" class="error">版本信息读取失败 · {{ session.configError }} <button @click="session.updateConfig()">重试</button></p>
         <RouterView v-if="allowed(route.meta.access)" :key="[route.path, session.version, session.user?.id, session.user?.role, showEnergy && session.energy].join('-')" />
       </main>
     </div>

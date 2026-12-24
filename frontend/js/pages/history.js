@@ -1,8 +1,7 @@
 import { $, esc, fmt, showToast } from "../components/dom.js";
 import { fileWithAuth, request } from "../api/client.js";
 import { hasRole } from "../auth/session.js";
-import { loadVersions } from "./dashboard.js";
-import { loadSpecPages, runUpdateJob } from "./updates.js";
+import { runUpdateJob } from "./updates.js";
 
 let historyInitialized = false;
 
@@ -139,7 +138,7 @@ export function initHistoryModule() {
         "正在将在售配置快照重新投递并校验至参数中心…";
     }
     await runUpdateJob("transfer", {});
-    await Promise.all([loadHistoryCenter(), loadSpecPages(1), loadVersions()]);
+    await loadHistoryCenter();
   });
 
   const modal = $("historyModal");

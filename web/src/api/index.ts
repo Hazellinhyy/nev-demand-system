@@ -31,15 +31,15 @@ export async function request(url: string, options: RequestInit = {}): Promise<R
   return res
 }
 
-export async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
+export async function api<T = unknown>(url: string, options?: RequestInit): Promise<T> {
   const response = await request(url, options)
   return response.status === 204 ? undefined as T : response.json()
 }
 
-export const post = <T = any>(url: string, body?: unknown) =>
+export const post = <T = unknown>(url: string, body?: unknown) =>
   api<T>(url, { method: 'POST', body: JSON.stringify(body) })
 
-export const patch = <T = any>(url: string, body: unknown) =>
+export const patch = <T = unknown>(url: string, body: unknown) =>
   api<T>(url, { method: 'PATCH', body: JSON.stringify(body) })
 
 export async function download(url: string, filename: string) {

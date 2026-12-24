@@ -2,15 +2,16 @@
 import { computed, ref, watch } from 'vue'
 import { download, query } from '../api'
 import { dateTime, fmt, useAction, useLoad } from '../api/view'
+import type { CatalogEntry, SpecDetail, SpecPage, UpdateSummary } from '../api/updates'
 import Feedback from './Feedback.vue'
 import Modal from './Modal.vue'
 
-const props = defineProps<{ stats: Record<string,any>; autohome: Record<string,any>; locked: boolean; revision: number }>()
+const props = defineProps<{ stats: UpdateSummary['parameters']; autohome: UpdateSummary['autohome']; locked: boolean; revision: number }>()
 const emit = defineEmits<{ run: [kind:string, params?:Record<string, unknown>] }>()
 const base = '/api/update-center/autohome'
-const { data, loading, error, load } = useLoad()
-const { data: catalog, loading: looking, error: lookupError, load: lookup } = useLoad()
-const { data: detail, loading: reading, error: checkError, load: inspect, reset } = useLoad()
+const { data, loading, error, load } = useLoad<{filtered: number; items: SpecPage[]}>()
+const { data: catalog, loading: looking, error: lookupError, load: lookup } = useLoad<CatalogEntry[]>()
+const { data: detail, loading: reading, error: checkError, load: inspect, reset } = useLoad<SpecDetail>()
 const { busy, problem, perform } = useAction()
 const keyword = ref('')
 const sid = ref('')

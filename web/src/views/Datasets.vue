@@ -4,12 +4,13 @@ import { Upload, RefreshCw } from '@lucide/vue'
 import { api, patch } from '../api'
 import { dateTime, fmt, pct, size, useAction, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
+import type { DatasetList, DatasetDetail } from '../api/datasets'
 import Feedback from '../components/Feedback.vue'
 import Modal from '../components/Modal.vue'
 
 const session = useSession()
-const { data, loading, error, load } = useLoad()
-const { data: item, loading: checking, error: checkError, load: inspect, reset } = useLoad()
+const { data, loading, error, load } = useLoad<DatasetList>()
+const { data: item, loading: checking, error: checkError, load: inspect, reset } = useLoad<DatasetDetail>()
 const { busy, problem, perform } = useAction()
 const fileInput = ref<HTMLInputElement>()
 const selected = ref<number>()
@@ -33,7 +34,7 @@ function upload() {
   body.append('file', file)
   note.value = ''
   return perform(async () => {
-    const result = await api('/api/datasets/upload', { method: 'POST', body })
+    const result = await api<{id: number; original_name: string; usage_note: string}>('/api/datasets/upload', { method: 'POST', body })
     if (fileInput.value) fileInput.value.value = ''
     note.value = result.original_name + ' · ' + result.usage_note
     await Promise.all([refresh(), show(result.id)])
@@ -43,14 +44,14 @@ function review(decision: 'approve'|'reject') {
   const id = selected.value
   if (!id || !confirm('确定' + (decision === 'approve' ? '通过' : '驳回') + '归档 #' + id + ' 的审核？')) return
   return perform(async () => {
-    const result = await patch('/api/admin/datasets/' + id + '/review', { decision })
+    const result = await patch<{status: string; note: string}>('/api/admin/datasets/' + id + '/review', { decision })
     note.value = result.status + ' · ' + result.note
     await Promise.all([refresh(), selected.value === id && detail()])
   })
 }
 function remove() {
   const id = selected.value
-  if (!id || !confirm('永久删除 #' + id + '「' + item.value.original_name + '」的归档和上传文件？此操作无法撤销。')) return
+  if (!id || !item.value || !confirm('永久删除 #' + id + '「' + item.value.original_name + '」的归档和上传文件？此操作无法撤销。')) return
   return perform(async () => {
     await api('/api/datasets/' + id, { method: 'DELETE' })
     close()

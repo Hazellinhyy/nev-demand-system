@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { BatteryCharging, ChartLine, Play, Save } from '@lucide/vue'
 import { api, post, message, query } from '../api'
 import { fmt } from '../api/view'
@@ -7,18 +7,9 @@ import { useSession } from '../stores/session'
 import MonthlyEvidence from '../components/MonthlyEvidence.vue'
 import LineChart from '../components/LineChart.vue'
 import ScoreTable from '../components/ScoreTable.vue'
+import type { Overview, Release, Result } from '../api/research'
 
-type Row = Record<string, any>
 type Mode = 'rolling' | 'battery'
-interface Overview {
-  books: Row[]; methods: string[]; releases: Row[]; digest:string
-  supplement_count:number; version:string; checked:string
-}
-interface Result {
-  id:number|null; as_of:string; protocol:string; parameters:Row
-  series:Row[]; scores:Row[]; later:Row[]; vehicles:Row[]
-  details:Row[]; events:Row[]; reference:Row[]
-}
 const session = useSession()
 const mode = ref<Mode>('rolling')
 const battery = computed(() => mode.value === 'battery')
@@ -31,9 +22,9 @@ const opts = reactive({ gate:0.25, cutoff:'', change:0, horizon:6, method:3 })
 const informationDay=ref('')
 const cutoffs=computed(() => {
   const b=book.value
-  if (!b?.months) return []
-  const blocked = informationDay.value && b.months.find((m:Row) => m.available > informationDay.value)
-  return b.cutoffs.filter((m:string) => !blocked || m<blocked.month)
+  if (b?.kind !== 'battery') return []
+  const blocked = informationDay.value && b.months.find(m => m.available > informationDay.value)
+  return b.cutoffs.filter(m => !blocked || m<blocked.month)
 })
 const fetchForm = reactive({ domain:'battery', month:'', url:'' })
 const result = shallowRef<Result>()
@@ -42,19 +33,26 @@ const busy = ref(false)
 const error = ref('')
 const rows = computed(() => result.value?.series || [])
 const maxRange = computed(() => Math.max(0.001,...(result.value?.vehicles || []).map(v=>v.high || 0)))
-const liftCount = computed(() => result.value?.details.filter(r=>Math.abs(r['阶段一 · 销量回归']-r['阶段二 · 特征修正'])>1e-6).length)
+const liftCount = computed(() => result.value?.details.filter(r => {
+  const one = r['阶段一 · 销量回归']
+  const two = r['阶段二 · 特征修正']
+  return typeof one === 'number' && typeof two === 'number' && Math.abs(one - two) > 1e-6
+}).length)
 const series = computed(() => {
   const fields = battery.value
-    ? [['actual','实绩'],['forecast','全国装车预测']]
-    : [['actual','实绩'],['stage_one','系统阶段一'],['stage_two','系统阶段二'],['teacher_one','教师阶段一'],['teacher_two','教师阶段二']]
-  return fields.map(([key, name],i) => ({ name, values:rows.value.map(r => r[key]), dash: i >= 3 || (battery.value && i===1) }))
+    ? [['actual','实绩'],['forecast','全国装车预测']] as const
+    : [['actual','实绩'],['stage_one','系统阶段一'],['stage_two','系统阶段二'],['teacher_one','教师阶段一'],['teacher_two','教师阶段二']] as const
+  return fields.map(([key, name],i) => ({ name, values:rows.value.map(r => r[key] ?? null), dash: i >= 3 || (battery.value && i===1) }))
 })
 const scoreRows = computed(() => result.value?.scores.filter(s => s.horizon === group.value) || [])
 const points = computed(() => result.value?.details.filter(s => !group.value || s.horizon === group.value) || [])
 const unit = computed(() => battery.value ? 'GWh' : '辆')
-const safe = (url:string) => /^https?:\/\/[^/\s]+/i.test(url)
+const safe = (url: string | null): url is string => !!url && /^https?:\/\/[^/\s]+/i.test(url)
 const currentVersion = computed(() => (archive.value?.digest || '').slice(0,12))
+const prediction = (value: number | string) => typeof value === 'number' ? fmt(value) : '—'
 let seq = 0
+const controller = new AbortController()
+onScopeDispose(() => { seq++; controller.abort() })
 async function runTask(action: (id:number) => Promise<void>) {
   const id = ++seq
   busy.value = true
@@ -66,7 +64,7 @@ async function runTask(action: (id:number) => Promise<void>) {
 async function load(id:number) {
   result.value = undefined
   archive.value = undefined
-  const data = await api<Overview>('/api/research/overview'+query({release_id:release.value}))
+  const data = await api<Overview>('/api/research/overview' + query({ release_id: release.value }), { signal: controller.signal })
   if (id !== seq) return
   archive.value = data
   if (!book.value) selected.value = available.value[0]?.key || ''
@@ -78,7 +76,7 @@ function switchTab(key:Mode) {
   error.value = ''
 }
 watch(book, b => {
-  if (b?.months) opts.cutoff = cutoffs.value.at(-1) || ''
+  if (b?.kind === 'battery') opts.cutoff = cutoffs.value.at(-1) || ''
   result.value = undefined
 }, {flush:'sync'})
 watch(opts, () => { result.value = undefined }, {flush:'sync'})
@@ -86,7 +84,6 @@ watch(informationDay, () => {
   opts.cutoff=cutoffs.value.at(-1) || ''
   result.value=undefined
 })
-watch(() => session.version, reload)
 onMounted(reload)
 function calculate(save:boolean) {
   return runTask(async id => {
@@ -102,8 +99,8 @@ function calculate(save:boolean) {
 }
 function collect(remote:boolean) {
   return runTask(async id => {
-    const data = remote ? await post('/api/research/collect',{...fetchForm,base_id:release.value})
-      : await post('/api/research/sync')
+    const data = remote ? await post<Release>('/api/research/collect',{...fetchForm,base_id:release.value})
+      : await post<Release>('/api/research/sync')
     if (id !== seq) return
     session.notify(data.message,'success')
     release.value = data.release_id
@@ -130,7 +127,7 @@ function collect(remote:boolean) {
       <form class="panel stack" @submit.prevent="calculate(false)">
         <div class="toolbar">
           <label>研究档案<select v-model="selected" :disabled="busy">
-            <option v-for="b in available" :key="b.key" :value="b.key">{{ b.vehicle || '全国动力电池' }} · {{ b.builtin?'原件':b.key.slice(0,8) }}</option>
+            <option v-for="b in available" :key="b.key" :value="b.key">{{ b.kind === 'rolling' ? b.vehicle : '全国动力电池' }} · {{ b.builtin?'原件':b.key.slice(0,8) }}</option>
           </select></label>
           <template v-if="battery">
             <label>信息日（选填）<input type="date" v-model="informationDay" :disabled="busy"/></label>
@@ -144,10 +141,10 @@ function collect(remote:boolean) {
           <button type="button" :disabled="busy || !result || !!result.id" @click="calculate(true)"><Save :size="15"/>保存实验</button>
           <RouterLink v-if="result?.id" :to="'/reports?id='+result.id">查看报告 #{{ result.id }} ↗</RouterLink>
         </div>
-        <p v-if="battery && cutoffs.at(-1) !== book.months.at(-1).month" class="notice">只能选择有连续 30 个月装车量、未发现装车冲突且符合信息日的月份。</p>
+        <p v-if="book.kind === 'battery' && cutoffs.at(-1) !== book.months.at(-1)?.month" class="notice">只能选择有连续 30 个月装车量、未发现装车冲突且符合信息日的月份。</p>
         <p class="muted">{{ battery ? '选 2026-05 可对照其后六个月装车实绩。填写信息日可限制装车训练数据，未知发布日期按次月末估计。' : '初始训练 18 个月，冻结在 '+book.cutoff+'。系数为 0 时关闭外部特征，后到实绩仅供对照。' }} 保存时服务端按当前条件重新计算并冻结输入。</p>
       </form>
-      <div class="kpis" v-if="!battery">
+      <div class="kpis" v-if="book.kind === 'rolling'">
         <div class="kpi"><span>教师实绩</span><b>{{ book.count }} 个月</b><small>{{ book.maker }}</small></div>
         <div class="kpi"><span>与项目一致</span><b>{{ book.matched }} / {{ book.count }}</b><small>{{ archive.version }}</small></div>
         <div class="kpi"><span>已发现冲突</span><b>{{ book.conflicts }}</b><small>未覆盖月份独立标注</small></div>
@@ -186,21 +183,21 @@ function collect(remote:boolean) {
           <p class="muted">每条完整路径的每一步计一次，相同月份可以重复。偏差为预测减实绩。综合分 = WAPE + sMAPE + 0.2 × MASE，百分比按小数参与计算，越小越好。</p>
           <details><summary>各起点预测明细（{{ points.length }} 点）</summary>
             <div class="table-wrap series"><table><thead><tr><th>起点</th><th>窗口</th><th>步长</th><th>月份</th><th>实绩</th><th v-for="r in scoreRows" :key="r.name">{{ r.name }}</th></tr></thead>
-              <tbody><tr v-for="p in points" :key="[p.origin,p.horizon,p.step].join('-')"><td>{{ p.origin }}</td><td>{{ p.horizon }}</td><td>{{ p.step }}</td><td>{{ p.month }}</td><td>{{ fmt(p.actual) }}</td><td v-for="r in scoreRows" :key="r.name">{{ fmt(p[r.name]) }}</td></tr></tbody>
+              <tbody><tr v-for="p in points" :key="[p.origin,p.horizon,p.step].join('-')"><td>{{ p.origin }}</td><td>{{ p.horizon }}</td><td>{{ p.step }}</td><td>{{ p.month }}</td><td>{{ fmt(p.actual) }}</td><td v-for="r in scoreRows" :key="r.name">{{ prediction(p[r.name]) }}</td></tr></tbody>
             </table></div>
           </details>
-          <details v-if="!battery"><summary>教师原表指标 · 独立保留</summary><ScoreTable :rows="result.reference"/></details>
+          <details v-if="!battery"><summary>教师原表指标 · 独立保留</summary><ScoreTable :rows="result.reference || []"/></details>
           <h3>冻结后已有实绩的月份</h3>
           <ScoreTable v-if="result.later.some(r=>r.count)" :rows="result.later"/>
           <p v-else class="muted">当前截止月之后暂无实绩可评分。</p>
-          <p v-if="!battery" class="muted">候选信号共 {{ result.events.length }} 条，按记录月份滞后使用。{{ result.details.length }} 个回测点中有 {{ liftCount }} 个预测值因修正发生变化。信号稀疏时两阶段可能重合。未经逐日发布验证的信号仅作回顾性分析。</p>
-          <details v-if="!battery && result.events.length"><summary>特征与可用月份</summary>
+          <p v-if="!battery" class="muted">候选信号共 {{ result.events?.length }} 条，按记录月份滞后使用。{{ result.details.length }} 个回测点中有 {{ liftCount }} 个预测值因修正发生变化。信号稀疏时两阶段可能重合。未经逐日发布验证的信号仅作回顾性分析。</p>
+          <details v-if="!battery && result.events?.length"><summary>特征与可用月份</summary>
             <div v-for="(event,i) in result.events" :key="i" class="event">{{ event.available }} · {{ event.kind }} · {{ fmt(event.value,5) }} <a v-if="safe(event.url)" :href="event.url" target="_blank" rel="noopener noreferrer">来源 ↗</a></div>
           </details>
         </section>
         <section v-if="battery" class="panel stack">
           <h2>乘用车批发量折算 · GWh</h2>
-          <LineChart :labels="rows.map(r=>r.month)" :series="[{name:'历史折算',values:rows.map(r=>r.future?null:r.passenger_gwh)}, {name:'固定结构情景',dash:true,values:rows.map(r=>r.future?r.passenger_gwh:null)}]" unit="GWh" />
+          <LineChart :labels="rows.map(r=>r.month)" :series="[{name:'历史折算',values:rows.map(r=>r.future?null:r.passenger_gwh ?? null)}, {name:'固定结构情景',dash:true,values:rows.map(r=>r.future?r.passenger_gwh ?? null:null)}]" unit="GWh" />
           <p class="muted">各动力类型的万辆数乘以单车 kWh 后相加，再除以 100。空档表示分项不齐或统计口径无法拆分。</p>
         </section>
         <section v-if="battery" class="panel stack">
@@ -208,16 +205,16 @@ function collect(remote:boolean) {
           <p class="muted">取截止月内最近可用销量，按当时已上市配置的容量上下界折算。缺少配置销量份额和退市记录，不能当作实际装车量。</p>
           <details v-for="v in result.vehicles" :key="v.vehicle">
             <summary>{{ v.vehicle }} · {{ v.month }} · {{ fmt(v.sales) }} 辆 · {{ fmt(v.low,5) }} 至 {{ fmt(v.high,5) }} GWh（{{ v.configs.length }} 个配置）
-              <span v-if="v.low!=null" class="interval"><span :style="{left:100*v.low/maxRange+'%',width:100*(v.high-v.low)/maxRange+'%'}"/></span>
+              <span v-if="v.low!=null && v.high!=null" class="interval"><span :style="{left:100*v.low/maxRange+'%',width:100*(v.high-v.low)/maxRange+'%'}"/></span>
             </summary>
             <div class="table-wrap series"><table><thead><tr><th>配置表行号</th><th>车型配置</th><th>能源类型</th><th>上市月</th><th>容量 kWh</th></tr></thead>
               <tbody><tr v-for="c in v.configs" :key="c.row"><td>{{ c.row }}</td><td>{{ c.name }}</td><td>{{ c.energy }}</td><td>{{ c.start }}</td><td>{{ c.kwh }}</td></tr></tbody>
             </table></div>
           </details>
-          <p v-if="!result.vehicles.length" class="muted">没有匹配的销量或配置资料。</p>
+          <p v-if="!result.vehicles?.length" class="muted">没有匹配的销量或配置资料。</p>
         </section>
       </template>
-      <MonthlyEvidence v-if="battery" :months="book.months" />
+      <MonthlyEvidence v-if="book.kind === 'battery'" :months="book.months" />
       <section v-else class="panel stack">
         <h2>逐月对账 · {{ book.vehicle }}</h2>
         <div class="table-wrap series"><table>

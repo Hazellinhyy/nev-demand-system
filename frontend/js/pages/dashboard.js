@@ -4,16 +4,8 @@ import {
   setActiveVersion,
   request,
 } from "../api/client.js";
-import { loadQuality } from "./quality.js";
 
-let versionMeta = { baseline: "2026-05", extended: "2026-05" };
 let dashboardInitialized = false;
-
-export { loadQuality };
-
-export function getVersionMeta() {
-  return versionMeta;
-}
 
 export function renderOverviewKpis(ov) {
   if (!ov) return;
@@ -44,7 +36,10 @@ export function renderOverviewKpis(ov) {
 }
 
 export async function loadVersions() {
-  versionMeta = await request("/api/versions");
+  return renderVersions(await request("/api/versions"));
+}
+
+export function renderVersions(versionMeta) {
   const activeVersion = getActiveVersion();
   if ($("dataVersion")) {
     $("dataVersion").value = activeVersion;

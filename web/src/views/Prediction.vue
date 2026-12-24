@@ -3,6 +3,7 @@ import { computed, ref, onScopeDispose, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChartNoAxesCombined, FileDown, Save } from '@lucide/vue'
 import { download, post, query } from '../api'
+import { useVehicleSearch } from '../api/market'
 import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
@@ -30,7 +31,7 @@ const saved = ref<number>()
 const validating = ref(false)
 const model = ref('')
 const { data, loading, error, load, reset } = useLoad<Prediction>()
-const { data: options, error: optionsError, load: search } = useLoad<{ items: { vehicle: string; maker: string }[] }>()
+const { data: options, error: optionsError, search: suggest } = useVehicleSearch(session.energy)
 const { busy, problem, perform } = useAction()
 const params = computed(() => query({ vehicle: vehicle.value.trim(), horizon: horizon.value, energy_type: session.energy }))
 const candidates = computed(() => (data.value?.results || [])
@@ -58,13 +59,12 @@ const display = computed(() => {
 })
 
 let timer: number
-function suggest(q = '') {
-  return search('/api/vehicles' + query({ energy_type: session.energy, q, limit: 120 }))
-}
 watch([vehicle, horizon], () => {
   reset()
   saved.value = undefined
   problem.value = ''
+})
+watch(vehicle, () => {
   window.clearTimeout(timer)
   timer = window.setTimeout(() => suggest(vehicle.value), 280)
 })

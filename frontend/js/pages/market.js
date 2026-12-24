@@ -96,7 +96,7 @@ export async function refreshDashboard() {
   if ($("topMonthTag")) {
     $("topMonthTag").textContent = `${top.month} · ${energy}`;
   }
-  cachedTopItems = top.items || [];
+  cachedTopItems = (top.items || []).map((item, i) => ({ ...item, rank: i + 1 }));
   renderTopTable();
 }
 
@@ -110,7 +110,7 @@ export async function loadVehicles() {
     $("vehicleList").innerHTML = (data.items || [])
       .map(
         (v) =>
-          `<option value="${esc(v.vehicle)}">${esc(v.maker)} · 累计 ${fmt(v.total_sales)} 辆 (${v.months}个月)</option>`,
+          `<option value="${esc(v.vehicle)}">${esc(v.maker)} · 累计 ${fmt(v.total_sales)} 辆 (截至 ${esc(v.latest_month)})</option>`,
       )
       .join("");
   }

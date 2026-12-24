@@ -117,7 +117,6 @@ export async function bootstrapApp() {
   // 2. 注册后台采集轮询刷新钩子与登录态切换钩子
   setPollRefreshHook(async () => {
     await Promise.all([
-      safeRun("刷新版本状态", loadVersions),
       safeRun("刷新更新中心", loadUpdates),
       safeRun("刷新参数快照页", () => loadSpecPages(getSpecPage())),
       safeRun("刷新全目录核验状态", loadHistoryCenter),

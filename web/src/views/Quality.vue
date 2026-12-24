@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { fmt, pct, useLoad } from '../api/view'
+import type { DataQuality } from '../api/market'
 import Feedback from '../components/Feedback.vue'
 
-const { data: q, error, loading, load } = useLoad()
+const { data: q, error, loading, load } = useLoad<DataQuality>()
 const diff = computed(() => q.value?.version_diff)
 const source = computed(() => q.value?.provenance)
 const refresh = () => load('/api/data-quality')

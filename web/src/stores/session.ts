@@ -1,12 +1,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, post, TOKEN_KEY, VERSION_KEY, activeVersion, message } from '../api'
+import type { Versions } from '../api/market'
 
-interface User { id: number; username: string; role: 'admin' | 'analyst' | 'viewer' }
-interface Versions { baseline: string; extended: string; approved_specs: number; spec_revision: string }
+export interface User { id: number; username: string; role: 'admin' | 'analyst' | 'viewer' }
 type Notice = { message: string; kind: 'success' | 'error' | 'info' }
 
-export const roleName: Record<string, string> = { admin: '系统管理员', analyst: '数据分析员', viewer: '只读用户' }
+export const roleName: Record<User['role'], string> = { admin: '系统管理员', analyst: '数据分析员', viewer: '只读用户' }
 export const useSession = defineStore('session', () => {
   const version = ref<'baseline'|'extended'>(activeVersion())
   const versions = ref<Versions>()
@@ -28,11 +28,14 @@ export const useSession = defineStore('session', () => {
     toastTimer = window.setTimeout(() => { toast.value = null }, kind === 'error' ? 8000 : 4000)
   }
 
-  async function updateConfig() {
+  async function updateConfig(knownVersions?: Versions) {
     const id = ++requestId
     configError.value = ''
     try {
-      const [v, f] = await Promise.all([api<Versions>('/api/versions'), api<{energy_types: string[]}>('/api/filters')])
+      const [v, f] = await Promise.all([
+        knownVersions ?? api<Versions>('/api/versions'),
+        api<{ energy_types: string[] }>('/api/filters'),
+      ])
       if (id !== requestId) return
       versions.value = v
       filters.value = f.energy_types

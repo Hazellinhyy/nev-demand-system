@@ -2,13 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import { download, request } from '../api'
 import { dateTime, fmt, useAction, useLoad } from '../api/view'
+import type { HistorySummary } from '../api/updates'
 import Feedback from './Feedback.vue'
 import Modal from './Modal.vue'
 
 const props = defineProps<{ locked: boolean; revision: number }>()
 const emit = defineEmits<{ run: [kind: string] }>()
 const base = '/api/update-center/history'
-const { data, loading, error, load } = useLoad()
+const { data, loading, error, load } = useLoad<HistorySummary>()
 const { busy, problem, perform } = useAction()
 const { data: html, loading: opening, error: previewError, load: fetchPreview, reset } = useLoad<string>()
 const opened = ref(false)
@@ -24,7 +25,7 @@ watch(() => props.revision, refresh, { immediate: true })
 
 <template>
   <Feedback :loading="loading" :error="error" :on-retry="refresh" />
-  <template v-if="facts">
+  <template v-if="data && facts">
     <div class="kpis">
       <div class="kpi hero"><small>全目录车系</small><b>{{ fmt(facts.series) }}</b><span>已访问 {{ fmt(facts.touched) }} 个</span></div>
       <div class="kpi"><small>车型目录编号</small><b>{{ fmt(facts.directory_ids) }}</b><span>实采配置 {{ fmt(facts.configs) }} 款</span></div>
@@ -34,7 +35,7 @@ watch(() => props.revision, refresh, { immediate: true })
     <section class="panel stack">
       <header class="section-head"><h2>{{ data.bundled ? '随包基线' : '最近核验结果' }} · 年款覆盖</h2><small>{{ dateTime(facts.computed) }}</small></header>
       <dl class="facts">
-        <div v-for="(n,k) in (facts.coverage as Record<string,number>)" :key="k"><dt>{{ k }}</dt><dd>{{ fmt(n) }} 行</dd></div>
+        <div v-for="(n,k) in facts.coverage" :key="k"><dt>{{ k }}</dt><dd>{{ fmt(n) }} 行</dd></div>
       </dl>
       <p class="muted">清洗主表 SHA-256 · <code>{{ facts.clean?.sha256 || '—' }}</code></p>
       <div class="toolbar">

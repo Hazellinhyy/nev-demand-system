@@ -9,9 +9,9 @@ from functools import lru_cache
 from fastapi import HTTPException
 
 from ..collection import autohome as ah
+from ..collection.oweidata import CST, digest, now
 from ..core.database import db_conn
 from ..core.files import file_sha256
-from ..collection.oweidata import CST, digest, now
 from ..domain.param_data import (
     HEAD,
     catalog_map,
@@ -22,12 +22,12 @@ from ..domain.param_data import (
     load_fixture,
     project,
 )
+from ..domain.teacher_schema import BASE_DIR, compact, jsonlines
 from ..repositories import spec_repository as specs
 from ..repositories.snapshot_repository import get_active_autohome_specs as active
 from ..repositories.snapshot_repository import latest_sales_rows
 from ..repositories.task_repository import get_task_run_by_id, save_completed
 from . import market_service as market
-from ..domain.teacher_schema import BASE_DIR, compact, jsonlines
 
 LIMIT = 8
 STOP_SWEEP = threading.Event()
@@ -80,15 +80,8 @@ def accept_page(c, idx, pg):
         if status == "主表同款":
             same += 1
             continue
-        if (
-            status != "新增候选"
-            or groups[ident] != 1
-            or codes[code] != 1
-            or not code.isdigit()
-        ):
-            problems.append(
-                code + " " + (status if status != "新增候选" else "身份重复")
-            )
+        if status != "新增候选" or groups[ident] != 1 or codes[code] != 1 or not code.isdigit():
+            problems.append(code + " " + (status if status != "新增候选" else "身份重复"))
             continue
         conflict = specs.matching_specs(c, code, ident)
         if any(
@@ -106,9 +99,7 @@ def accept_page(c, idx, pg):
         specs.save_spec(c, code, rec["series_id"], ident, compact(rec), idx)
         applied += 1
     status = (
-        ("部分入库" if applied else "异常隔离")
-        if problems
-        else ("已入库" if applied else "仅对照")
+        ("部分入库" if applied else "异常隔离") if problems else ("已入库" if applied else "仅对照")
     )
     note = f"入库 {applied}，主表同款 {same}，异常 {len(problems)}" + (
         "。" + "、".join(problems) if problems else ""
@@ -141,9 +132,7 @@ def initialize(c):
             != (BASE_DIR / "在售配置快照.sha256").read_text(encoding="ascii").strip()
         ):
             raise ValueError("在售增量摘要不符")
-        index_catalogue(
-            c, json.loads((BASE_DIR / "catalogue.json").read_text(encoding="utf8"))
-        )
+        index_catalogue(c, json.loads((BASE_DIR / "catalogue.json").read_text(encoding="utf8")))
         # 同一车系只导入最新实测快照，防止早期样本被叠加两次。
         daily = {r[0]: r for r in fixtures()}
         for pg in jsonlines(data):
@@ -186,11 +175,7 @@ def plan(c, limit, sid, skip_since=None):
         name = key(r["name"])
         if "万" not in r["price"] and name not in ranking:
             continue
-        if (
-            skip_since
-            and r["checked"]
-            and datetime.fromisoformat(r["checked"]) >= skip_since
-        ):
+        if skip_since and r["checked"] and datetime.fromisoformat(r["checked"]) >= skip_since:
             continue
         pool.append(
             (
@@ -221,8 +206,7 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False, *, task_id=N
             targets = None
     with ah.session() as page:
         if catalog_only or (
-            not sid
-            and datetime.now(CST) - datetime.fromisoformat(last) > timedelta(days=7)
+            not sid and datetime.now(CST) - datetime.fromisoformat(last) > timedelta(days=7)
         ):
             parts = ah.catalogue(
                 page, lambda p: progress("检查汽车之家目录 " + p[-1]["letter"] + " / Z")
@@ -256,9 +240,7 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False, *, task_id=N
                     progress(f"已尝试 {i - 1}/{len(targets)} 个车系，休息 30 秒")
                     if STOP_SWEEP.wait(30):
                         break
-            progress(
-                f"汽车之家 · {i}/{len(targets)} · 车系 {target} · 已读取 {quantity} 款"
-            )
+            progress(f"汽车之家 · {i}/{len(targets)} · 车系 {target} · 已读取 {quantity} 款")
             try:
                 capture = ah.fetch(page, target)
                 if str(capture["series_id"]) != str(target):
@@ -281,13 +263,10 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False, *, task_id=N
                 if isinstance(exc, ah.Restricted) or consecutive >= 3:
                     break
     state = (
-        ("部分失败" if quantity else "失败")
-        if failed
-        else ("有新快照" if changed else "无变化")
+        ("部分失败" if quantity else "失败") if failed else ("有新快照" if changed else "无变化")
     )
-    message = (
-        f"已自动校验。汽车之家已读 {quantity} 个配置，{changed} 个车系有新快照。"
-        + (f"{failed} 个车系读取异常，{last_error}" if failed else "")
+    message = f"已自动校验。汽车之家已读 {quantity} 个配置，{changed} 个车系有新快照。" + (
+        f"{failed} 个车系读取异常，{last_error}" if failed else ""
     )
     if sweep and STOP_SWEEP.is_set():
         return "已停止", message + " 已保留完成的快照。"

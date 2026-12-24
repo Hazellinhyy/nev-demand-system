@@ -9,7 +9,6 @@ from typing import Optional
 import pandas as pd
 from fastapi import HTTPException
 
-from ..verification.audit import BASEHASH
 from ..core.config import DATA, ROOT, get_sales_file, get_specs_file
 from ..core.files import cached_sha256
 from ..core.version_context import is_extended_version
@@ -17,11 +16,21 @@ from ..domain.energy import label
 from ..domain.energy import series_key as clean_name
 from ..domain.history_clean import baseline
 from ..domain.may_reconcile import OLD_NAMES
+from ..verification.audit import BASEHASH
 
 NEV_TYPES = {"纯电动", "插电式混合动力", "增程式", "氢燃料", "新能源（多种动力）"}
 KNOWN_ENERGY = NEV_TYPES | {
-    "汽油", "柴油", "油电混合", "汽油+48V轻混系统", "汽油+24V轻混系统",
-    "柴油+48V轻混系统", "汽油+CNG", "CNG", "甲醇混动", "汽油电驱", "氢燃料电池",
+    "汽油",
+    "柴油",
+    "油电混合",
+    "汽油+48V轻混系统",
+    "汽油+24V轻混系统",
+    "柴油+48V轻混系统",
+    "汽油+CNG",
+    "CNG",
+    "甲醇混动",
+    "汽油电驱",
+    "氢燃料电池",
 }
 SALES_COLUMNS = [
     "month",
@@ -79,20 +88,21 @@ def load_data():
 
     if not sales_file.exists() or not specs_file.exists():
         raise RuntimeError(f"数据文件不存在：{sales_file} 或 {specs_file}")
-    if sales_file.resolve() == (DATA / "monthly_vehicle_sales.xlsx").resolve() and not USING_TEACHER:
+    if (
+        sales_file.resolve() == (DATA / "monthly_vehicle_sales.xlsx").resolve()
+        and not USING_TEACHER
+    ):
         raise RuntimeError("教师销量原件摘要不匹配")
     if specs_file == DATA / "autohome_vehicle_specs.csv":
-        expected = json.loads(
-            (ROOT / "evidence/full/facts.json").read_text(encoding="utf8")
-        )["clean"]["sha256"]
+        expected = json.loads((ROOT / "evidence/full/facts.json").read_text(encoding="utf8"))[
+            "clean"
+        ]["sha256"]
         if SPECS_DIGEST != expected:
             raise RuntimeError("分析主表摘要不匹配，请检查清洗文件")
     if USING_TEACHER:
         sales = pd.DataFrame(baseline(), columns=SALES_COLUMNS)
     else:
-        sales = pd.read_excel(
-            sales_file, sheet_name="车型销量汇总", engine="openpyxl"
-        )
+        sales = pd.read_excel(sales_file, sheet_name="车型销量汇总", engine="openpyxl")
         sales = sales.rename(
             columns={
                 "年月": "month",
@@ -105,9 +115,7 @@ def load_data():
             }
         )
         sales = sales[SALES_COLUMNS].copy()
-    sales["month"] = pd.to_datetime(
-        sales["month"].astype(str), format="%Y-%m", errors="coerce"
-    )
+    sales["month"] = pd.to_datetime(sales["month"].astype(str), format="%Y-%m", errors="coerce")
     sales["sales"] = pd.to_numeric(sales["sales"], errors="coerce")
     sales["rank"] = pd.to_numeric(sales["rank"], errors="coerce")
     sales = sales.dropna(subset=["month", "vehicle", "sales"]).reset_index(drop=True)
@@ -226,7 +234,9 @@ EXTENDED = _snapshot(RAW_SALES, "extended")
 
 
 def publish_extended(
-    sales: pd.DataFrame, count: int, spec_digest: str | None,
+    sales: pd.DataFrame,
+    count: int,
+    spec_digest: str | None,
     snapshots: tuple[tuple[str, str], ...] = (),
 ) -> None:
     global EXTENDED
@@ -311,9 +321,7 @@ def get_health() -> dict:
 def get_filters() -> dict:
     sales_df = view()
     energies = sorted(
-        x
-        for x in sales_df.energy_type.dropna().unique().tolist()
-        if x and x != "未匹配"
+        x for x in sales_df.energy_type.dropna().unique().tolist() if x and x != "未匹配"
     )
     makers = sorted(sales_df.maker.dropna().unique().tolist())
     months = sorted(sales_df.month.dropna().unique())
@@ -344,9 +352,7 @@ def get_overview(energy_type: Optional[str] = None) -> dict:
         }
     latest = d.month.max()
     latest_sales = d[d.month.eq(latest)].sales.sum()
-    match_rate = round(
-        float(d.energy_type.isin(KNOWN_ENERGY).mean() * 100), 2
-    )
+    match_rate = round(float(d.energy_type.isin(KNOWN_ENERGY).mean() * 100), 2)
     return {
         "total_sales": int(d.sales.sum()),
         "vehicle_count": int(d.vehicle.nunique()),
@@ -400,9 +406,7 @@ def get_top(
                         dict.fromkeys(
                             p
                             for p in map(str, x.dropna())
-                            if not re.fullmatch(
-                                r"0+(?:\.0+)?(?:\s*-\s*0+(?:\.0+)?)?", p
-                            )
+                            if not re.fullmatch(r"0+(?:\.0+)?(?:\s*-\s*0+(?:\.0+)?)?", p)
                         )
                     )
                     or "暂无报价"
@@ -448,11 +452,7 @@ def get_vehicles(
         g = g[
             g.vehicle.str.contains(re.escape(q), case=False, na=False)
             | g.vehicle.isin(
-                [
-                    v
-                    for k, v in OLD_NAMES.items()
-                    if using_teacher and q.casefold() in k.casefold()
-                ]
+                [v for k, v in OLD_NAMES.items() if using_teacher and q.casefold() in k.casefold()]
             )
             | g.maker.str.contains(re.escape(q), case=False, na=False)
         ]

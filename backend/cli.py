@@ -86,9 +86,13 @@ def _check() -> bool:
     """返回是否存在待应用的迁移。检查期间不创建或升级数据库。"""
     from .verification.audit import BASEHASH
 
-    print(f"{cfg.PROFILE} · Python {sys.version.split()[0]} · SQLite {sqlite3.sqlite_version} · 依赖版本通过")
-    print(f"数据库 {cfg.DB_FILE}\n上传 {cfg.UPLOAD_DIR}\n版本 {cfg.UPDATES_DIR}\n"
-          f"教师资料 {cfg.RESEARCH_DIR}\n备份 {cfg.BACKUP_DIR}\n日志 {cfg.LOG_DIR}")
+    print(
+        f"{cfg.PROFILE} · Python {sys.version.split()[0]} · SQLite {sqlite3.sqlite_version} · 依赖版本通过"
+    )
+    print(
+        f"数据库 {cfg.DB_FILE}\n上传 {cfg.UPLOAD_DIR}\n版本 {cfg.UPDATES_DIR}\n"
+        f"教师资料 {cfg.RESEARCH_DIR}\n备份 {cfg.BACKUP_DIR}\n日志 {cfg.LOG_DIR}"
+    )
     require_web_build(cfg.WEB_DIST)
     facts = json.loads((cfg.ROOT / "evidence/full/facts.json").read_text(encoding="utf-8"))
     for path, original, digest in (
@@ -99,13 +103,21 @@ def _check() -> bool:
             raise FileNotFoundError(f"找不到有效数据文件：{path}")
         if path.resolve() == original.resolve() and file_sha256(path) != digest:
             raise ValueError(f"基线数据摘要不匹配：{path}")
-    for file in (cfg.ROOT / "evidence/full/能源证据.csv",
-                 cfg.ROOT / "evidence/full/在售配置快照.jsonl.gz"):
+    for file in (
+        cfg.ROOT / "evidence/full/能源证据.csv",
+        cfg.ROOT / "evidence/full/在售配置快照.jsonl.gz",
+    ):
         if not file.is_file() or not file.stat().st_size:
             raise FileNotFoundError(file)
     migrator.verify_research_files(cfg.RESEARCH_DIR)
     print("五份教师工作簿和补证资料摘要校验通过")
-    for folder in (cfg.DB_FILE.parent, cfg.UPLOAD_DIR, cfg.UPDATES_DIR, cfg.BACKUP_DIR, cfg.LOG_DIR):
+    for folder in (
+        cfg.DB_FILE.parent,
+        cfg.UPLOAD_DIR,
+        cfg.UPDATES_DIR,
+        cfg.BACKUP_DIR,
+        cfg.LOG_DIR,
+    ):
         while not folder.exists():
             folder = folder.parent
         if not folder.is_dir() or not os.access(folder, os.W_OK):
@@ -114,16 +126,22 @@ def _check() -> bool:
     if cfg.DB_FILE.exists():
         if not cfg.DB_FILE.is_file() or not cfg.DB_FILE.stat().st_size:
             raise ValueError("数据库为空或路径异常，请核查后再启动")
-        with closing(sqlite3.connect(cfg.DB_FILE.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        with closing(
+            sqlite3.connect(cfg.DB_FILE.resolve().as_uri() + "?mode=ro", uri=True)
+        ) as conn:
             if conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise ValueError("SQLite quick_check 失败，请先检查备份")
-            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            tables = {
+                r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
             if not {"users", "forecast_runs"}.issubset(tables):
                 raise ValueError("目标数据库缺少本项目核心表，请核实 NEV_DB_FILE")
             versions = set()
             if "schema_migrations" in tables:
                 versions = {row[0] for row in conn.execute("SELECT version FROM schema_migrations")}
-            pending = any(p.name[:4] not in versions for p in migrator.MIGRATIONS_DIR.glob("[0-9]*.sql"))
+            pending = any(
+                p.name[:4] not in versions for p in migrator.MIGRATIONS_DIR.glob("[0-9]*.sql")
+            )
         print("SQLite 检查通过" + ("，启动前将备份并迁移" if pending else ""))
     else:
         print("新环境，启动时初始化数据库")
@@ -166,8 +184,15 @@ def _serve(no_browser: bool) -> None:
         if _check():
             _backup("pre_migration")
         # 使用实例而非 uvicorn.run，确保只启动一个进程，不读取外部 worker 数。
-        config = uvicorn.Config("backend.main:app", host=HOST, port=cfg.PORT, workers=1,
-                                log_config=None, access_log=False, proxy_headers=False)
+        config = uvicorn.Config(
+            "backend.main:app",
+            host=HOST,
+            port=cfg.PORT,
+            workers=1,
+            log_config=None,
+            access_log=False,
+            proxy_headers=False,
+        )
         server = uvicorn.Server(config)
         url = f"http://{HOST}:{cfg.PORT}"
 
@@ -220,7 +245,9 @@ def execute(args) -> None:
                 migrator.verify_backup_bundle(args.bundle)
                 if cfg.DB_FILE.exists():
                     _backup("pre_restore")
-                elif any(p.is_dir() and any(p.iterdir()) for p in (cfg.UPLOAD_DIR, cfg.UPDATES_DIR)):
+                elif any(
+                    p.is_dir() and any(p.iterdir()) for p in (cfg.UPLOAD_DIR, cfg.UPDATES_DIR)
+                ):
                     raise ValueError("目标库不存在但附件目录非空，请改用独立空目录")
                 result = migrator.restore_backup_bundle(args.bundle)
                 print("恢复完成", result)

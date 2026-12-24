@@ -53,5 +53,8 @@ def test_unhandled_error_has_request_id_and_no_exception_text(caplog):
     assert response.status_code == 500
     assert response.text == "Internal Server Error"
     assert seen == [response.headers["X-Request-ID"]]
-    assert f"request_id={response.headers['X-Request-ID']} status=500 route=/example/{{value}}" in caplog.text
+    assert (
+        f"request_id={response.headers['X-Request-ID']} status=500 route=/example/{{value}}"
+        in caplog.text
+    )
     assert "private-value" not in caplog.text

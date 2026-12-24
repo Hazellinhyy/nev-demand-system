@@ -9,13 +9,13 @@ import numpy as np
 import openpyxl
 import pytest
 
-from backend.services import update_worker as update_center
 from backend.core import config
 from backend.core.database import db_conn
 from backend.domain import forecasting
 from backend.services import forecast_service
 from backend.services import market_service as market
 from backend.services import quality_service as quality
+from backend.services import update_worker as update_center
 
 PARAMS = {"vehicle": "Model Y", "energy_type": "新能源汽车", "horizon": 3}
 EXTENDED = {"X-NEV-Version": "extended"}
@@ -31,7 +31,9 @@ def _source(client, headers):
     return response.json()["provenance"]
 
 
-def test_versions_share_provenance_across_predictions_and_exports(client, register_login, monkeypatch):
+def test_versions_share_provenance_across_predictions_and_exports(
+    client, register_login, monkeypatch
+):
     _, auth = register_login()
     monkeypatch.setattr(forecasting, "fit_forecast", _predict)
     monkeypatch.setattr(
@@ -47,7 +49,9 @@ def test_versions_share_provenance_across_predictions_and_exports(client, regist
         digests.add(digest)
         assert source["active_version"] == key
         assert source["cutoff_month"] == versions[key]
-        assert source["spec_revision"] == (versions["spec_revision"] if key == "extended" else "baseline")
+        assert source["spec_revision"] == (
+            versions["spec_revision"] if key == "extended" else "baseline"
+        )
         for path in ("overview", "forecast", "compare"):
             data = client.get(f"/api/{path}", headers=headers, params=PARAMS).json()
             assert data["version"] == source["data_label"]
@@ -58,8 +62,14 @@ def test_versions_share_provenance_across_predictions_and_exports(client, regist
             assert data["published_snapshots"] == source["published_snapshots"]
             assert data["spec_digest"] == source["spec_digest"]
         assert data["base_file_digest"] == source["sales_source_sha256"]
-        assert source["sales_source_sha256"] == hashlib.sha256(config.SALES_FILE.read_bytes()).hexdigest()
-        assert source["specs_source_sha256"] == hashlib.sha256(config.SPECS_FILE.read_bytes()).hexdigest()
+        assert (
+            source["sales_source_sha256"]
+            == hashlib.sha256(config.SALES_FILE.read_bytes()).hexdigest()
+        )
+        assert (
+            source["specs_source_sha256"]
+            == hashlib.sha256(config.SPECS_FILE.read_bytes()).hexdigest()
+        )
         report = client.get("/api/experiment/report.md", params=PARAMS, headers=headers).text
         assert digest in report and data["input_digest"] in report
         excel = client.get("/api/experiment/export.xlsx", params=PARAMS, headers=headers)
@@ -84,7 +94,9 @@ def test_reload_does_not_mix_prediction_and_metadata(path, client, register_logi
             pool.submit(update_center.reload_view).result(timeout=30)
         return extract(frame)
 
-    monkeypatch.setattr(forecast_service, "extract_last_contiguous_series", publish_while_predicting)
+    monkeypatch.setattr(
+        forecast_service, "extract_last_contiguous_series", publish_while_predicting
+    )
     monkeypatch.setattr(forecasting, "fit_forecast", _predict)
     monkeypatch.setattr(
         forecasting, "_predict_named", lambda values, steps, name, issues: np.ones(steps)
@@ -110,7 +122,11 @@ def test_history_counts_use_checklists_and_do_not_follow_live_counts(tmp_path, m
     assert data["history_53_groups_reconciled"] == 53
     assert data["high_45_outliers_reconciled"] == 45
     assert "2026-05" in data["historical_scope"] and "2026-09" in data["historical_scope"]
-    for name in ("may/五月84条逐行核验.csv", "history_check/53组核验明细.csv", "high_sales/45条高值核验.csv"):
+    for name in (
+        "may/五月84条逐行核验.csv",
+        "history_check/53组核验明细.csv",
+        "high_sales/45条高值核验.csv",
+    ):
         with (config.ROOT / "evidence" / name).open(encoding="utf-8-sig", newline="") as f:
             rows = list(csv.reader(f))
         target = tmp_path / "evidence" / name
@@ -139,30 +155,43 @@ def test_version_delta_uses_business_identity_and_counts_occurrences():
     def frame(rows):
         return pd.DataFrame(rows, columns=market.SALES_COLUMNS)
 
-    old = frame([
-        ("2026-01", 1, "小车", 42, "甲", "1-2", "100"),
-        ("2026-01", 2, "小车", 40, "甲", "1-2", "101"),
-        ("2026-01", 3, "Model Y", 39, "乙", "1-2", ""),
-        ("2026-01", 4, "Model Y", 39, "乙", "1-2", None),
-    ])
-    current = frame([
-        ("2026-01", 3, "小车", 42, "甲", "1-2", 100.0),
-        ("2026-01", 2, "小车", 40, "甲", "1-2", "102"),
-        ("2026-01", 1, "model y", 41, "乙", "1-2", None),
-        ("2026-01", 4, "Model Y", 39, "乙", "1-2", ""),
-    ])
+    old = frame(
+        [
+            ("2026-01", 1, "小车", 42, "甲", "1-2", "100"),
+            ("2026-01", 2, "小车", 40, "甲", "1-2", "101"),
+            ("2026-01", 3, "Model Y", 39, "乙", "1-2", ""),
+            ("2026-01", 4, "Model Y", 39, "乙", "1-2", None),
+        ]
+    )
+    current = frame(
+        [
+            ("2026-01", 3, "小车", 42, "甲", "1-2", 100.0),
+            ("2026-01", 2, "小车", 40, "甲", "1-2", "102"),
+            ("2026-01", 1, "model y", 41, "乙", "1-2", None),
+            ("2026-01", 4, "Model Y", 39, "乙", "1-2", ""),
+        ]
+    )
     assert quality._changes(old, current) == {
-        "added_rows": 1, "deleted_rows": 1, "rank_changed_rows": 1, "revised_rows": 1,
+        "added_rows": 1,
+        "deleted_rows": 1,
+        "rank_changed_rows": 1,
+        "revised_rows": 1,
     }
     changed = old.copy()
     changed.loc[3, "maker"] = "丙"
     assert quality._changes(old, changed) == {
-        "added_rows": 1, "deleted_rows": 1, "rank_changed_rows": 0, "revised_rows": 0,
+        "added_rows": 1,
+        "deleted_rows": 1,
+        "rank_changed_rows": 0,
+        "revised_rows": 0,
     }
     changed = old.copy()
     changed.loc[1, "rank"] = 8
     assert quality._changes(old, changed) == {
-        "added_rows": 0, "deleted_rows": 0, "rank_changed_rows": 1, "revised_rows": 0,
+        "added_rows": 0,
+        "deleted_rows": 0,
+        "rank_changed_rows": 1,
+        "revised_rows": 0,
     }
 
 
@@ -175,7 +204,12 @@ def test_missing_values_unknown_energy_and_no_sales(client):
     data = client.get("/api/data-quality", headers=EXTENDED).json()
     assert data["missing_cells"] == 3
     assert data["completeness_rate"] == round(33 / 36 * 100, 2)
-    assert data["energy_matched_rows"] == data["pending_verify_rows"] == data["energy_unmatched_rows"] == 1
+    assert (
+        data["energy_matched_rows"]
+        == data["pending_verify_rows"]
+        == data["energy_unmatched_rows"]
+        == 1
+    )
     assert data["energy_unknown_rows"] == 3
     assert data["energy_match_rate"] == round(100 / 6, 2)
     market.publish_extended(frame.iloc[:0], 0, None)
@@ -191,10 +225,16 @@ def test_only_last_evaluated_spec_page_counts():
         conn.execute("DELETE FROM ah_active")
         conn.execute("DELETE FROM ah_pages")
         conn.execute("DELETE FROM ev_snapshots")
-        conn.executemany("INSERT INTO ah_pages(sid,status,issue) VALUES(?,?,?)", [
-            ("1", "异常隔离", 6), ("1", "异常隔离", 2), ("1", "待审核", 12),
-            ("2", "异常隔离", 1), ("2", "仅对照", 0),
-        ])
+        conn.executemany(
+            "INSERT INTO ah_pages(sid,status,issue) VALUES(?,?,?)",
+            [
+                ("1", "异常隔离", 6),
+                ("1", "异常隔离", 2),
+                ("1", "待审核", 12),
+                ("2", "异常隔离", 1),
+                ("2", "仅对照", 0),
+            ],
+        )
         conn.execute("INSERT INTO ev_snapshots(state) VALUES('异常隔离')")
     result = quality.get_data_quality()
     assert result["identity_conflict_count"] == 2
@@ -205,7 +245,9 @@ def test_only_last_evaluated_spec_page_counts():
     assert quality.get_data_quality()["spec_validation_pass_rate"] == 33.33
 
 
-def test_published_inputs_and_saved_reports_survive_replacement(client, register_login, monkeypatch):
+def test_published_inputs_and_saved_reports_survive_replacement(
+    client, register_login, monkeypatch
+):
     _, auth = register_login()
     auth.update(EXTENDED)
     monkeypatch.setattr(

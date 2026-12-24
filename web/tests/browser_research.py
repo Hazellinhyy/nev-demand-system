@@ -83,14 +83,7 @@ def run(tab, url, shots):
                 with ZipFile(download.path()) as z:
                     assert z.testzip() is None
                     assert (
-                        len(
-                            [
-                                k
-                                for k in z.namelist()
-                                if k.startswith("xl/worksheets/sheet")
-                            ]
-                        )
-                        >= 4
+                        len([k for k in z.namelist() if k.startswith("xl/worksheets/sheet")]) >= 4
                     )
         with tab.expect_response(f"**/api/forecast-runs/{ident}/rerun") as response:
             btn("按原输入重跑").click()
@@ -103,9 +96,7 @@ def run(tab, url, shots):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--channel", default="chrome", choices=["chrome", "msedge", "chromium"]
-    )
+    parser.add_argument("--channel", default="chrome", choices=["chrome", "msedge", "chromium"])
     parser.add_argument("--shots", type=Path)
     args = parser.parse_args()
     if args.shots:
@@ -117,7 +108,9 @@ if __name__ == "__main__":
         tab.set_default_timeout(25000)
         expect.set_options(timeout=15000)
         errors = []
-        tab.on("console", lambda msg: errors.append(msg.text[:250]) if msg.type == "error" else None)
+        tab.on(
+            "console", lambda msg: errors.append(msg.text[:250]) if msg.type == "error" else None
+        )
         tab.on("pageerror", lambda e: errors.append(str(e)))
         tab.on(
             "response",

@@ -8,15 +8,12 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
-from . import spec_service as sc
-from . import update_worker as uc
-from ..verification.audit import compare, comparison_csv, csv_data, match_models, stats
+from ..collection.oweidata import CST, FIELDS, SITE
 from ..core.config import get_db_file
 from ..core.database import db_conn
 from ..db.migrator import DEFAULT_BACKUP_ROOT, get_migration_status
 from ..domain.history_clean import EVIDENCE as HISTORY_CHECK
 from ..domain.may_reconcile import EVIDENCE
-from ..collection.oweidata import CST, FIELDS, SITE
 from ..repositories.snapshot_repository import (
     get_snapshot_body,
     get_verification_pair,
@@ -32,7 +29,10 @@ from ..repositories.task_repository import (
     list_recent_task_runs,
 )
 from ..repositories.user_repository import record_audit_log
+from ..verification.audit import compare, comparison_csv, csv_data, match_models, stats
 from . import market_service as market
+from . import spec_service as sc
+from . import update_worker as uc
 from .scheduler_service import get_schedule_summary
 
 
@@ -69,9 +69,7 @@ def get_update_center_summary() -> Dict[str, Any]:
         "approved_series": params_summary.get("checked", 0),
         "approved_specs": params_summary.get("active", 0),
         "flagged_pages": sum(
-            1
-            for x in params_summary.get("items", [])
-            if x.get("status") == "异常隔离"
+            1 for x in params_summary.get("items", []) if x.get("status") == "异常隔离"
         ),
         "clean_rows": int(len(specs_df)),
         "clean_cols": params_summary.get("columns", 1689),
@@ -120,9 +118,7 @@ def get_task_detail(task_id: int) -> Dict[str, Any]:
 
         for r in snapshots_for_task(c, task_id):
             body_obj = json.loads(r["body"] or "{}")
-            snap_retries = body_obj.get("retries", []) + body_obj.get(
-                "page_retries", []
-            )
+            snap_retries = body_obj.get("retries", []) + body_obj.get("page_retries", [])
             retry_logs.extend(snap_retries)
             related_snapshots.append(
                 {
@@ -170,14 +166,19 @@ def retry_or_resume_task(task_id: int, user: dict) -> Dict[str, Any]:
         raise HTTPException(409, "当前任务状态不支持重试或续跑")
     if kind == "research":
         from .research_assets import sync_release
+
         res = sync_release(user, parent_task_id=task_id)
     elif kind == "research_fetch":
         from .research_assets import retry_collection
+
         res = retry_collection(user, task_id)
     else:
         params = task["params"]
         res = uc.start(
-            kind, user["username"], sid=params["sid"], limit=params["limit"],
+            kind,
+            user["username"],
+            sid=params["sid"],
+            limit=params["limit"],
             parent_task_id=task_id,
         )
     record_audit_log(
@@ -307,13 +308,10 @@ def history_csv(nev_only: bool = False) -> bytes:
         return csv_data([FIELDS] + rows)
     keys = list(zip(current.month.dt.strftime("%Y-%m"), current["rank"]))
     if len(keys) != len(rows) or any(
-        tuple(row[:2]) != key or row[3] != vol
-        for row, key, vol in zip(rows, keys, current.sales)
+        tuple(row[:2]) != key or row[3] != vol for row, key, vol in zip(rows, keys, current.sales)
     ):
         raise HTTPException(409, "数据版本正在切换，请稍后重新导出")
-    selected = [
-        row for row, ok in zip(rows, current.energy_type.isin(market.NEV_TYPES)) if ok
-    ]
+    selected = [row for row, ok in zip(rows, current.energy_type.isin(market.NEV_TYPES)) if ok]
     return csv_data([FIELDS] + selected)
 
 

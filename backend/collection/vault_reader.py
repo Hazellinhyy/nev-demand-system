@@ -17,7 +17,16 @@ from functools import lru_cache
 import zstandard
 
 from ..domain.param_data import originals
-from ..domain.teacher_schema import compact, convert, dumpjson, key, read_clean, safe, writer, year_series
+from ..domain.teacher_schema import (
+    compact,
+    convert,
+    dumpjson,
+    key,
+    read_clean,
+    safe,
+    writer,
+    year_series,
+)
 
 VAULT_REF = "5d791c2241a1e48f3be9251b913e41e500563f99"
 VAULT_SOURCE = "https://github.com/swoiow/autohome/tree/" + VAULT_REF + "/vaults"
@@ -54,11 +63,7 @@ def monthfiles(f, member):
 
     def records():
         for x in files:
-            if (
-                not x.isfile()
-                or not x.name.endswith(".csv")
-                or x.offset_data + x.size > len(data)
-            ):
+            if not x.isfile() or not x.name.endswith(".csv") or x.offset_data + x.size > len(data):
                 continue
             raw = t.extractfile(x).read()
             path = x.name.removeprefix("./")
@@ -102,9 +107,7 @@ def create_index(rawfile, dbfile):
                     info["no_name"] += len(rows[0]) - 1
                     continue
                 prices = (
-                    table.get("厂商指导价(元)")
-                    or table.get("厂商指导价")
-                    or [""] * len(name_row)
+                    table.get("厂商指导价(元)") or table.get("厂商指导价") or [""] * len(name_row)
                 )
                 candidates = []
                 for i in range(1, len(name_row)):
@@ -118,9 +121,7 @@ def create_index(rawfile, dbfile):
                         continue
                     model = key(YEAR_RE.split(name)[0])
                     # 单列年款缺车系名、表内车系与文件名不符的，均不从文件名猜车款。
-                    if not model or (
-                        YEAR_RE.search(name) and model not in key(path[:-4])
-                    ):
+                    if not model or (YEAR_RE.search(name) and model not in key(path[:-4])):
                         c.execute(
                             "INSERT INTO mismatch VALUES(?,?,?,?)",
                             (m, path, spec, name),
@@ -140,9 +141,7 @@ def create_index(rawfile, dbfile):
                         ((ident, *a) for a in candidates),
                     )
                     info["accepted"] += len(candidates)
-            info.update(
-                unique_names=len(names), teacher_rows=sum(teacher[n] for n in names)
-            )
+            info.update(unique_names=len(names), teacher_rows=sum(teacher[n] for n in names))
             c.execute(
                 "INSERT INTO months VALUES(?,?)",
                 (m, json.dumps(info, ensure_ascii=False)),
@@ -167,9 +166,7 @@ def create_index(rawfile, dbfile):
 
 def file_rows(c, file_id):
     b = c.execute("SELECT body FROM file WHERE id=?", (file_id,)).fetchone()[0]
-    return list(
-        csv.reader(io.StringIO(zlib.decompress(b).decode("utf-8-sig"), newline=""))
-    )
+    return list(csv.reader(io.StringIO(zlib.decompress(b).decode("utf-8-sig"), newline="")))
 
 
 def ranking_month(m):
@@ -199,12 +196,8 @@ def compact_archive(c, out):
         if pair not in chosen or chosen[pair][0] > priority:
             chosen[pair] = (priority, m, path, fid, j, code)
     get = lru_cache(maxsize=96)(lambda i: file_rows(c, i))
-    with gzip.open(
-        out / "archive.jsonl.gz", "wt", encoding="utf8", compresslevel=6
-    ) as o:
-        for rank, m, path, fid, j, code in sorted(
-            chosen.values(), key=lambda a: (a[3], a[4])
-        ):
+    with gzip.open(out / "archive.jsonl.gz", "wt", encoding="utf8", compresslevel=6) as o:
+        for rank, m, path, fid, j, code in sorted(chosen.values(), key=lambda a: (a[3], a[4])):
             rows = get(fid)
             fields, extra = convert(rows[1:], j)
             if not fields.get(0):
@@ -273,16 +266,11 @@ def archive_directory(c, out):
         candidate = (m, path, fid, j)
         if code not in latest or candidate > latest[code]:
             latest[code] = candidate
-    with gzip.open(
-        out / "archive_all.jsonl.gz", "wt", encoding="utf8", compresslevel=4
-    ) as o:
+    with gzip.open(out / "archive_all.jsonl.gz", "wt", encoding="utf8", compresslevel=4) as o:
         for code, (m, path, fid, j) in sorted(latest.items(), key=lambda a: a[1]):
             fields, extra = convert(get(fid)[1:], j)
             if not fields.get(0):
                 continue
             o.write(
-                compact(
-                    dict(code=code, month=m, filename=path, col=j + 1, fields=fields)
-                )
-                + "\n"
+                compact(dict(code=code, month=m, filename=path, col=j + 1, fields=fields)) + "\n"
             )

@@ -14,10 +14,10 @@ from scripts.snapshot import isolated_snapshot
 
 
 def experiment(out):
-    from backend.services import spec_service as sc
-    from backend.services import market_service as m
-    from backend.services.quality_service import get_data_quality
     from backend.domain.teacher_schema import dumpjson, writer
+    from backend.services import market_service as m
+    from backend.services import spec_service as sc
+    from backend.services.quality_service import get_data_quality
 
     out.mkdir(parents=True, exist_ok=True)
     examples = [
@@ -108,17 +108,13 @@ def experiment(out):
     results = {"清洗基线": check("清洗基线", "baseline")}
     with db_conn() as c:
         stats = sc.summary(c)
-        assert not c.execute(
-            "select 1 from ev_snapshots where state='待审核'"
-        ).fetchone()
+        assert not c.execute("select 1 from ev_snapshots where state='待审核'").fetchone()
     counts = dict(applied=stats["active"], skipped=stats["issues"])
     results["自动更新版"] = check("自动更新版", "extended")
     assert results["清洗基线"] == check("复核", "baseline")
     assert len(m.get_raw_sales()) == 68641 and len(m.get_extended_sales()) == 71717
     count = 0
-    for row in csv.reader(
-        io.StringIO(sc.export_specs().decode("gb18030"), newline="")
-    ):
+    for row in csv.reader(io.StringIO(sc.export_specs().decode("gb18030"), newline="")):
         assert len(row) == 1689
         count += 1
     assert count - 1 == len(m.get_specs_df()) + m.get_approved_spec_count()

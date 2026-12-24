@@ -7,8 +7,8 @@ import gzip
 import json
 from pathlib import Path
 
-from ..domain.clean_specs import CLEAN
 from ..collection.full_catalog import read
+from ..domain.clean_specs import CLEAN
 from ..domain.teacher_schema import BASE_DIR, HEAD, ROOT, compact
 
 REPORT_DIR = ROOT / "reports"
@@ -21,9 +21,7 @@ def report(data=BASE_DIR, target=ROOT / "data/rechecks/full" / REPORT):
 
     def flush():
         chunks.append(
-            base64.b64encode(
-                gzip.compress(compact(buf).encode(), compresslevel=4)
-            ).decode()
+            base64.b64encode(gzip.compress(compact(buf).encode(), compresslevel=4)).decode()
         )
         buf.clear()
 
@@ -38,9 +36,7 @@ def report(data=BASE_DIR, target=ROOT / "data/rechecks/full" / REPORT):
     if buf:
         flush()
     facts = json.loads((data / "facts.json").read_text(encoding="utf8"))
-    content = compact([facts, read(data / "cases.json.gz"), HEAD, chunks]).replace(
-        "<", r"\u003c"
-    )
+    content = compact([facts, read(data / "cases.json.gz"), HEAD, chunks]).replace("<", r"\u003c")
     template = Path(__file__).with_name("full_template.html").read_text(encoding="utf8")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(template.replace("/*DATA*/", content), encoding="utf8")

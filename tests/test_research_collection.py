@@ -10,7 +10,9 @@ from backend.services import research_collection as collector
 BATTERY = "https://www.ne-time.cn/web/article/40018"
 BRIEF = "https://www.yicai.com/brief/103322643.html"
 CADA = "https://cada.cn/Trends/info_91_10597.html"
-MIIT = "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2026/art_3eee5c5b7d384a5a9e3c58cfb89f26f9.html"
+MIIT = (
+    "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2026/art_3eee5c5b7d384a5a9e3c58cfb89f26f9.html"
+)
 
 CAR_TEXT = """
   <div class="jieshao">
@@ -48,9 +50,12 @@ def page(monkeypatch):
 
 
 def test_battery_month_uses_publication_not_cumulative(page):
-    digest = page("电池联盟丨2026年9月动力电池月度信息", POWER,
-                  '<meta property="article:published_time" content="2026-10-14T17:00:00Z">')
-    item, = collector.collect_month("battery", "2026-09", BATTERY)
+    digest = page(
+        "电池联盟丨2026年9月动力电池月度信息",
+        POWER,
+        '<meta property="article:published_time" content="2026-10-14T17:00:00Z">',
+    )
+    (item,) = collector.collect_month("battery", "2026-09", BATTERY)
     assert item["published"] == "2026-10-15"
     assert item["values"] == {"total": 61.8, "lfp": 50, "ncm": 11}
     assert item["urls"] == [BATTERY] and item["source_sha256"] == digest
@@ -58,16 +63,19 @@ def test_battery_month_uses_publication_not_cumulative(page):
 
 def test_battery_repeated_headline_and_missing_year(page):
     page("9月国内动力电池装车量61.8GWh", "<h1>2026/10/31</h1>9月国内动力电池装车量61.8GWh" + POWER)
-    item, = collector.collect_month("battery", "2026-09", BRIEF)
+    (item,) = collector.collect_month("battery", "2026-09", BRIEF)
     assert item["published"] == "2026-10-31"
     with pytest.raises(ValueError, match="月份"):
         collector.collect_month("battery", "2024-09", BRIEF)
 
 
 def test_industry_month_and_units(page):
-    page("2026年3月汽车工业经济运行情况", INDUSTRY,
-         '<meta name="PubDate" content="2026-04-15 16:35">')
-    item, = collector.collect_month("industry", "2026-03", MIIT)
+    page(
+        "2026年3月汽车工业经济运行情况",
+        INDUSTRY,
+        '<meta name="PubDate" content="2026-04-15 16:35">',
+    )
+    (item,) = collector.collect_month("industry", "2026-03", MIIT)
     assert item["values"] == {"production": 90, "nev": 80, "auto": 160}
     assert item["published"] == "2026-04-15"
 
@@ -82,13 +90,19 @@ def test_wholesale_and_structure_one_source(page):
     assert wholesale["published"] == "2026-11-17"
 
 
-@pytest.mark.parametrize("url", [
-    BATTERY.replace("https:", "http:"), BATTERY + "?id=55", CADA, BATTERY + "/",
-    "https://www.ne-time.cn.example.com/web/article/40018",
-    "https://www.ne-time.cn@127.0.0.1/web/article/40018",
-    "https://www.ne-time.cn:443/web/article/40018",
-    "https://www.ne-time.cn/web/article/../40018",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        BATTERY.replace("https:", "http:"),
+        BATTERY + "?id=55",
+        CADA,
+        BATTERY + "/",
+        "https://www.ne-time.cn.example.com/web/article/40018",
+        "https://www.ne-time.cn@127.0.0.1/web/article/40018",
+        "https://www.ne-time.cn:443/web/article/40018",
+        "https://www.ne-time.cn/web/article/../40018",
+    ],
+)
 def test_reject_offsite_before_request(monkeypatch, url):
     async def unexpected(_):
         pytest.fail("未通过来源校验的地址不允许发起请求")
@@ -98,22 +112,34 @@ def test_reject_offsite_before_request(monkeypatch, url):
         collector.collect_month("battery", "2026-09", url)
 
 
-@pytest.mark.parametrize("replace", [
-    ("9月，", "1至9月，"), ("9月，", "2025年9月，"), ("61.8GWh", "61.8MWh"),
-    ("50GWh", "60GWh"), ("动力电池装车量", "动力电池销量"),
-    ("磷酸铁锂电池", "1–9月，磷酸铁锂电池"),
-])
+@pytest.mark.parametrize(
+    "replace",
+    [
+        ("9月，", "1至9月，"),
+        ("9月，", "2025年9月，"),
+        ("61.8GWh", "61.8MWh"),
+        ("50GWh", "60GWh"),
+        ("动力电池装车量", "动力电池销量"),
+        ("磷酸铁锂电池", "1–9月，磷酸铁锂电池"),
+    ],
+)
 def test_reject_ambiguous_battery(page, replace):
     page("2026年9月动力电池月度信息", POWER.replace(*replace))
     with pytest.raises(ValueError):
         collector.collect_month("battery", "2026-09", BATTERY)
 
 
-@pytest.mark.parametrize("replace", [
-    ("狭义插混", "插混"), ("批发销量达到120", "零售销量达到120"),
-    ("70万辆", "55万辆"), ("10月新能源乘用车生产", "1-10月新能源乘用车生产"),
-    ("10月增程式", "1—10月增程式"), ("60%", "51%"),
-])
+@pytest.mark.parametrize(
+    "replace",
+    [
+        ("狭义插混", "插混"),
+        ("批发销量达到120", "零售销量达到120"),
+        ("70万辆", "55万辆"),
+        ("10月新能源乘用车生产", "1-10月新能源乘用车生产"),
+        ("10月增程式", "1—10月增程式"),
+        ("60%", "51%"),
+    ],
+)
 def test_reject_retail_broad_plugin_and_wrong_sums(page, replace):
     page("2026年10月全国乘用车市场分析", CAR_TEXT.replace(*replace))
     with pytest.raises(ValueError):

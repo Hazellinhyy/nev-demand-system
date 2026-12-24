@@ -5,14 +5,10 @@ import sqlite3
 from typing import Callable, Dict, List, Optional, Tuple
 
 
-def get_snapshot_body(
-    conn: sqlite3.Connection, idx: Optional[int]
-) -> Optional[Dict[str, object]]:
+def get_snapshot_body(conn: sqlite3.Connection, idx: Optional[int]) -> Optional[Dict[str, object]]:
     if idx is None:
         return None
-    row = conn.execute(
-        "SELECT body FROM ev_snapshots WHERE id=?", (idx,)
-    ).fetchone()
+    row = conn.execute("SELECT body FROM ev_snapshots WHERE id=?", (idx,)).fetchone()
     return json.loads(row[0]) if row else None
 
 
@@ -22,9 +18,7 @@ def get_verification_pair(
     config = conn.execute("SELECT * FROM ev_config").fetchone()
     if not config:
         return None, None
-    return get_snapshot_body(conn, config["october"]), get_snapshot_body(
-        conn, config["may"]
-    )
+    return get_snapshot_body(conn, config["october"]), get_snapshot_body(conn, config["may"])
 
 
 def list_published_snapshots(
@@ -49,9 +43,7 @@ def list_snapshot_records(
 ) -> List[Dict[str, object]]:
     items: List[Dict[str, object]] = []
     complete_months: set[str] = set()
-    for r in conn.execute(
-        "SELECT * FROM ev_snapshots ORDER BY month DESC, id DESC"
-    ):
+    for r in conn.execute("SELECT * FROM ev_snapshots ORDER BY month DESC, id DESC"):
         if r["state"] == "暂无数据" and r["month"] in complete_months:
             continue
         if r["state"] in ("暂无数据", "已入库"):
@@ -65,10 +57,7 @@ def list_snapshot_records(
 def get_active_autohome_specs(
     conn: sqlite3.Connection,
 ) -> List[Dict[str, object]]:
-    return [
-        json.loads(r[0])
-        for r in conn.execute("SELECT record FROM ah_active ORDER BY specid")
-    ]
+    return [json.loads(r[0]) for r in conn.execute("SELECT record FROM ah_active ORDER BY specid")]
 
 
 def save_snapshot(
@@ -83,7 +72,14 @@ def save_snapshot(
     # 空榜也保留各次任务的原始抓取内容。列表展示时按月折叠，不能改写旧任务证据。
     cursor = conn.execute(
         "INSERT INTO ev_snapshots(month,state,origin,created,body,task_id) VALUES(?,?,?,?,?,?)",
-        (snapshot["month"], state, origin, created, json.dumps(snapshot, ensure_ascii=False), task_id),
+        (
+            snapshot["month"],
+            state,
+            origin,
+            created,
+            json.dumps(snapshot, ensure_ascii=False),
+            task_id,
+        ),
     )
     return cursor.lastrowid
 
@@ -103,9 +99,7 @@ def normalize_legacy_states(conn: sqlite3.Connection) -> None:
 
 
 def published_months(conn: sqlite3.Connection) -> set[str]:
-    return {
-        row[0] for row in conn.execute("SELECT month FROM ev_snapshots WHERE state='已入库'")
-    }
+    return {row[0] for row in conn.execute("SELECT month FROM ev_snapshots WHERE state='已入库'")}
 
 
 def latest_sales_rows(conn: sqlite3.Connection) -> list:
@@ -126,9 +120,7 @@ def review_snapshot(
 
 
 def snapshot_note(conn: sqlite3.Connection, idx: int) -> str:
-    return conn.execute(
-        "SELECT note FROM ev_snapshots WHERE id=?", (idx,)
-    ).fetchone()[0]
+    return conn.execute("SELECT note FROM ev_snapshots WHERE id=?", (idx,)).fetchone()[0]
 
 
 def snapshots_for_task(conn: sqlite3.Connection, task_id: int) -> list[sqlite3.Row]:

@@ -13,9 +13,7 @@ def test_group_ledger_roles_and_records(client, register_login):
     _, v = register_login()
     path = "/api/update-center/historical-groups.csv"
     assert client.get(path, headers=v).status_code == 403
-    assert (
-        client.get("/api/update-center/nev-history.csv", headers=v).status_code == 403
-    )
+    assert client.get("/api/update-center/nev-history.csv", headers=v).status_code == 403
     data = client.get(path, headers=a)
     assert data.status_code == 200
     rows = list(csv.reader(io.StringIO(data.content.decode("utf-8-sig"))))[1:]
@@ -51,9 +49,7 @@ def test_resolved_history_in_model_and_download(client, register_login):
     assert sum(int(r[3]) for r in rows) == 263221673
     nev = client.get("/api/update-center/nev-history.csv", headers=a)
     sample = list(csv.reader(io.StringIO(nev.content.decode("utf-8-sig"))))[1:]
-    assert len(sample) == 17014 and all(
-        len(r) == 7 and 0 < int(r[3]) < 100000 for r in sample
-    )
+    assert len(sample) == 17014 and all(len(r) == 7 and 0 < int(r[3]) < 100000 for r in sample)
     assert sample == [
         row
         for row, ok in zip(rows, market.get_extended_sales().energy_type.isin(market.NEV_TYPES))
@@ -81,14 +77,12 @@ def test_distinct_codes_not_summed():
     ]:
         part = df[df.month.eq(month)]
         assert part.loc[part.vehicle.eq(car), "sales"].tolist() == [u]
-        assert part.loc[
-            part.vehicle.eq(car + "〔原表ID " + other + "〕"), "sales"
-        ].tolist() == [v]
+        assert part.loc[part.vehicle.eq(car + "〔原表ID " + other + "〕"), "sales"].tolist() == [v]
 
 
 def test_wrong_snapshot_cannot_receive_old_repair():
-    from backend.verification.audit import BUNDLE, load_json
     from backend.domain.history_clean import clean_month
+    from backend.verification.audit import BUNDLE, load_json
 
     rows = load_json(BUNDLE / "2026-09.json")["rows"]
     saved = [r[:] for r in rows]
@@ -109,8 +103,8 @@ def test_duplicate_inside_page_and_invalid_volumes():
 
 
 def test_rebuild_all_groups_from_frozen_evidence(tmp_path):
-    from backend.domain.history_clean import EVIDENCE, PLAN_HASH
     from backend.collection.oweidata import digest
+    from backend.domain.history_clean import EVIDENCE, PLAN_HASH
     from scripts.audit.audit_groups import build
 
     data = build(tmp_path)
@@ -126,8 +120,8 @@ def test_rebuild_all_groups_from_frozen_evidence(tmp_path):
 
 
 def test_release_input_and_evidence_completeness():
-    from backend.verification.audit import load_json
     from backend.domain.history_clean import EVIDENCE
+    from backend.verification.audit import load_json
 
     snaps = [load_json(p) for p in EVIDENCE.glob("????-??.json")]
     assert len(snaps) == 36

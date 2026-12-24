@@ -6,9 +6,9 @@ import hashlib
 from pathlib import Path
 
 from backend.domain.param_data import load_fixture
+from backend.domain.teacher_schema import BASE_DIR, compact
 from backend.services.history_service import active_pages
 from backend.services.spec_service import shape
-from backend.domain.teacher_schema import BASE_DIR, compact
 from scripts.paths import RECHECKS
 
 

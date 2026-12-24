@@ -10,13 +10,11 @@ from threading import Event
 import pandas as pd
 from fastapi import HTTPException
 
-from . import spec_service as sc
-from ..verification.audit import BUNDLE, acceptance, check_source, load_json, match_models
+from ..collection.oweidata import CST, TARGETS, collect, digest, now
 from ..core.database import db_conn
 from ..db.migrator import run_migrations
 from ..domain.history_clean import baseline, check_unique, clean_month
 from ..domain.may_reconcile import boundary_duplicates, same_allocation
-from ..collection.oweidata import CST, TARGETS, collect, digest, now
 from ..repositories import snapshot_repository as snapshots
 from ..repositories.task_repository import (
     advance_started_schedule,
@@ -31,7 +29,9 @@ from ..repositories.task_repository import (
 )
 from ..repositories.user_repository import record_audit_log
 from ..schemas.tasks import task_parameters
+from ..verification.audit import BUNDLE, acceptance, check_source, load_json, match_models
 from . import market_service as market
+from . import spec_service as sc
 
 LOCK = threading.Lock()
 
@@ -71,9 +71,7 @@ def verdict(c):
     oct_data, may = snapshots.get_verification_pair(c)
     result = acceptance(oct_data, may)
     result["model_equal"] = (
-        sum(d[-1] in ("原排名相同", "同销量调序") for d in match_models(may["rows"]))
-        if may
-        else 0
+        sum(d[-1] in ("原排名相同", "同销量调序") for d in match_models(may["rows"])) if may else 0
     )
     result["sales_pass"] = False
     result["allocation_pass"] = False
@@ -89,9 +87,7 @@ def verdict(c):
     except (ValueError, KeyError):
         pass
     if not market.is_using_teacher():
-        result.update(
-            exact_pass=False, passed=False, reason="基线文件已更换，需重新校准"
-        )
+        result.update(exact_pass=False, passed=False, reason="基线文件已更换，需重新校准")
     return result
 
 
@@ -258,12 +254,12 @@ def sales_job(idx, kind, actor):
                         "异常隔离",
                         "5 月车系和销量组合与复核表不一致，保留上次通过的对照快照。",
                     )
-                message = f"5 月按排名销量一致 {g['sales_equal']}/609 · 七列一致 {g['all_equal']}/609"
+                message = (
+                    f"5 月按排名销量一致 {g['sales_equal']}/609 · 七列一致 {g['all_equal']}/609"
+                )
             else:
                 state = "已入库"
-                message = (
-                    f"已自动校验并入库 {len(months)} 个月共 {new_count} 条新记录。"
-                )
+                message = f"已自动校验并入库 {len(months)} 个月共 {new_count} 条新记录。"
     except Exception as e:
         message = str(e)[:400]
     return state, message
@@ -313,11 +309,7 @@ def execute(idx, kind, actor, sid=None, limit=8):
         state = (
             states[0]
             if len(states) == 1 or all(k == "失败" for k in states)
-            else (
-                "部分失败"
-                if any("失败" in k or k == "异常隔离" for k in states)
-                else "已完成"
-            )
+            else ("部分失败" if any("失败" in k or k == "异常隔离" for k in states) else "已完成")
         )
     except Exception as exc:
         message = str(exc)[:400]
@@ -327,11 +319,7 @@ def execute(idx, kind, actor, sid=None, limit=8):
         raise
     finally:
         try:
-            err_detail = (
-                message
-                if ("失败" in state or state in ("异常隔离", "中断"))
-                else None
-            )
+            err_detail = message if ("失败" in state or state in ("异常隔离", "中断")) else None
             with db_conn() as c:
                 finish_task_run(
                     c,
@@ -361,7 +349,9 @@ def _register(c, kind, actor, sid, limit, parent_task_id, schedule):
         if kind in ("specs", "both", "sweep"):
             sweep = kind == "sweep"
             targets = sc.plan(
-                c, None if sweep else limit, sid,
+                c,
+                None if sweep else limit,
+                sid,
                 datetime.now(CST) - timedelta(days=1) if sweep else None,
             )
         if kind in ("next", "both"):
@@ -375,8 +365,17 @@ def _register(c, kind, actor, sid, limit, parent_task_id, schedule):
             context["scheduled_for"] = schedule["next_run"]
 
     idx = create_task_run(
-        c, kind, actor, now(), sid=sid, limit=limit, parent_task_id=parent_task_id,
-        scheduled=schedule is not None, targets=targets, completed=completed, context=context,
+        c,
+        kind,
+        actor,
+        now(),
+        sid=sid,
+        limit=limit,
+        parent_task_id=parent_task_id,
+        scheduled=schedule is not None,
+        targets=targets,
+        completed=completed,
+        context=context,
     )
     if kind == "full" and parent_task_id is None:
         save_context(c, idx, {"workspace": idx})
@@ -418,8 +417,14 @@ def start(kind, actor, sid=None, limit=8, *, parent_task_id=None, schedule=None)
                 message = f"任务线程启动失败：{exc}"[:400]
                 finish_task_run(c, idx, "失败", message, now(), error_detail=message)
                 record_audit_log(
-                    actor_id=None, actor_username=actor, action=f"update_center.start.{kind}",
-                    target_type="ev_run", target_id=str(idx), result="failed", detail=message, conn=c,
+                    actor_id=None,
+                    actor_username=actor,
+                    action=f"update_center.start.{kind}",
+                    target_type="ev_run",
+                    target_id=str(idx),
+                    result="failed",
+                    detail=message,
+                    conn=c,
                 )
         if failure is not None:
             raise failure

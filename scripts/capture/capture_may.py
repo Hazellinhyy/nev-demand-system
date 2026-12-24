@@ -2,9 +2,11 @@
 
 import argparse
 from pathlib import Path
+
 from playwright.sync_api import sync_playwright
+
 from backend.collection import oweidata as ow
-from backend.verification.audit import check_source, ROOT
+from backend.verification.audit import ROOT, check_source
 
 
 def capture(folder, month="2026-05"):
@@ -31,9 +33,7 @@ def capture(folder, month="2026-05"):
             )
             ctx.route(
                 "**/*",
-                lambda route: (
-                    route.continue_() if ow.allowed(route.request) else route.abort()
-                ),
+                lambda route: route.continue_() if ow.allowed(route.request) else route.abort(),
             )
             page = ctx.new_page()
             out["chromium"] = b.version
@@ -61,7 +61,9 @@ def capture(folder, month="2026-05"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--output", type=Path, default=ROOT / "data/rechecks" / ("may_" + ow.now().replace(":", "-"))
+        "--output",
+        type=Path,
+        default=ROOT / "data/rechecks" / ("may_" + ow.now().replace(":", "-")),
     )
     out = parser.parse_args().output
     for m in ["2026-05", "2026-04"]:

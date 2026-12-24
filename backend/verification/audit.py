@@ -10,7 +10,6 @@ from io import StringIO
 from openpyxl import load_workbook
 
 from ..collection.oweidata import FIELDS, SITE, TARGETS, digest, validate
-
 from ..core.config import ROOT
 
 BUNDLE = ROOT / "evidence" / "live"
@@ -67,9 +66,7 @@ def compare(rows, baseline=None):
         diff = [
             FIELDS[i]
             for i in range(7)
-            if (
-                (price_key(got[i]) != price_key(ref[i])) if i == 5 else got[i] != ref[i]
-            )
+            if ((price_key(got[i]) != price_key(ref[i])) if i == 5 else got[i] != ref[i])
         ]
         core += int(not any(x in diff for x in FIELDS[:5]))
         exact += int(not diff)
@@ -140,9 +137,7 @@ def acceptance(october, may):
         result.update(
             passed=True,
             exact_pass=result["all_equal"] == 609,
-            reason="销量五字段核验通过"
-            if result["all_equal"] != 609
-            else "五月七列核验通过",
+            reason="销量五字段核验通过" if result["all_equal"] != 609 else "五月七列核验通过",
         )
     except (KeyError, ValueError) as e:
         result["reason"] = str(e)
@@ -172,8 +167,10 @@ def match_models(rows):
     ref = teacher()
     by_rank = {r[1]: r for r in rows}
     pairs = {}
+
     def key(r):
         return r[0], r[2], r[4], r[3]
+
     for r in ref:
         got = by_rank.get(r[1])
         if got and key(got) == key(r):

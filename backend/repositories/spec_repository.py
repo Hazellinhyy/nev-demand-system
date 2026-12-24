@@ -39,9 +39,7 @@ def ensure_catalog_entry(conn: Connection, sid: str, name: str) -> None:
 
 
 def mark_checked(conn: Connection, sid: str, ts: str, problem: str | None = None) -> None:
-    conn.execute(
-        "UPDATE ah_catalog SET checked=?,problem=? WHERE sid=?", (ts, problem, sid)
-    )
+    conn.execute("UPDATE ah_catalog SET checked=?,problem=? WHERE sid=?", (ts, problem, sid))
 
 
 def last_sync(conn: Connection) -> str:
@@ -90,9 +88,7 @@ def matching_specs(conn: Connection, code: str, identity: str) -> list[Row]:
     ).fetchall()
 
 
-def save_spec(
-    conn: Connection, code: str, sid: str, identity: str, record: str, ref: int
-) -> None:
+def save_spec(conn: Connection, code: str, sid: str, identity: str, record: str, ref: int) -> None:
     conn.execute(
         """INSERT INTO ah_active(specid,sid,identity,record,ref) VALUES(?,?,?,?,?)
         ON CONFLICT(specid) DO UPDATE SET record=excluded.record,ref=excluded.ref""",
@@ -129,8 +125,14 @@ def add_page(conn: Connection, values: tuple, actor: str, task_id: int | None = 
 
 
 def review_page(
-    conn: Connection, idx: int, status: str, added: int, issue: int,
-    matched: int, reviewed: str, note: str,
+    conn: Connection,
+    idx: int,
+    status: str,
+    added: int,
+    issue: int,
+    matched: int,
+    reviewed: str,
+    note: str,
 ) -> None:
     conn.execute(
         "UPDATE ah_pages SET status=?,added=?,issue=?,matched=?,reviewer='系统自动校验',"

@@ -1,9 +1,9 @@
 """交叉核对教师工作簿的逐月表与汇总表。"""
 
 import argparse
-from pathlib import Path
-from contextlib import closing
 from collections import defaultdict
+from contextlib import closing
+from pathlib import Path
 
 from openpyxl import load_workbook
 
@@ -49,9 +49,7 @@ def build(out):
             + data
         )
     )
-    print(
-        len(data), sum(r[1] for r in data), sum(r[3] for r in data), sum(r[5] for r in data)
-    )
+    print(len(data), sum(r[1] for r in data), sum(r[3] for r in data), sum(r[5] for r in data))
 
 
 if __name__ == "__main__":

@@ -64,9 +64,7 @@ def parse_row(cells, month):
     rank, name, count, maker, price, date = [x.strip() for x in cells]
     if date != f"{month[:4]}年{int(month[-2:])}月":
         raise ValueError(f"月份不符，目标 {month}，榜单显示 {date}")
-    if not re.fullmatch(r"[1-9]\d*", rank) or not re.fullmatch(
-        r"\d+|\d{1,3}(,\d{3})+", count
-    ):
+    if not re.fullmatch(r"[1-9]\d*", rank) or not re.fullmatch(r"\d+|\d{1,3}(,\d{3})+", count):
         raise ValueError("排名或销量不是整数字段")
     if (
         name in ("", "-")
@@ -80,19 +78,10 @@ def parse_row(cells, month):
 
 
 def validate(rows, month, total):
-    if (
-        len(rows) != total
-        or not 1 <= total <= 3000
-        or TARGETS.get(month, total) != total
-    ):
+    if len(rows) != total or not 1 <= total <= 3000 or TARGETS.get(month, total) != total:
         raise ValueError(f"{month} 整月记录数不符，获得 {len(rows)}，网页总数 {total}")
     for i, row in enumerate(rows, 1):
-        if (
-            len(row) != 7
-            or row[:2] != [month, i]
-            or not isinstance(row[3], int)
-            or row[3] < 0
-        ):
+        if len(row) != 7 or row[:2] != [month, i] or not isinstance(row[3], int) or row[3] < 0:
             raise ValueError(f"第 {i} 行年月、排名或销量异常")
         if i > 1 and rows[i - 2][3] < row[3]:
             raise ValueError(f"排名 {i} 销量逆序")
@@ -215,9 +204,7 @@ def read_month(page, out, report, pause=1.5):
         if [x[1] for x in chunk] != list(range(start, end + 1)):
             raise ValueError(f"第 {number} 页排名不连续或缺行，预期 {start} 到 {end}")
         out["rows"].extend(chunk)
-        out["pages"].append(
-            dict(page=number, start=start, end=end, at=now(), sha256=digest(chunk))
-        )
+        out["pages"].append(dict(page=number, start=start, end=end, at=now(), sha256=digest(chunk)))
         report(out)
         if total != TARGETS.get(month, total):
             raise ValueError(f"网页总数 {total} 与目标 {TARGETS[month]} 不符")
@@ -260,9 +247,7 @@ def _collect_once(month, report=lambda out: None):
                 )
                 ctx.route(
                     "**/*",
-                    lambda route: (
-                        route.continue_() if allowed(route.request) else route.abort()
-                    ),
+                    lambda route: route.continue_() if allowed(route.request) else route.abort(),
                 )
                 page = ctx.new_page()
                 read_month(page, out, report)
@@ -293,11 +278,7 @@ def collect(month, report=lambda out: None):
             report(x)
 
         out = _collect_once(month, publish)
-        if (
-            not out.get("error")
-            or attempt
-            or not transient(out["error"], out.get("http"))
-        ):
+        if not out.get("error") or attempt or not transient(out["error"], out.get("http")):
             return out
         if any(r["status"] in (401, 403, 429) for r in out["requests"]):
             return out

@@ -1,14 +1,15 @@
 """交付目录应当可以脱离在线服务阅读，三个 CSV 摘要应与离线入口一致。"""
 
-import csv
 import codecs
+import csv
 import hashlib
-
-import pytest
-from backend.core.files import file_sha256
 import json
 from html.parser import HTMLParser
 from pathlib import Path
+
+import pytest
+
+from backend.core.files import file_sha256
 
 BASE = Path(__file__).resolve().parents[1]
 
@@ -28,11 +29,26 @@ SALES = "车型月销量_2015-01至2026-10.csv"
 SAMPLE = "新能源预测样本_七列.csv"
 SPECS = "汽车之家_全部已入库配置.csv"
 RELEASE = {
-    SALES: (71717, 7, "utf-8-sig", "81c651459b0db623d5262742893ba2b7403b6a8d0cb3bfcb6ac94e83f9d0b547"),
-    SAMPLE: (17014, 7, "utf-8-sig", "7b6c042ba3f65642f6948740a89a9223a7df3b38d4222dea4b3dbf832f32daa2"),
-    SPECS: (23064, 1689, "gb18030", "3a13f6c3dec8e62fa0f8627e2a086cd812d0615269b648cc62d7aa4b4adb1a91"),
+    SALES: (
+        71717,
+        7,
+        "utf-8-sig",
+        "81c651459b0db623d5262742893ba2b7403b6a8d0cb3bfcb6ac94e83f9d0b547",
+    ),
+    SAMPLE: (
+        17014,
+        7,
+        "utf-8-sig",
+        "7b6c042ba3f65642f6948740a89a9223a7df3b38d4222dea4b3dbf832f32daa2",
+    ),
+    SPECS: (
+        23064,
+        1689,
+        "gb18030",
+        "3a13f6c3dec8e62fa0f8627e2a086cd812d0615269b648cc62d7aa4b4adb1a91",
+    ),
 }
-COLUMNS = ["年月","排名","车型","销量","厂商","售价（万元）","车型ID"]
+COLUMNS = ["年月", "排名", "车型", "销量", "厂商", "售价（万元）", "车型ID"]
 
 
 def verify_csv(folder, filename, meta):
@@ -46,8 +62,15 @@ def verify_csv(folder, filename, meta):
         header = next(reader)
         assert len(header) == width
         if filename == SPECS:
-            assert header[:6] == ["车型","厂商指导价(元)","经销商报价","厂商","级别","能源类型"]
-            assert hashlib.sha256(json.dumps(header,ensure_ascii=False).encode()).hexdigest() == (
+            assert header[:6] == [
+                "车型",
+                "厂商指导价(元)",
+                "经销商报价",
+                "厂商",
+                "级别",
+                "能源类型",
+            ]
+            assert hashlib.sha256(json.dumps(header, ensure_ascii=False).encode()).hexdigest() == (
                 "10256811ddc48c9bb21bc70296ee2439103daf9b18d19514e310c000226dfbb1"
             )
         else:
@@ -67,7 +90,7 @@ def verify_csv(folder, filename, meta):
                 assert "2015-01" <= month <= "2026-10" and (month, rank) > last
                 assert row[2].strip() and row[4].strip() and int(row[3]) > 0
                 if filename == SALES:
-                    assert rank == (last[1]+1 if month == last[0] else 1)
+                    assert rank == (last[1] + 1 if month == last[0] else 1)
                 last = month, rank
     if filename == SPECS:
         # 保留发布时空缺的厂商字段，不能根据车名自行补齐。
@@ -102,14 +125,16 @@ def test_corrupt_delivery_with_regenerated_summary(tmp_path, defect):
     path = tmp_path / SALES
     path.write_bytes(content + (b",unexpected" if defect == "列宽" else b""))
     info = tmp_path / "校验摘要.json"
-    info.write_text(json.dumps({SALES:dict(rows=1,columns=7,encoding="utf-8-sig",sha256=file_sha256(path))}))
+    info.write_text(
+        json.dumps({SALES: dict(rows=1, columns=7, encoding="utf-8-sig", sha256=file_sha256(path))})
+    )
     with pytest.raises(AssertionError, match=defect):
         verify_csv(tmp_path, SALES, json.loads(info.read_text())[SALES])
 
 
 def test_missing_linked_report(tmp_path):
     page = tmp_path / "打开即看.html"
-    page.write_text('<a href="reports/缺失.html">报告</a>',encoding="utf-8")
+    page.write_text('<a href="reports/缺失.html">报告</a>', encoding="utf-8")
     with pytest.raises(AssertionError, match="缺失"):
         check_links(tmp_path)
 
@@ -121,4 +146,6 @@ def test_history_archive_is_materialized():
     with path.open("rb") as file:
         for chunk in iter(lambda: file.read(1024 * 1024), b""):
             checksum.update(chunk)
-    assert checksum.hexdigest() == "186617ecf6843aec10b04de1d07f118e66a75f41c0b2cdc3190c0739e644bd9c"
+    assert (
+        checksum.hexdigest() == "186617ecf6843aec10b04de1d07f118e66a75f41c0b2cdc3190c0739e644bd9c"
+    )

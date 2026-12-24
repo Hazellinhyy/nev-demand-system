@@ -26,13 +26,22 @@ def record_audit_log(
 ) -> int:
     """持久化记录关键业务操作审计日志。"""
     now_iso = datetime.now(timezone.utc).isoformat()
-    with (nullcontext(conn) if conn is not None else db_conn()) as active:
+    with nullcontext(conn) if conn is not None else db_conn() as active:
         cur = active.execute(
             """
             INSERT INTO audit_logs(actor_id,actor_username,action,target_type,target_id,result,detail,created_at)
             VALUES(?,?,?,?,?,?,?,?)
             """,
-            (actor_id, actor_username, action, target_type, str(target_id), result, detail, now_iso),
+            (
+                actor_id,
+                actor_username,
+                action,
+                target_type,
+                str(target_id),
+                result,
+                detail,
+                now_iso,
+            ),
         )
         return int(cur.lastrowid)
 
@@ -84,15 +93,13 @@ def get_user_by_id(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None
 
 
 def count_enabled_admins(conn: sqlite3.Connection) -> int:
-    return conn.execute(
-        "SELECT COUNT(*) FROM users WHERE role='admin' AND is_active=1"
-    ).fetchone()[0]
+    return conn.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND is_active=1").fetchone()[
+        0
+    ]
 
 
 def set_user_access(conn: sqlite3.Connection, user_id: int, role: str, active: int) -> None:
-    conn.execute(
-        "UPDATE users SET role=?,is_active=? WHERE id=?", (role, active, user_id)
-    )
+    conn.execute("UPDATE users SET role=?,is_active=? WHERE id=?", (role, active, user_id))
     if not active:
         conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
 

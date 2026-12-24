@@ -69,10 +69,7 @@ def reconcile(old, web, history):
 def rebuild(out=ROOT / "data/rechecks/full"):
     facts = json.loads((out / "facts.json").read_text(encoding="utf8"))
     checks = read(out / "checks.json.gz")
-    arc = {
-        (a["code"], key(a["fields"]["0"])): a
-        for a in jsonlines(BASE_DIR / "archive.jsonl.gz")
-    }
+    arc = {(a["code"], key(a["fields"]["0"])): a for a in jsonlines(BASE_DIR / "archive.jsonl.gz")}
     names = defaultdict(set)
     for r in checks:
         if r[4]:
@@ -129,23 +126,15 @@ def rebuild(out=ROOT / "data/rechecks/full"):
                 "来源或原因",
             ],
         )
-        valid = sheet(
-            "清洗字段统计.csv", ["序号", "教师字段", "有效值", "替换", "补全", "未沿用"]
-        )
-        issues = sheet(
-            "质量异常.csv", ["输入行", "主表行", "配置编号", "车型", "字段", "说明"]
-        )
-        for r, (o, fields, mask) in zip(
-            checks, jsonlines(out / "pairs.jsonl.gz"), strict=True
-        ):
+        valid = sheet("清洗字段统计.csv", ["序号", "教师字段", "有效值", "替换", "补全", "未沿用"])
+        issues = sheet("质量异常.csv", ["输入行", "主表行", "配置编号", "车型", "字段", "说明"])
+        for r, (o, fields, mask) in zip(checks, jsonlines(out / "pairs.jsonl.gz"), strict=True):
             line, name, yr, source, code = r[:5]
             ar = arc.get((code, key(name)))
             old = {int(i): v for i, v in o.items()}
             w = {int(i): v for i, v in fields.items()} if source == "网页参数" else {}
             h = {int(i): v for i, v in ar["fields"].items()} if ar else {}
-            label = (
-                "网页与历史" if w and h else "网页" if w else "历史" if h else "缺证"
-            )
+            label = "网页与历史" if w and h else "网页" if w else "历史" if h else "缺证"
             reason = ""
             if not w and not h:
                 reason = source + "待核"
@@ -210,9 +199,7 @@ def rebuild(out=ROOT / "data/rechecks/full"):
                 )
                 dest.writerow(gbrow(fields_out))
                 if name.startswith(("Model Y 2024款", "星愿 2024款", "小米SU7 2024款")):
-                    examples.append(
-                        [line, seq, name, fields_out.get(11), fields_out.get(16)]
-                    )
+                    examples.append([line, seq, name, fields_out.get(11), fields_out.get(16)])
             if reason == "重复编号合并":
                 seq = found[code]
             count[reason] += 1

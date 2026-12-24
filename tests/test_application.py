@@ -12,10 +12,10 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from backend import app as application
-from backend.services import spec_service as spec_center
 from backend.core import config
 from backend.db import migrator
 from backend.services import scheduler_service
+from backend.services import spec_service as spec_center
 
 
 def _operations(routes):
@@ -67,7 +67,8 @@ def test_imports_do_not_touch_database(tmp_path):
     db = tmp_path / "untouched.db"
     subprocess.run(
         [
-            sys.executable, "-c",
+            sys.executable,
+            "-c",
             "import backend.services.scheduler_service, backend.services.history_service, "
             "backend.services.spec_service, backend.services.update_worker, backend.main",
         ],
@@ -85,8 +86,15 @@ def test_vue_only_application():
         assert response.content == (config.WEB_DIST / "index.html").read_bytes()
         assert response.headers["cache-control"] == "no-cache"
         assert response.headers["x-request-id"]
-    for url in ("/legacy", "/legacy/", "/static/index.html", "/static/app.js",
-                "/static/style.css", "/web/assets/missing.js", "/api/does-not-exist"):
+    for url in (
+        "/legacy",
+        "/legacy/",
+        "/static/index.html",
+        "/static/app.js",
+        "/static/style.css",
+        "/web/assets/missing.js",
+        "/api/does-not-exist",
+    ):
         assert client.get(url).status_code == 404
 
 

@@ -10,9 +10,7 @@ def test_admin_can_assign_viewer_and_deactivate_user(client, register_login):
     analyst, _ = register_login()
     users = client.get("/api/admin/users", headers=admin_h)
     assert users.status_code == 200
-    target = next(
-        x for x in users.json()["items"] if x["username"] == analyst["username"]
-    )
+    target = next(x for x in users.json()["items"] if x["username"] == analyst["username"])
     changed = client.patch(
         f"/api/admin/users/{target['id']}", headers=admin_h, json={"role": "viewer"}
     )
@@ -29,9 +27,7 @@ def test_non_admin_cannot_manage_users_or_review_datasets(client, register_login
     analyst, analyst_h = register_login()
     users = client.get("/api/admin/users", headers=admin_h).json()["items"]
     target = next(x for x in users if x["username"] == analyst["username"])
-    client.patch(
-        f"/api/admin/users/{target['id']}", headers=admin_h, json={"role": "analyst"}
-    )
+    client.patch(f"/api/admin/users/{target['id']}", headers=admin_h, json={"role": "analyst"})
     analyst_login = client.post(
         "/api/auth/login",
         json={"username": analyst["username"], "password": "TestPass123"},
@@ -61,13 +57,8 @@ def test_non_admin_cannot_manage_users_or_review_datasets(client, register_login
         ).status_code
         == 200
     )
-    assert (
-        client.delete(f"/api/datasets/{dataset_id}", headers=analyst_h).status_code
-        == 403
-    )
-    assert (
-        client.delete(f"/api/datasets/{dataset_id}", headers=admin_h).status_code == 200
-    )
+    assert client.delete(f"/api/datasets/{dataset_id}", headers=analyst_h).status_code == 403
+    assert client.delete(f"/api/datasets/{dataset_id}", headers=admin_h).status_code == 200
 
 
 def test_viewer_cannot_upload_forecast_or_compare(client, register_login):
@@ -90,9 +81,7 @@ def test_viewer_cannot_upload_forecast_or_compare(client, register_login):
     )
     viewer_h = {"Authorization": "Bearer " + viewer_login.json()["token"]}
     assert (
-        client.get(
-            "/api/compare", params={"vehicle": "唐新能源"}, headers=viewer_h
-        ).status_code
+        client.get("/api/compare", params={"vehicle": "唐新能源"}, headers=viewer_h).status_code
         == 403
     )
     assert (
@@ -127,9 +116,7 @@ def test_analyst_can_compare_save_and_admin_can_publish_for_viewer(client, regis
     )
     assert comp.status_code == 200
     payload = comp.json()
-    best = next(
-        x for x in payload["results"] if x["algorithm"] == payload["best_by_rmse"]
-    )
+    best = next(x for x in payload["results"] if x["algorithm"] == payload["best_by_rmse"])
     saved = client.post(
         "/api/forecast-runs",
         headers=analyst_h,
@@ -169,9 +156,7 @@ def test_analyst_can_compare_save_and_admin_can_publish_for_viewer(client, regis
 
 
 def test_experiment_export_requires_login(client):
-    r = client.get(
-        "/api/experiment/export.xlsx", params={"vehicle": "唐新能源", "horizon": 3}
-    )
+    r = client.get("/api/experiment/export.xlsx", params={"vehicle": "唐新能源", "horizon": 3})
     assert r.status_code == 401
 
 

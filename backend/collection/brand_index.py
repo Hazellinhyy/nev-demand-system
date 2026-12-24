@@ -56,18 +56,12 @@ def brands(body):
             ]:
                 continue
             spec = row.get("data-value")
-            declared = (
-                row.xpath('.//a[@id="dp' + spec + '"]/@data-value')
-                if spec.isdigit()
-                else []
-            )
+            declared = row.xpath('.//a[@id="dp' + spec + '"]/@data-value') if spec.isdigit() else []
             real = declared[0] if declared and declared[0].isdigit() else sid
             trim = row.xpath(
                 'string(.//div[@class="interval01-list-cars-infor"]/p[1]/a[1])'
             ).strip()
-            price = row.xpath(
-                'string(.//div[@class="interval01-list-guidance"])'
-            ).strip()
+            price = row.xpath('string(.//div[@class="interval01-list-guidance"])').strip()
             if spec.isdigit() and trim:
                 rows.append([real, spec, trim, price])
     more = [
@@ -91,9 +85,7 @@ def url(k):
     )
 
 
-async def fetch_brands(
-    folder, notify=print, stop=lambda: False, retry=False, pause=0.42
-):
+async def fetch_brands(folder, notify=print, stop=lambda: False, retry=False, pause=0.42):
     folder.mkdir(exist_ok=True, parents=True)
     guard = asyncio.Lock()
     halted = False
@@ -124,8 +116,7 @@ async def fetch_brands(
                     target = urlsplit(r.headers.get("Location", ""))
                     if (
                         target.hostname in ("car.autohome.com.cn", None)
-                        and target.path
-                        == "/price/brand-" + k.split("_")[0] + "-0-3-1.html"
+                        and target.path == "/price/brand-" + k.split("_")[0] + "-0-3-1.html"
                     ):
                         data.update(rows=[], more=[], sold_redirect=target.path)
                         data["sha256"] = digest(data)
@@ -150,8 +141,7 @@ async def fetch_brands(
         complete += 1
         if complete % 20 == 0 or complete < 6:
             notify(
-                f"{now()} {complete} {k} {len(data.get('rows', []))} "
-                + str(data.get("error", ""))
+                f"{now()} {complete} {k} {len(data.get('rows', []))} " + str(data.get("error", ""))
             )
         return data
 
@@ -164,11 +154,7 @@ async def fetch_brands(
             else:
                 for u in data.get("more", []):
                     m = re.fullmatch(r"/price/brand-(\d+)-0-0-(\d+).html", u)
-                    if (
-                        m
-                        and int(m[2]) > int(k.split("_")[1])
-                        and m[1] == k.split("_")[0]
-                    ):
+                    if m and int(m[2]) > int(k.split("_")[1]) and m[1] == k.split("_")[0]:
                         pending.append(m[1] + "_" + m[2])
 
     async with aiohttp.ClientSession(

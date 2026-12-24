@@ -8,8 +8,8 @@ from typing import Dict, Optional
 
 from fastapi import HTTPException
 
-from ..core.database import db_conn
 from ..core.config import ALLOWED_ROLES
+from ..core.database import db_conn
 from ..core.security import (
     create_session,
     extract_bearer_token,
@@ -23,10 +23,10 @@ from ..repositories.user_repository import (
     create_first_or_default_user,
     get_user_by_id,
     get_user_by_username,
-    set_user_access,
     list_all_users,
     list_audit_logs,
     record_audit_log,
+    set_user_access,
 )
 
 
@@ -96,34 +96,24 @@ def get_admin_users_list() -> Dict[str, object]:
     }
 
 
-def update_user_account(
-    user_id: int, payload: dict, current_admin: dict
-) -> Dict[str, object]:
+def update_user_account(user_id: int, payload: dict, current_admin: dict) -> Dict[str, object]:
     role = payload.get("role")
     active = payload.get("is_active")
     with db_conn() as conn:
         target = get_user_by_id(conn, user_id)
         if not target:
             raise HTTPException(404, "用户不存在")
-        if user_id == current_admin["id"] and (
-            role not in (None, "admin") or active in (False, 0)
-        ):
+        if user_id == current_admin["id"] and (role not in (None, "admin") or active in (False, 0)):
             raise HTTPException(400, "不能降级或停用当前登录的管理员账号")
         new_role = role if role is not None else target["role"]
         if new_role not in ALLOWED_ROLES:
             raise HTTPException(400, "角色只能是 admin、analyst 或 viewer")
-        new_active = (
-            int(bool(active)) if active is not None else target["is_active"]
-        )
+        new_active = int(bool(active)) if active is not None else target["is_active"]
         # 防止停用或降级最后一个可用管理员。
-        if target["role"] == "admin" and (
-            new_role != "admin" or not new_active
-        ):
+        if target["role"] == "admin" and (new_role != "admin" or not new_active):
             admins = count_enabled_admins(conn)
             if admins <= 1:
-                raise HTTPException(
-                    400, "系统至少需要保留一名启用状态的管理员"
-                )
+                raise HTTPException(400, "系统至少需要保留一名启用状态的管理员")
         set_user_access(conn, user_id, new_role, new_active)
         record_audit_log(
             actor_id=current_admin["id"],

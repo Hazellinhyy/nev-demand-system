@@ -1,7 +1,7 @@
 import pytest
 
-from backend.services import update_worker as update_center
 from backend.core.database import db_conn
+from backend.services import update_worker as update_center
 
 
 def test_source_integrity():
@@ -33,9 +33,7 @@ def test_all_live_files_and_extension(client, register_login):
         assert item["state"] == "已入库" and item["reviewer"] == "系统自动校验"
     v = client.get("/api/versions").json()
     assert (
-        v["baseline"] == "2026-05"
-        and v["extended"] == "2026-10"
-        and v["approved_specs"] == 13213
+        v["baseline"] == "2026-05" and v["extended"] == "2026-10" and v["approved_specs"] == 13213
     )
     data = client.get("/api/update-center/history.csv", headers=admin)
     rows = list(csv.reader(io.StringIO(data.content.decode("utf-8-sig"))))
@@ -46,17 +44,15 @@ def test_all_live_files_and_extension(client, register_login):
         "1",
     ]
     assert (
-        client.get("/api/overview", headers={"X-NEV-Version": "extended"}).json()[
-            "latest_sales"
-        ]
+        client.get("/api/overview", headers={"X-NEV-Version": "extended"}).json()["latest_sales"]
         == 1647263
     )
     assert client.get("/api/overview").json()["latest_sales"] == 1522225
 
 
 def test_crawler_replay_real_pages():
-    from backend.verification.audit import BUNDLE, check_source, load_json
     from backend.collection.oweidata import SITE, read_month
+    from backend.verification.audit import BUNDLE, check_source, load_json
 
     # 使用真实快照回放网页翻页动作。独立的实测证据位于 evidence/live。
     class Element:
@@ -168,9 +164,7 @@ def test_empty_result_is_not_a_zero_sale_or_network_failure(monkeypatch, client,
     assert len(trigger()["items"]) == len(a["items"])
 
     def unavailable(month, report):
-        return dict(
-            month=month, total=None, rows=[], pages=[], complete=False, error="网络错误"
-        )
+        return dict(month=month, total=None, rows=[], pages=[], complete=False, error="网络错误")
 
     monkeypatch.setattr(update_center, "collect", unavailable)
     b = trigger()

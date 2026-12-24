@@ -10,10 +10,10 @@ from collections import Counter, defaultdict
 
 import aiohttp
 
-from .retry import transient
+from ..domain.param_data import catalog_map, key, load_fixture, read_clean
 from .full_catalog import read, save
 from .oweidata import digest, now
-from ..domain.param_data import catalog_map, key, load_fixture, read_clean
+from .retry import transient
 
 
 def directory(folder):
@@ -28,16 +28,12 @@ def directory(folder):
         d = read(p)
         sid = d["series_id"]
         for spec, trim, price in d.get("rows", []):
-            rows.append(
-                (sid, str(spec), cat[sid][1] + " " + trim, price, "停售", d["url"])
-            )
+            rows.append((sid, str(spec), cat[sid][1] + " " + trim, price, "停售", d["url"]))
     for p in sorted((folder / "brands2").glob("*_*.json.gz")):
         d = read(p)
         for sid, spec, trim, price in d.get("rows", []):
             if sid in cat:
-                rows.append(
-                    (sid, spec, cat[sid][1] + " " + trim, price, "在售", d["url"])
-                )
+                rows.append((sid, spec, cat[sid][1] + " " + trim, price, "在售", d["url"]))
     return rows
 
 
@@ -62,9 +58,7 @@ def plan(rows, all_years=False):
             0
             if k in full
             else (
-                1
-                if m and k[: m.end()] in sy
-                else (2 if m and suffix[k[m.start() :]] == 1 else 4)
+                1 if m and k[: m.end()] in sy else (2 if m and suffix[k[m.start() :]] == 1 else 4)
             )
         )
         z = (sid, "在售" if status == "在售" else (m[0] if m else "不明"))
@@ -85,9 +79,6 @@ def url(kind, i):
     return f"https://car.autohome.com.cn/config/{kind}/{i}.html"
 
 
-
-
-
 def pending_page(folder, k, i):
     path = folder / f"{k}_{i}.json.gz"
     if not path.exists():
@@ -102,9 +93,7 @@ def pending_page(folder, k, i):
             )
         if meta.get("url") != url(k, i) or not meta.get("ids"):
             return True
-        if meta.get("sha256") != digest(
-            {a: b for a, b in meta.items() if a != "sha256"}
-        ):
+        if meta.get("sha256") != digest({a: b for a, b in meta.items() if a != "sha256"}):
             return True
         html = folder / f"{k}_{i}.html.gz"
         return not html.exists() or hashlib.sha256(
@@ -138,9 +127,7 @@ def alternatives(rows, jobs, folder):
     return list(dict.fromkeys(extra))
 
 
-async def collect_config(
-    folder, jobs, workers=3, pause=0.38, notify=print, stop=lambda: False
-):
+async def collect_config(folder, jobs, workers=3, pause=0.38, notify=print, stop=lambda: False):
     folder.mkdir(exist_ok=True, parents=True)
     todo = [(k, i) for k, i in jobs if pending_page(folder, k, i)]
     notify(f"本轮排队 {len(todo)} 页")
@@ -170,9 +157,7 @@ async def collect_config(
                     if r.status != 200:
                         raise ValueError("HTTP " + str(r.status))
                     b = await r.read()
-                if any(
-                    v in b[:3000] for v in ["安全验证".encode(), "访问验证".encode()]
-                ):
+                if any(v in b[:3000] for v in ["安全验证".encode(), "访问验证".encode()]):
                     halted = True
                     raise ValueError("需验证")
                 s = b.decode("utf-8-sig")
@@ -189,9 +174,7 @@ async def collect_config(
                     raise ValueError("空配置表")
                 data["html_sha256"] = hashlib.sha256(b).hexdigest()
                 data["ids"] = ids
-                (folder / (tag + ".html.gz")).write_bytes(
-                    gzip.compress(b, compresslevel=1)
-                )
+                (folder / (tag + ".html.gz")).write_bytes(gzip.compress(b, compresslevel=1))
             except Exception as exc:
                 data["error"] = str(exc)[:110] or type(exc).__name__
             attempts[tag] += 1
@@ -199,11 +182,7 @@ async def collect_config(
             if data.get("error"):
                 with (folder / "failures.jsonl").open("a", encoding="utf8") as log:
                     log.write(json.dumps(data, ensure_ascii=False) + "\n")
-                if (
-                    not halted
-                    and attempts[tag] < 2
-                    and transient(data["error"], data.get("http"))
-                ):
+                if not halted and attempts[tag] < 2 and transient(data["error"], data.get("http")):
                     await asyncio.sleep(3)
                     todo.append((k, i))
             count[data.get("error", "已取得")] += 1
@@ -211,9 +190,7 @@ async def collect_config(
             save(folder, tag, data)
             done += 1
             if done % 50 == 0 or done < 5 or not todo:
-                notify(
-                    f"{now()} 已处理 {done}，待处理 {len(todo)}，{count.most_common(6)}"
-                )
+                notify(f"{now()} 已处理 {done}，待处理 {len(todo)}，{count.most_common(6)}")
 
     async with aiohttp.ClientSession(
         trust_env=True,

@@ -7,13 +7,13 @@ import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.services import update_worker as update_center
 from backend.core import config
 from backend.core.config import RESEARCH_DIR
 from backend.core.database import db_conn
 from backend.domain.research import STAGES, _features, _scenario, score
 from backend.main import app
 from backend.services import research_collection
+from backend.services import update_worker as update_center
 
 
 def ok(response):
@@ -40,9 +40,7 @@ def books(api):
 
 
 def post_book(api, book, **kwargs):
-    return ok(
-        api.post("/api/research/" + book["kind"], json=dict(book=book["key"], **kwargs))
-    )
+    return ok(api.post("/api/research/" + book["kind"], json=dict(book=book["key"], **kwargs)))
 
 
 def test_role_matrix_and_versions(api):
@@ -80,9 +78,7 @@ def test_five_uploads_idempotent_with_archive_details(api):
         content = file.read_bytes()
 
         def upload():
-            return ok(
-                api.post("/api/datasets/upload", files={"file": (file.name, content)})
-            )
+            return ok(api.post("/api/datasets/upload", files={"file": (file.name, content)}))
 
         first = upload()
         assert upload()["id"] == first["id"]
@@ -130,11 +126,7 @@ def test_reviewed_revision_separate_from_builtin_and_cannot_override(api):
     data = _revision(p, "预测结果", "D38", 1)
     upload = ok(api.post("/api/datasets/upload", files={"file": (p.name, data)}))
     assert len(books(api)) == 5
-    ok(
-        api.patch(
-            f"/api/admin/datasets/{upload['id']}/review", json={"decision": "approve"}
-        )
-    )
+    ok(api.patch(f"/api/admin/datasets/{upload['id']}/review", json={"decision": "approve"}))
     revisions = [b for b in books(api) if b.get("vehicle") == "零跑C11"]
     assert len(revisions) == 2
     changed = next(b for b in revisions if not b["builtin"])
@@ -153,9 +145,11 @@ def test_rolling_origin_steps_and_holdouts(api):
         points = data["details"]
         assert len(points) == 114
         assert all(p["origin"] < p["month"] <= "2026-09" for p in points)
-        assert [
-            len({p["origin"] for p in points if p["horizon"] == h}) for h in (1, 3, 6)
-        ] == [15, 13, 10]
+        assert [len({p["origin"] for p in points if p["horizon"] == h}) for h in (1, 3, 6)] == [
+            15,
+            13,
+            10,
+        ]
         assert [p["source"] for p in data["series"][-6:]] == [
             "项目实绩",
             "外部核验",
@@ -182,9 +176,7 @@ def test_unavailable_features_and_zeros():
     assert not any(_features([e], "2026-07", "2026-09"))
     assert not any(_features([e], "2026-08", "2026-08"))
     assert sum(_features([e], "2026-08", "2026-09")) == 1
-    vals = score(
-        [{"actual": 0, "pred": 0, "scale": 0}, {"actual": None, "pred": 999}], "pred"
-    )
+    vals = score([{"actual": 0, "pred": 0, "scale": 0}, {"actual": None, "pred": 999}], "pred")
     assert vals["count"] == 1 and vals["smape"] == 0
     assert vals["mase"] is vals["wape"] is vals["composite"] is None
 
@@ -192,10 +184,7 @@ def test_unavailable_features_and_zeros():
 def test_battery_scope_and_scenario(api):
     b = next(x for x in books(api) if x["kind"] == "battery")
     assert (
-        b["verified"] == 59
-        and b["count"] == 53
-        and b["gaps"] == 17
-        and b["full_structure"] == 35
+        b["verified"] == 59 and b["count"] == 53 and b["gaps"] == 17 and b["full_structure"] == 35
     )
     assert all(r["industry"].get("auto") for r in b["months"])
     assert sum("industry_structure" in r for r in b["months"]) == 11
@@ -207,18 +196,13 @@ def test_battery_scope_and_scenario(api):
     assert res["series"][-1]["passenger_gwh"] == pytest.approx(1.1 * 64.83954)
     assert all(p["month"] <= "2026-05" for p in res["details"])
     assert res["later"][0]["wape"] == pytest.approx(0.2011111111)
-    assert len(res["vehicles"]) == 4 and all(
-        0 < x["low"] < x["high"] for x in res["vehicles"]
-    )
+    assert len(res["vehicles"]) == 4 and all(0 < x["low"] < x["high"] for x in res["vehicles"])
     assert all(c["start"] <= x["month"] for x in res["vehicles"] for c in x["configs"])
     limited = post_book(api, b, information_date="2026-12-14")
     assert limited["as_of"] == "2026-10" and limited["series"][-6]["actual"] is not None
     assert post_book(api, b, information_date="2026-12-15")["as_of"] == "2026-11"
     recent = post_book(api, b, horizon=12)
-    assert (
-        recent["as_of"] == "2026-11"
-        and recent["parameters"]["capacity_basis"] == "2026-05"
-    )
+    assert recent["as_of"] == "2026-11" and recent["parameters"]["capacity_basis"] == "2026-05"
     assert not any(r["count"] for r in recent["later"])
     for kw in (
         dict(horizon=13),
@@ -226,12 +210,7 @@ def test_battery_scope_and_scenario(api):
         dict(change=-101),
         dict(cutoff="2027-01"),
     ):
-        assert (
-            api.post(
-                "/api/research/battery", json=dict(book=b["key"], **kw)
-            ).status_code
-            == 422
-        )
+        assert api.post("/api/research/battery", json=dict(book=b["key"], **kw)).status_code == 422
 
 
 def test_release_integrity_and_collect_retry(api, monkeypatch):
@@ -276,7 +255,8 @@ def test_release_integrity_and_collect_retry(api, monkeypatch):
     with db_conn() as conn:
         child = conn.execute(
             "SELECT parent_task_id,trigger_source,domain,month,url FROM ev_runs "
-            "JOIN research_sources ON task_id=ev_runs.id WHERE ev_runs.id=?", (new["id"],)
+            "JOIN research_sources ON task_id=ev_runs.id WHERE ev_runs.id=?",
+            (new["id"],),
         ).fetchone()
     assert tuple(child) == (failed, "retry", params["domain"], params["month"], params["url"])
     b = next(x for x in books(api) if x["kind"] == "battery")

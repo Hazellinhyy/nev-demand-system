@@ -56,6 +56,7 @@ def dist(tmp_path, monkeypatch):
 def test_incomplete_build_is_never_served(dist, file, monkeypatch):
     (dist / file).unlink()
     monkeypatch.setattr(application, "init_update_db", lambda: pytest.fail("不能提前迁移"))
+
     def startup():
         with TestClient(application.create_app()):
             pytest.fail("构建损坏时不应启动")

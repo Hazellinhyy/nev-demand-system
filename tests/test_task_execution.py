@@ -7,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.services import update_worker as update_center
 from backend.core.database import db_conn
 from backend.repositories import task_repository as tasks
 from backend.services import scheduler_service as scheduler
+from backend.services import update_worker as update_center
 
 pytestmark = pytest.mark.usefixtures("isolated_local_db")
 
@@ -54,7 +54,7 @@ def test_task_thread_failure_does_not_skip_a_period(monkeypatch, create_fails):
     assert schedule()["next_run"] == 1
     assert not update_center.LOCK.locked()
     with db_conn() as conn:
-        task, = tasks.list_recent_task_runs(conn)
+        (task,) = tasks.list_recent_task_runs(conn)
     assert task["state"] == "失败" and task["finished"] and task["can_retry"]
     assert "thread failed" in task["error_detail"]
     assert task["params"] == {"kind": "both", "sid": None, "limit": 8}

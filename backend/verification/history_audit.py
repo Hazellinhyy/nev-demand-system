@@ -8,9 +8,9 @@ import shutil
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 
-from ..core.config import get_specs_file
 from ..collection.full_catalog import read
 from ..collection.oweidata import digest, now
+from ..core.config import get_specs_file
 from ..domain.param_data import KEYS, catalog_map, key, load_fixture, project, read_clean
 from ..domain.teacher_schema import (
     BASE_DIR,
@@ -162,9 +162,7 @@ def audit(
             ]
         )
         wc = csv.writer(fc)
-        wc.writerow(
-            ["车系编号", "配置编号", "车型", "厂商指导价(元)", "来源分组", "来源"]
-        )
+        wc.writerow(["车系编号", "配置编号", "车型", "厂商指导价(元)", "来源分组", "来源"])
         for k, tag, d in pages(src):
             observations.append(d["observed"])
             klass = {
@@ -172,15 +170,9 @@ def audit(
                 "sale": "停售年款",
                 "pages": "参数页",
             }[k]
-            err = d.get("error") or (
-                "未完成渲染" if k == "pages" and not d.get("rows") else ""
-            )
+            err = d.get("error") or ("未完成渲染" if k == "pages" and not d.get("rows") else "")
             result = err or ("转停售页" if d.get("sold_redirect") else "已读")
-            n = (
-                len(d.get("ids", []))
-                if k == "pages" and not err
-                else len(d.get("rows", []))
-            )
+            n = len(d.get("ids", [])) if k == "pages" and not err else len(d.get("rows", []))
             w.writerow(
                 [
                     klass,
@@ -235,11 +227,7 @@ def audit(
         directory_ids=len(id_groups),
         batch_ids=len(tagids),
     )
-    byid = {
-        i: v[0]
-        for i, v in id_groups.items()
-        if len({(row[0], key(row[2])) for row in v}) == 1
-    }
+    byid = {i: v[0] for i, v in id_groups.items() if len({(row[0], key(row[2])) for row in v}) == 1}
     facts["dir_conflict"] = len(id_groups) - len(byid)
     pool = defaultdict(dict)
     hits = defaultdict(set)
@@ -368,10 +356,7 @@ def audit(
                 "历史包",
                 rec["code"],
                 fields,
-                "https://github.com/swoiow/autohome/tree/"
-                + arc["ref"]
-                + "/vaults/"
-                + month,
+                "https://github.com/swoiow/autohome/tree/" + arc["ref"] + "/vaults/" + month,
                 month + " " + rec["filename"] + " 第" + str(rec["col"]) + "列",
             )
         facts.update(
@@ -381,9 +366,7 @@ def audit(
             archive_declared=sum(m["declared"] for m in arc["months"]),
             archive_best=max(arc["months"], key=lambda a: a["teacher_rows"]),
         )
-        facts["independent"] = {
-            s: sum(target[n] for n in group) for s, group in hits.items()
-        }
+        facts["independent"] = {s: sum(target[n] for n in group) for s, group in hits.items()}
         facts["candidates"] = len(pool)
         progress("逐行核对" + facts["reference"] + "，生成每个单元格的核验状态")
         pairs = sheet("对照源_按教师行序.csv", HEAD, "gb18030")
@@ -489,16 +472,12 @@ def audit(
                     else:
                         note = "可读来源未找到相同全名"
             c = Counter(mask)
-            exact = bool(sel) and all(
-                r[i] == fields.get(i, "") for i in range(len(HEAD))
-            )
+            exact = bool(sel) and all(r[i] == fields.get(i, "") for i in range(len(HEAD)))
             same = bool(sel) and all(mask[i] == "E" for i in KEYCOLS)
             by_source[s].update(c)
             by_source[s]["same7"] += int(same)
             by_source[s]["exact"] += int(exact)
-            by_source[s]["equal_effective"] += int(
-                bool(sel) and not (c["L"] + c["R"] + c["D"])
-            )
+            by_source[s]["equal_effective"] += int(bool(sel) and not (c["L"] + c["R"] + c["D"]))
             by_source[s]["both_valid_same"] += int(bool(sel) and not c["D"])
             entry = [
                 line,
@@ -607,9 +586,7 @@ def crosswalk(out, base=BASE_DIR):
                 else "仅目录"
             )
             tally[label] += 1
-            w.writerow(
-                [i, name, status, url, line, detail, safe(n), m, safe(file), j, label]
-            )
+            w.writerow([i, name, status, url, line, detail, safe(n), m, safe(file), j, label])
     facts = json.loads((out / "facts.json").read_text(encoding="utf8"))
     facts["all_ids"] = tally
     dumpjson(out / "facts.json", facts)
@@ -624,9 +601,7 @@ def archive_export(out, base=BASE_DIR):
         w = csv.writer(f)
         w.writerow(HEAD)
         trace = csv.writer(index)
-        trace.writerow(
-            ["行号", "配置编号", "最近可读月份", "来源文件", "原始列号", "车型"]
-        )
+        trace.writerow(["行号", "配置编号", "最近可读月份", "来源文件", "原始列号", "车型"])
         for line, r in enumerate(jsonlines(base / "archive_all.jsonl.gz"), 2):
             w.writerow(gbrow(r["fields"]))
             trace.writerow(

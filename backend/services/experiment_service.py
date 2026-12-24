@@ -32,8 +32,12 @@ from .market_service import current_snapshot, month_text
 
 # 仅复制冻结时已有的来源字段，历史实验缺少的摘要不能从当前市场补写。
 _SOURCE_FIELDS = (
-    "source_digest", "base_file_digest", "specs_file_digest", "version_digest",
-    "spec_digest", "published_snapshots",
+    "source_digest",
+    "base_file_digest",
+    "specs_file_digest",
+    "version_digest",
+    "spec_digest",
+    "published_snapshots",
 )
 
 
@@ -105,7 +109,8 @@ def _evaluate(inputs: dict) -> dict:
             pred = forecasting._predict_named(train, test_size, name, issues)
             metrics = forecasting._metrics(actual, pred)
             future = (
-                [] if inputs["stale"]
+                []
+                if inputs["stale"]
                 else forecasting._predict_named(values, inputs["horizon"], name, issues)
             )
             results.append(
@@ -331,9 +336,7 @@ def evaluate_research(
     rid = None
     if save:
         title = result["vehicle"] + " · " + result["algorithm"]
-        rid = save_research_snapshot(
-            user, kind, title, {**result, "inputs": inputs}, parent_id
-        )
+        rid = save_research_snapshot(user, kind, title, {**result, "inputs": inputs}, parent_id)
     return result, rid
 
 
@@ -415,9 +418,7 @@ def rerun_experiment(run_id: int, user: dict) -> dict:
         inputs = source.get("inputs")
         if not inputs or inputs.get("schema") != 1:
             raise HTTPException(409, "原始研究输入不完整，无法重跑")
-        _, rid = evaluate_research(
-            user, run["kind"], inputs, save=True, parent_id=run_id
-        )
+        _, rid = evaluate_research(user, run["kind"], inputs, save=True, parent_id=run_id)
     return {"id": rid, "saved": True}
 
 

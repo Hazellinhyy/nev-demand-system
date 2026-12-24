@@ -2,11 +2,23 @@
 
 import argparse
 import base64
-from pathlib import Path
 import json
 from collections import Counter
+from pathlib import Path
+
 from openpyxl import load_workbook
-from scripts.paths import RECHECKS, add_report_dir, report_path
+
+from backend.domain.may_reconcile import (
+    ALIASES,
+    APR,
+    EVIDENCE,
+    MAY,
+    boundary_duplicates,
+    certificate,
+    independent,
+    pair,
+    repair_history,
+)
 from backend.verification.audit import (
     BOOK,
     BUNDLE,
@@ -19,17 +31,7 @@ from backend.verification.audit import (
     read_sheet,
     teacher,
 )
-from backend.domain.may_reconcile import (
-    APR,
-    MAY,
-    EVIDENCE,
-    ALIASES,
-    independent,
-    certificate,
-    pair,
-    repair_history,
-    boundary_duplicates,
-)
+from scripts.paths import RECHECKS, add_report_dir, report_path
 
 TITLE = "2026年5月销量_84条差异核验"
 KINDS = ["仅售价", "车型或厂商", "同销量调序", "重复与缺项"]
@@ -58,9 +60,7 @@ def records():
         raise ValueError("四月工作表不一致")
     checked = repair_history(history)
     assert sum(x != y for x, y in zip(history, checked)) == 23
-    assert len(april) == len(aweb) == 614 and all(
-        x[3] == y[3] for x, y in zip(april, aweb)
-    )
+    assert len(april) == len(aweb) == 614 and all(x[3] == y[3] for x, y in zip(april, aweb))
     assert not boundary_duplicates(m)
     output = []
     for old, new, final in zip(original, web, revised):
@@ -85,12 +85,8 @@ def records():
             row["dest"] = moves.get(rank)
             if rank in moves:
                 row["kind"] = KINDS[2]
-                row["basis"] = (
-                    f"{old[2]}在网页第 {moves[rank]} 名。除排名外其余六列完全相同。"
-                )
-                row["action"] = (
-                    f"原车移至第 {moves[rank]} 名。第 {rank} 名按网页记为{new[2]}。"
-                )
+                row["basis"] = f"{old[2]}在网页第 {moves[rank]} 名。除排名外其余六列完全相同。"
+                row["action"] = f"原车移至第 {moves[rank]} 名。第 {rank} 名按网页记为{new[2]}。"
                 assert old[2:] == web[moves[rank] - 1][2:]
             else:
                 row["kind"] = KINDS[3]
@@ -111,9 +107,7 @@ def records():
             row["jun"] = after
             row["price"] = old[5] != new[5]
             if row["price"]:
-                assert (not before or all(x[5] == old[5] for x in before)) and after[0][
-                    5
-                ] == new[5]
+                assert (not before or all(x[5] == old[5] for x in before)) and after[0][5] == new[5]
             if pair(old) != pair(new):
                 assert ALIASES[pair(old)] == pair(new)
                 assert (
@@ -138,20 +132,13 @@ def records():
             else:
                 row["kind"] = KINDS[0]
                 row["basis"] = (
-                    (
-                        "原表与教师 4 月同车同价，"
-                        if before
-                        else "教师 4 月表未找到相同车型与厂商，"
-                    )
-                    + f"网页与 {int(after[0][0][-2:])} 月同车同价。无法据此确定 5 月实际成交价。"
-                )
+                    "原表与教师 4 月同车同价，" if before else "教师 4 月表未找到相同车型与厂商，"
+                ) + f"网页与 {int(after[0][0][-2:])} 月同车同价。无法据此确定 5 月实际成交价。"
                 row["action"] = "沿用教师的历史报价，网页报价另存。价格不作为预测输入。"
             if rank == 164:
                 row["basis"] += "4 月网页的熊猫报价本身也与教师 4 月表有差别。"
             if rank == 475:
-                row["basis"] += (
-                    "4 月网页该车跨页出现两次，价格均为零占位，不用它修订 5 月。"
-                )
+                row["basis"] += "4 月网页该车跨页出现两次，价格均为零占位，不用它修订 5 月。"
         output.append(row)
     assert Counter(d["kind"] for d in output) == dict(zip(KINDS, (61, 14, 8, 1)))
     clean = [r for r in output if r["price"]]
@@ -222,14 +209,10 @@ def build(out, report_dir=None):
     template = (ROOT / "docs/may_template.html").read_text(encoding="utf8")
     page = template.replace(
         "/*MAY*/null",
-        json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace(
-            "<", r"\u003c"
-        ),
+        json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c"),
     )
     report_path(report_dir or out, TITLE + ".html").write_text(page, encoding="utf8")
-    print(
-        "原始一致 525，价格 61，名称 14，并列调序 8，重复与缺项 1。修订后同排名七列相同 541。"
-    )
+    print("原始一致 525，价格 61，名称 14，并列调序 8，重复与缺项 1。修订后同排名七列相同 541。")
 
 
 if __name__ == "__main__":

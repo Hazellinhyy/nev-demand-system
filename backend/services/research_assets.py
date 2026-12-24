@@ -13,11 +13,11 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from ..collection.oweidata import now
 from ..core.config import RESEARCH_DIR, ROOT, get_upload_dir
 from ..core.database import db_conn
 from ..core.files import cached_sha256
 from ..domain.teacher_books import LABELS, MAKERS, inspect_template, month_at
-from ..collection.oweidata import now
 from ..repositories import research_repository as repo
 from ..repositories.task_repository import (
     create_task_run,
@@ -25,8 +25,8 @@ from ..repositories.task_repository import (
     update_task_progress,
 )
 from ..repositories.user_repository import record_audit_log
-from .update_worker import LOCK
 from .market_service import MarketSnapshot
+from .update_worker import LOCK
 
 
 def _read(path: Path, digest: str) -> bytes:
@@ -43,9 +43,7 @@ def manifest() -> dict[str, str]:
     if not file.is_file() or file.is_symlink():
         raise HTTPException(409, "缺少有效研究资料清单")
     sources = json.loads(file.read_text(encoding="utf-8"))
-    if not isinstance(sources, dict) or any(
-        Path(name).name != name for name in sources
-    ):
+    if not isinstance(sources, dict) or any(Path(name).name != name for name in sources):
         raise HTTPException(409, "研究附件路径无效")
     return sources
 
@@ -95,9 +93,7 @@ def teacher_catalog() -> list[dict]:
 
 
 def books_for(user: dict) -> list[dict]:
-    books = [
-        dict(b, name=name, key=b["sha256"], builtin=True) for name, b in builtin_books()
-    ]
+    books = [dict(b, name=name, key=b["sha256"], builtin=True) for name, b in builtin_books()]
     rows = repo.approved_books(tuple(LABELS.values()))
     for r in rows:
         if any(b["sha256"] == r["sha256"] for b in books):
@@ -109,9 +105,7 @@ def books_for(user: dict) -> list[dict]:
         except HTTPException:
             continue
         if book:
-            books.append(
-                dict(book, name=r["original_name"], key=r["sha256"], builtin=False)
-            )
+            books.append(dict(book, name=r["original_name"], key=r["sha256"], builtin=False))
     return books
 
 
@@ -143,7 +137,11 @@ def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
     try:
         with db_conn() as c:
             run = create_task_run(
-                c, "research", user["username"], now(), message="校验五份原件与月报补证",
+                c,
+                "research",
+                user["username"],
+                now(),
+                message="校验五份原件与月报补证",
                 parent_task_id=parent_task_id,
             )
         try:
@@ -155,13 +153,9 @@ def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
             with db_conn() as c:
                 update_task_progress(c, run, "核验统计口径与来源", "建立独立月报快照")
             with db_conn() as c:
-                payload = json.dumps(
-                    obj, ensure_ascii=False, sort_keys=True, allow_nan=False
-                )
+                payload = json.dumps(obj, ensure_ascii=False, sort_keys=True, allow_nan=False)
                 digest = sha256(payload.encode()).hexdigest()
-                rid, inserted = repo.archive(
-                    c, digest, now(), user["username"], run, payload
-                )
+                rid, inserted = repo.archive(c, digest, now(), user["username"], run, payload)
                 msg = f"补证批次 #{rid}，{len(obj['items'])} 条，" + (
                     "新归档" if inserted else "复用已有版本"
                 )
@@ -179,12 +173,8 @@ def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
             return dict(id=run, release_id=rid, message=msg, inserted=bool(inserted))
         except Exception as ex:
             with db_conn() as c:
-                finish_task_run(
-                    c, run, "失败", str(ex)[:300], now(), error_detail=str(ex)[:300]
-                )
-            raise HTTPException(
-                409, "补证校验未通过，已保留上一版。" + str(ex)[:180]
-            ) from ex
+                finish_task_run(c, run, "失败", str(ex)[:300], now(), error_detail=str(ex)[:300])
+            raise HTTPException(409, "补证校验未通过，已保留上一版。" + str(ex)[:180]) from ex
     finally:
         LOCK.release()
 
@@ -207,8 +197,7 @@ def validate_entries(obj: dict) -> None:
         if not item["urls"] or not all(u.startswith("https://") for u in item["urls"]):
             raise ValueError(f"{key} 缺可核验网址")
         if any(
-            type(val[k]) not in (float, int) or not 0 <= val[k] < 10000000
-            for k in required[kind]
+            type(val[k]) not in (float, int) or not 0 <= val[k] < 10000000 for k in required[kind]
         ):
             raise ValueError(f"{key} 数值异常")
         if (
@@ -226,16 +215,12 @@ def validate_entries(obj: dict) -> None:
 
 def reconcile(book: dict, items: list[dict], snapshot: MarketSnapshot) -> list[dict]:
     source = snapshot.sales
-    sub = source.loc[
-        source.vehicle.eq(book["vehicle"]) & source.maker.eq(book["maker"])
-    ]
+    sub = source.loc[source.vehicle.eq(book["vehicle"]) & source.maker.eq(book["maker"])]
     keyed = defaultdict(list)
     for r in sub.itertuples():
         keyed[r.month.strftime("%Y-%m")].append(int(r.sales))
     ext = {
-        e["month"]: e
-        for e in items
-        if e["domain"] == "sales" and e["vehicle"] == book["vehicle"]
+        e["month"]: e for e in items if e["domain"] == "sales" and e["vehicle"] == book["vehicle"]
     }
     checks = []
     for r in book["rows"]:
@@ -250,9 +235,7 @@ def reconcile(book: dict, items: list[dict], snapshot: MarketSnapshot) -> list[d
             status = "同月多条待核实"
         elif actual is not None:
             status = (
-                "当前版未覆盖"
-                if current is None
-                else ("一致" if current == actual else "销量冲突")
+                "当前版未覆盖" if current is None else ("一致" if current == actual else "销量冲突")
             )
         elif current is not None:
             status = "项目实绩" if independent in (None, current) else "外部值冲突"
@@ -321,9 +304,7 @@ def event_signals(book: dict) -> list[dict]:
     # 原表的 9 月回顾证据与 6 月事件分列。仅已核验的原件使用更早公告。
     if book["vehicle"] == "零跑C11" and book["builtin"]:
         events = [
-            e
-            for e in events
-            if not (e["kind"] == "launch_refit_event" and e["month"] == "2026-09")
+            e for e in events if not (e["kind"] == "launch_refit_event" and e["month"] == "2026-09")
         ]
         events.append(
             dict(
@@ -352,9 +333,7 @@ def battery_months(book: dict, items: list[dict]) -> list[dict]:
                 # 原表全行业插混可能含增程，禁止混入乘用车分项。
                 domain = "industry_structure"
             record[domain] = vals
-            record["sources"][domain] = [
-                {k: v for k, v in entry.items() if k != "values"}
-            ]
+            record["sources"][domain] = [{k: v for k, v in entry.items() if k != "values"}]
         result[m] = record
     for item in items:
         m, domain = item["month"], item["domain"]
@@ -364,9 +343,7 @@ def battery_months(book: dict, items: list[dict]) -> list[dict]:
         values = record.setdefault(domain, {})
         for k, v in item["values"].items():
             if values.get(k) is not None and values[k] != v:
-                record["issues"].append(
-                    f"{domain}.{k} 原值 {values[k]} 与补证 {v} 冲突"
-                )
+                record["issues"].append(f"{domain}.{k} 原值 {values[k]} 与补证 {v} 冲突")
             else:
                 values[k] = v
         record["sources"].setdefault(domain, []).append(item)
@@ -374,33 +351,23 @@ def battery_months(book: dict, items: list[dict]) -> list[dict]:
         for key in ("battery", "capacity", "industry", "wholesale", "structure"):
             record.setdefault(key, {})
         b = record["battery"]
-        dates = [
-            s["published"]
-            for s in record["sources"].get("battery", [])
-            if s.get("published")
-        ]
+        dates = [s["published"] for s in record["sources"].get("battery", []) if s.get("published")]
         record["assumed_date"] = not bool(dates)
         record["available"] = (
             min(dates)
             if dates
             else (
-                date.fromisoformat(month_at(record["month"], 2) + "-01")
-                - timedelta(days=1)
+                date.fromisoformat(month_at(record["month"], 2) + "-01") - timedelta(days=1)
             ).isoformat()
         )
-        record["verified"] = any(
-            src.get("urls") for src in record["sources"].get("battery", [])
-        )
+        record["verified"] = any(src.get("urls") for src in record["sources"].get("battery", []))
         if all(b.get(k) is not None for k in ("total", "lfp", "ncm")):
             b["residual"] = round(b["total"] - b["lfp"] - b["ncm"], 4)
         for d in ("industry", "wholesale"):
             a = record[d]
             if a.get("auto") and a.get("nev") is not None:
                 a["calculated_share"] = round(100 * a["nev"] / a["auto"], 2)
-                if (
-                    a.get("share") is not None
-                    and abs(a["calculated_share"] - a["share"]) > 0.2
-                ):
+                if a.get("share") is not None and abs(a["calculated_share"] - a["share"]) > 0.2:
                     record["issues"].append(f"{d} 渗透率与复算值不同")
     return [result[m] for m in sorted(result)]
 
@@ -414,11 +381,7 @@ def _configurations(path: Path, digest: str) -> dict[str, list[dict]]:
         col = head.index("电池能量(kWh)")
         for i, r in enumerate(reader, 2):
             car = r[0].split(" ")[0]
-            if (
-                car not in MAKERS
-                or r[3] != MAKERS[car]
-                or not re.fullmatch(r"20\d\d\.\d\d", r[6])
-            ):
+            if car not in MAKERS or r[3] != MAKERS[car] or not re.fullmatch(r"20\d\d\.\d\d", r[6]):
                 continue
             if not re.fullmatch(r"\d+(?:\.\d+)?", r[col]) or not float(r[col]) > 0:
                 continue
@@ -438,9 +401,9 @@ def vehicle_ranges(cutoff: str, snapshot: MarketSnapshot) -> list[dict]:
     path = ROOT / "结果数据" / "汽车之家_全部已入库配置.csv"
     if not path.is_file():
         return []
-    expected = json.loads((path.parent / "校验摘要.json").read_text(encoding="utf-8"))[
-        path.name
-    ]["sha256"]
+    expected = json.loads((path.parent / "校验摘要.json").read_text(encoding="utf-8"))[path.name][
+        "sha256"
+    ]
     if cached_sha256(path) != expected:
         raise HTTPException(409, "配置文件摘要异常")
     configs = _configurations(path, expected)
@@ -472,8 +435,13 @@ def vehicle_ranges(cutoff: str, snapshot: MarketSnapshot) -> list[dict]:
 
 
 def fetch_release(
-    user: dict, domain: str, month: str, url: str, base_id: int | None = None,
-    *, parent_task_id: int | None = None,
+    user: dict,
+    domain: str,
+    month: str,
+    url: str,
+    base_id: int | None = None,
+    *,
+    parent_task_id: int | None = None,
 ) -> dict:
     """只创建候选版本。保留旧版本及失败任务参数，便于复核和重试。"""
     from .research_collection import collect_month, validate_source
@@ -502,16 +470,12 @@ def fetch_release(
             additions = collect_month(domain, month, url)
             if not additions or any(r["month"] != month for r in additions):
                 raise ValueError("返回内容缺失或月份不匹配")
-            by_key = {
-                (r["domain"], r["month"], r.get("vehicle")): r for r in base["items"]
-            }
+            by_key = {(r["domain"], r["month"], r.get("vehicle")): r for r in base["items"]}
             for new in additions:
                 by_key[new["domain"], month, None] = new
             obj = {"items": list(by_key.values()), "checked": now()[:10]}
             validate_entries(obj)
-            payload = json.dumps(
-                obj, ensure_ascii=False, sort_keys=True, allow_nan=False
-            )
+            payload = json.dumps(obj, ensure_ascii=False, sort_keys=True, allow_nan=False)
             digest = sha256(payload.encode()).hexdigest()
             with db_conn() as c:
                 rid, _ = repo.archive(c, digest, now(), user["username"], run, payload)
@@ -530,9 +494,7 @@ def fetch_release(
             return dict(id=run, release_id=rid, message=msg, items=additions)
         except Exception as exc:
             with db_conn() as c:
-                finish_task_run(
-                    c, run, "失败", str(exc)[:220], now(), error_detail=str(exc)[:220]
-                )
+                finish_task_run(c, run, "失败", str(exc)[:220], now(), error_detail=str(exc)[:220])
             raise HTTPException(409, "补采失败，保留原批次。" + str(exc)[:160]) from exc
     finally:
         LOCK.release()

@@ -3,18 +3,18 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
+
 from ...schemas.research import (
-    Rolling,
     Battery,
+    BatteryResult,
+    CollectResult,
     Fetch,
     Overview,
+    Rolling,
     RollingResult,
-    BatteryResult,
     SyncResult,
-    CollectResult,
 )
-
-from ...services.research_assets import sync_release, fetch_release
+from ...services.research_assets import fetch_release, sync_release
 from ...services.research_service import research_overview, run_research
 from ..dependencies import require_admin, require_analyst
 
@@ -45,6 +45,4 @@ def sync(user: dict = Depends(require_admin)) -> dict:
 
 @router.post("/collect", response_model=CollectResult)
 def collect(request: Fetch, user: dict = Depends(require_admin)) -> dict:
-    return fetch_release(
-        user, request.domain, request.month, request.url, request.base_id
-    )
+    return fetch_release(user, request.domain, request.month, request.url, request.base_id)

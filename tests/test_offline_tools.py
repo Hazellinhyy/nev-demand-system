@@ -65,8 +65,16 @@ def test_external_builders_reject_unrelated_inputs(tmp_path):
     ]:
         output = tmp_path / module
         result = subprocess.run(
-            [sys.executable, "-X", "utf8", "-m", "scripts.build." + module,
-             *inputs, "--output", output],
+            [
+                sys.executable,
+                "-X",
+                "utf8",
+                "-m",
+                "scripts.build." + module,
+                *inputs,
+                "--output",
+                output,
+            ],
             cwd=ROOT,
             capture_output=True,
             encoding="utf-8",

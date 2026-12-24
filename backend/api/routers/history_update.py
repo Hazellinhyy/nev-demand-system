@@ -3,8 +3,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from ...domain.clean_specs import CLEAN
 from ...core.config import get_specs_file
+from ...domain.clean_specs import CLEAN
 from ...services.history_service import download_path, history_overview
 from ..dependencies import require_admin
 
@@ -20,9 +20,7 @@ def overview(user=ADMIN):
 
 @router.get("/clean")
 def clean_download(user=ADMIN):
-    return FileResponse(
-        get_specs_file(), filename=CLEAN, media_type="application/octet-stream"
-    )
+    return FileResponse(get_specs_file(), filename=CLEAN, media_type="application/octet-stream")
 
 
 @router.get("/file/{idx}")

@@ -6,8 +6,13 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from backend.collection.vault_reader import (
+    VAULT_REF,
+    archive_directory,
+    compact_archive,
+    create_index,
+)
 from scripts.paths import RECHECKS
-from backend.collection.vault_reader import VAULT_REF, archive_directory, compact_archive, create_index
 
 
 def main():

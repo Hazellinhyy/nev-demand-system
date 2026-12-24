@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import main
-from backend.services import update_worker as update_center
 from backend.api.dependencies import current_user
 from backend.domain.param_data import HEAD
+from backend.services import update_worker as update_center
 
 pytestmark = pytest.mark.usefixtures("isolated_local_db")
 
@@ -68,9 +68,7 @@ def test_spec_page_alias_and_pagination(admin_api):
     page = admin_api.get(AH + "/summary?q=5769&page=0&size=101").json()
     assert (page["page"], page["size"]) == (1, 100)
     row = next(item for item in page["items"] if item["sid"] == "5769")
-    assert (row["total"], row["exact"], row["changed"]) == (
-        row["n"], row["matched"], row["issue"]
-    )
+    assert (row["total"], row["exact"], row["changed"]) == (row["n"], row["matched"], row["issue"])
     url = AH + "/export?scope=page"
     response = admin_api.get(f"{url}&page_id={row['id']}")
     assert response.status_code == 200
@@ -116,9 +114,9 @@ def test_snapshot_exports_and_busy_lock(admin_api):
 
 
 def test_sweep_stop_retry_and_audit(admin_api, monkeypatch):
-    from backend.services import spec_service as spec_center
     from backend.core.database import db_conn
     from backend.repositories.task_repository import create_task_run, finish_task_run
+    from backend.services import spec_service as spec_center
 
     with db_conn() as conn:
         task_id = create_task_run(conn, "sweep", "test", "2026-07-01T00:00:00", targets=["123"])
@@ -141,7 +139,9 @@ def test_sweep_stop_retry_and_audit(admin_api, monkeypatch):
         finish_task_run(conn, task_id, "已停止", "保留已完成记录", "2026-07-01T00:01:00")
     assert admin_api.get(url).json()["supported_actions"] == ["resume", "retry"]
     assert admin_api.post(url + "/retry").json() == {
-        "retried_from": task_id, "kind": "sweep", "id": task_id + 1,
+        "retried_from": task_id,
+        "kind": "sweep",
+        "id": task_id + 1,
     }
     assert starts == [("sweep", "test")]
     with db_conn() as conn:
@@ -184,7 +184,9 @@ def wait_for_task():
     update_center.LOCK.release()
 
 
-@pytest.mark.parametrize("kind,sid,limit", [("specs", "123", 3), ("specs", None, 15), ("both", None, 24)])
+@pytest.mark.parametrize(
+    "kind,sid,limit", [("specs", "123", 3), ("specs", None, 15), ("both", None, 24)]
+)
 def test_retry_replays_exact_parameters(admin_api, monkeypatch, kind, sid, limit):
     from backend.services import spec_service as spec_center
 
@@ -249,10 +251,15 @@ def test_snapshot_history_follows_task_id_even_for_repeated_empty_months(admin_a
         ids = [create_task_run(conn, "next", "same", "2020-01-01") for _ in range(2)]
     monkeypatch.setattr(update_center, "next_month", lambda conn: "2020-01")
     for idx in ids:
+
         def collect(month, callback):
             return {
-                "month": month, "unpublished": True, "complete": False,
-                "retries": [{"task": idx}], "page_retries": [{"page": idx}], "rows": [],
+                "month": month,
+                "unpublished": True,
+                "complete": False,
+                "retries": [{"task": idx}],
+                "page_retries": [{"page": idx}],
+                "rows": [],
             }
 
         monkeypatch.setattr(update_center, "collect", collect)
@@ -260,7 +267,7 @@ def test_snapshot_history_follows_task_id_even_for_repeated_empty_months(admin_a
 
     with db_conn() as conn:
         for i in range(12):
-            update_center.add_snapshot(conn, {"month": f"2021-{i+1:02d}"}, "same", task_id=ids[1])
+            update_center.add_snapshot(conn, {"month": f"2021-{i + 1:02d}"}, "same", task_id=ids[1])
     for idx, expected in zip(ids, [1, 13]):
         detail = admin_api.get(f"{ROOT}/tasks/{idx}").json()
         assert detail["task"]["snapshot_link_status"] == "recorded"
@@ -276,8 +283,8 @@ def test_snapshot_history_follows_task_id_even_for_repeated_empty_months(admin_a
 def test_spec_capture_links_only_new_pages(admin_api, monkeypatch):
     from contextlib import nullcontext
 
-    from backend.services import spec_service as spec_center
     from backend.domain.param_data import load_fixture
+    from backend.services import spec_service as spec_center
 
     pg = load_fixture("current")[0]
     sid = pg["series_id"]
@@ -289,7 +296,7 @@ def test_spec_capture_links_only_new_pages(admin_api, monkeypatch):
     wait_for_task()
     detail = admin_api.get(f"{ROOT}/tasks/{idx}").json()
     assert detail["related_snapshots"] == []
-    page, = detail["related_spec_pages"]
+    (page,) = detail["related_spec_pages"]
     assert page["sid"] == sid and page["task_id"] == idx
     assert admin_api.get(f"{AH}/pages/{page['id']}").json()["task_id"] == idx
 
@@ -298,9 +305,9 @@ def test_spec_capture_links_only_new_pages(admin_api, monkeypatch):
 def test_retry_keeps_frozen_targets_and_skips_verified_pages(admin_api, monkeypatch, kind):
     from contextlib import nullcontext
 
-    from backend.services import spec_service as sc
     from backend.core.database import db_conn
     from backend.domain.param_data import load_fixture
+    from backend.services import spec_service as sc
 
     pages = {page["series_id"]: page for page in load_fixture("current")}
     original = list(pages)[:3]
@@ -422,10 +429,14 @@ def test_full_checkpoint_is_bound_to_original_work_directory(admin_api, monkeypa
 def test_invalid_research_address_not_recorded(admin_api):
     from backend.core.database import db_conn
 
-    response = admin_api.post("/api/research/collect", json={
-        "domain": "battery", "month": "2026-05",
-        "url": "https://www.ne-time.cn/web/article/40018?token=private",
-    })
+    response = admin_api.post(
+        "/api/research/collect",
+        json={
+            "domain": "battery",
+            "month": "2026-05",
+            "url": "https://www.ne-time.cn/web/article/40018?token=private",
+        },
+    )
     assert response.status_code == 409
     with db_conn() as conn:
         assert not conn.execute("SELECT * FROM research_sources").fetchall()

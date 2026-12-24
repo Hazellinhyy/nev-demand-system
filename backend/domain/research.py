@@ -17,9 +17,7 @@ RESEARCH_ALGORITHMS = [
         name="两阶段滚动回测",
         kind="rolling",
         family="动态回归",
-        parameters=dict(
-            initial=18, horizons=[1, 3, 6], ridge=1.0, gate=0.25, season=12
-        ),
+        parameters=dict(initial=18, horizons=[1, 3, 6], ridge=1.0, gate=0.25, season=12),
         min_train_months=18,
         dependencies=["numpy"],
     ),
@@ -45,14 +43,8 @@ def score(rows: list[dict], column: str) -> dict:
     diff = [p - a for a, p, _ in pairs]
     ae = list(map(abs, diff))
     denom = sum(abs(a) for a, _, _ in pairs)
-    smape = mean(
-        2 * abs(p - a) / (abs(a) + abs(p)) if a or p else 0.0 for a, p, _ in pairs
-    )
-    mase = (
-        mean(abs(p - a) / s for a, p, s in pairs)
-        if all(s for _, _, s in pairs)
-        else None
-    )
+    smape = mean(2 * abs(p - a) / (abs(a) + abs(p)) if a or p else 0.0 for a, p, _ in pairs)
+    mase = mean(abs(p - a) / s for a, p, s in pairs) if all(s for _, _, s in pairs) else None
     wape = sum(ae) / denom if denom else None
     return dict(
         count=len(pairs),
@@ -62,9 +54,7 @@ def score(rows: list[dict], column: str) -> dict:
         smape=smape,
         wape=wape,
         mase=mase,
-        composite=(
-            wape + smape + 0.2 * mase if wape is not None and mase is not None else None
-        ),
+        composite=(wape + smape + 0.2 * mase if wape is not None and mase is not None else None),
     )
 
 
@@ -117,9 +107,7 @@ def _car_paths(
     b = ridge(x, y[12:], True)
     factor = np.array([1.0, 10.0, 1.0, 1.0, 1.0])
     z = (
-        np.asarray(
-            [_features(events, months[i - 1], months[i]) for i in range(12, len(y))]
-        )
+        np.asarray([_features(events, months[i - 1], months[i]) for i in range(12, len(y))])
         / factor
     )
     c = ridge(z, y[12:] - x @ b)
@@ -129,17 +117,12 @@ def _car_paths(
         u = np.asarray(_features(events, months[-1], m)) / factor
         p1.append(max(0.0, float(b @ base(p1, m))))
         p2.append(max(0.0, float(b @ base(p2, m) + gate * (c @ u))))
-    return _basic(values, steps) + [
-        [float(v * div) for v in p[-steps:]] for p in (p1, p2)
-    ]
+    return _basic(values, steps) + [[float(v * div) for v in p[-steps:]] for p in (p1, p2)]
 
 
 def _power_paths(values: list[float], steps: int) -> list[list[float]]:
     slope = float(np.polyfit(np.arange(12), values[-12:], 1)[0])
-    trend = [
-        max(0.0, values[-1] + slope * sum(0.8**j for j in range(i + 1)))
-        for i in range(steps)
-    ]
+    trend = [max(0.0, values[-1] + slope * sum(0.8**j for j in range(i + 1))) for i in range(steps)]
     return _basic(values, steps) + [trend]
 
 
@@ -247,9 +230,7 @@ def rolling_analysis(data: dict) -> dict:
 
 
 def _scenario(structure: dict, capacity: dict, change: float) -> float | None:
-    pairs = [
-        (structure.get(k), capacity.get(k + "_kwh")) for k in ("bev", "phev", "erev")
-    ]
+    pairs = [(structure.get(k), capacity.get(k + "_kwh")) for k in ("bev", "phev", "erev")]
     if not all(a is not None and b is not None for a, b in pairs):
         return None
     return sum(a * b for a, b in pairs) / 100 * (1 + change / 100)
@@ -276,9 +257,7 @@ def battery_cutoffs(rows: list[dict], information_date: str | None = None) -> li
 
 
 def usable_scenario(row: dict) -> bool:
-    return not any(
-        "structure." in issue or "capacity." in issue for issue in row["issues"]
-    )
+    return not any("structure." in issue or "capacity." in issue for issue in row["issues"])
 
 
 def battery_analysis(data: dict) -> dict:
@@ -294,9 +273,7 @@ def battery_analysis(data: dict) -> dict:
         or any(m != month_at(months[0], i) for i, m in enumerate(months))
     ):
         raise ValueError("需连续至少30个月装车量，存在缺月或截止月不可用")
-    details, scores = _validate(
-        y, months, 24, POWER, lambda i, h: _power_paths(y[:i], h)
-    )
+    details, scores = _validate(y, months, 24, POWER, lambda i, h: _power_paths(y[:i], h))
     h = data["horizon"]
     paths = _power_paths(y, h)
     method = data["method"]
@@ -306,8 +283,7 @@ def battery_analysis(data: dict) -> dict:
         (
             r
             for r in reversed(hist)
-            if usable_scenario(r)
-            and _scenario(r["structure"], r["capacity"], 0) is not None
+            if usable_scenario(r) and _scenario(r["structure"], r["capacity"], 0) is not None
         ),
         None,
     )
@@ -319,9 +295,7 @@ def battery_analysis(data: dict) -> dict:
         series.append(
             dict(
                 month=m,
-                actual=None
-                if battery_conflict(r)
-                else r.get("battery", {}).get("total"),
+                actual=None if battery_conflict(r) else r.get("battery", {}).get("total"),
                 future=future,
                 forecast=paths[method][i - len(hist)] if future else None,
                 passenger_gwh=_scenario(
@@ -332,10 +306,7 @@ def battery_analysis(data: dict) -> dict:
                 if scenario
                 else None,
                 basis=scenario["month"] if scenario else None,
-                **{
-                    key: pred[i - len(hist)] if future else None
-                    for key, pred in zip(POWER, paths)
-                },
+                **{key: pred[i - len(hist)] if future else None for key, pred in zip(POWER, paths)},
             )
         )
     later = [dict(name=name, **score(series[len(hist) :], name)) for name in POWER]
@@ -356,9 +327,7 @@ def battery_analysis(data: dict) -> dict:
         train_end=months[23],
         test_start=months[24],
         test_end=cutoff,
-        metrics={
-            k: v for k, v in scores[method].items() if k not in ("name", "horizon")
-        },
+        metrics={k: v for k, v in scores[method].items() if k not in ("name", "horizon")},
         series=series,
         scores=scores,
         details=details,

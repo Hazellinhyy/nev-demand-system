@@ -36,7 +36,10 @@ async def _request_id(request: Request, call_next: RequestResponseEndpoint) -> R
         route = getattr(request.scope.get("route"), "path", "<unmatched>")
         _request_log.log(
             logging.ERROR if response.status_code >= 500 else logging.WARNING,
-            "request_id=%s status=%d route=%s", rid, response.status_code, route,
+            "request_id=%s status=%d route=%s",
+            rid,
+            response.status_code,
+            route,
         )
     return response
 

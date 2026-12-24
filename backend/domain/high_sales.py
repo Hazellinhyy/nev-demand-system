@@ -1,8 +1,9 @@
 """极值修订只作用于已核验的历史输入。按销量降序，量相同时沿用原序。"""
 
 from functools import lru_cache
-from ..verification.audit import ROOT, load_json
+
 from ..collection.oweidata import digest
+from ..verification.audit import ROOT, load_json
 
 DIR = ROOT / "evidence/high_sales"
 EXPECTED = "1e0c09a85e77305620a211bfa1c792cf7ec518b49b9a41f52ac2ce612468049c"
@@ -56,7 +57,5 @@ def apply(rows):
 
 def evidence_labels():
     return {
-        (m, int(i)): text
-        for m, p in release()["months"].items()
-        for i, text in p["notes"].items()
+        (m, int(i)): text for m, p in release()["months"].items() for i, text in p["notes"].items()
     }

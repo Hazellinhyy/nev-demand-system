@@ -108,7 +108,9 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
             "updated_at": sales_mtime,
             "size_bytes": 0,
             "row_count": int(added_rows + approved_specs),
-            "time_range": f"{extended.added_months[0]} ~ {ext_end}" if extended.added_months else "无新增销量月份",
+            "time_range": f"{extended.added_months[0]} ~ {ext_end}"
+            if extended.added_months
+            else "无新增销量月份",
             "status": "自动校验入库（与基线物理隔离）",
             "sha256": extended.version_digest,
             "usage_scope": "仅在 X-NEV-Version: extended 下与基线动态合并参与分析与预测",
@@ -116,9 +118,7 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
     ]
 
 
-def _inspect_dataframe(
-    frame: pd.DataFrame, status: str
-) -> Tuple[str, Dict[str, Any]]:
+def _inspect_dataframe(frame: pd.DataFrame, status: str) -> Tuple[str, Dict[str, Any]]:
     col_names = [str(c).strip() for c in frame.columns]
     col_lower_map = {c.lower(): c for c in col_names}
 
@@ -127,13 +127,7 @@ def _inspect_dataframe(
     for candidate in ("month", "年月", "时间", "日期", "year_month"):
         actual_col = col_lower_map.get(candidate.lower())
         if actual_col and not frame.empty:
-            vals = (
-                frame[actual_col]
-                .dropna()
-                .astype(str)
-                .str.strip()
-                .loc[lambda s: s != ""]
-            )
+            vals = frame[actual_col].dropna().astype(str).str.strip().loc[lambda s: s != ""]
             if not vals.empty:
                 sorted_vals = sorted(vals.tolist())
                 time_range = f"{sorted_vals[0]} ~ {sorted_vals[-1]}"
@@ -142,9 +136,7 @@ def _inspect_dataframe(
     total_cells = int(frame.shape[0] * frame.shape[1]) if not frame.empty else 0
     missing_cells = int(frame.isna().sum().sum()) if not frame.empty else 0
     non_null_rate = (
-        round((total_cells - missing_cells) / total_cells * 100.0, 2)
-        if total_cells > 0
-        else 100.0
+        round((total_cells - missing_cells) / total_cells * 100.0, 2) if total_cells > 0 else 100.0
     )
     duplicate_rows = int(frame.duplicated().sum()) if not frame.empty else 0
 
@@ -183,19 +175,13 @@ def _inspect_dataframe(
     return time_range, report
 
 
-def _read_stored_dataset_frame(
-    target: Path, suffix: str
-) -> Tuple[pd.DataFrame, str]:
+def _read_stored_dataset_frame(target: Path, suffix: str) -> Tuple[pd.DataFrame, str]:
     if suffix == ".csv":
         try:
-            df = pd.read_csv(
-                target, nrows=100000, encoding="utf-8-sig", low_memory=False
-            )
+            df = pd.read_csv(target, nrows=100000, encoding="utf-8-sig", low_memory=False)
             return df, "UTF-8 / UTF-8-SIG"
         except UnicodeDecodeError:
-            df = pd.read_csv(
-                target, nrows=100000, encoding="gb18030", low_memory=False
-            )
+            df = pd.read_csv(target, nrows=100000, encoding="gb18030", low_memory=False)
             return df, "GB18030"
     df = pd.read_excel(target, nrows=100000)
     return df, "XLSX (OOXML Binary)"
@@ -213,11 +199,7 @@ def get_datasets_list(user: dict) -> Dict[str, object]:
         item["version"] = f"archive-v{item['id']}"
         item["usage_scope"] = _usage_scope(item["source_type"])
     if user["role"] != "admin":
-        items = [
-            x
-            for x in items
-            if x["uploaded_by"] == user["id"] or x["status"] == "已审核通过"
-        ]
+        items = [x for x in items if x["uploaded_by"] == user["id"] or x["status"] == "已审核通过"]
     return {
         "items": items,
         "system_assets": build_system_assets_catalog() + teacher_catalog(),
@@ -242,9 +224,7 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
     stored_path = get_upload_dir() / str(row["stored_name"])
     suffix = str(row["file_type"] or Path(str(row["original_name"])).suffix).lower()
     try:
-        cols_meta = (
-            json.loads(row["columns_json"]) if row["columns_json"] else []
-        )
+        cols_meta = json.loads(row["columns_json"]) if row["columns_json"] else []
     except Exception:
         cols_meta = []
 
@@ -259,10 +239,7 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
                 frame, encoding_label = _read_stored_dataset_frame(stored_path, suffix)
                 cols_meta = [str(c) for c in frame.columns[:50]]
                 time_range, quality_report = _inspect_dataframe(frame, str(row["status"]))
-            sha_val = (
-                row["sha256"]
-                or hashlib.sha256(stored_path.read_bytes()).hexdigest()
-            )
+            sha_val = row["sha256"] or hashlib.sha256(stored_path.read_bytes()).hexdigest()
         except Exception:
             sha_val = row["sha256"] or "未知"
             quality_report = {
@@ -279,9 +256,7 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
     else:
         sha_val = row["sha256"] or "未知"
         empty_df = pd.DataFrame(columns=cols_meta)
-        _, quality_report = _inspect_dataframe(
-            empty_df, str(row["status"])
-        )
+        _, quality_report = _inspect_dataframe(empty_df, str(row["status"]))
         quality_report["sample_rows_checked"] = int(row["row_count"] or 0)
 
     source_type = str(row["source_type"] or "上传归档")
@@ -290,10 +265,16 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
             raise HTTPException(409, "归档内容和登记摘要不符")
         time_range = research["time_range"]
         cols_meta = research["sheets"]
-        frame = pd.json_normalize(research["rows"]).map(lambda x: str(x) if isinstance(x,list) else x)
+        frame = pd.json_normalize(research["rows"]).map(
+            lambda x: str(x) if isinstance(x, list) else x
+        )
         _, quality_report = _inspect_dataframe(frame, str(row["status"]))
-        quality_report.update(field_mapping_ready=True, matched_standard_fields=cols_meta,
-                              missing_standard_fields=[], switch_approval_status="独立研究模板，审核后可手动选择")
+        quality_report.update(
+            field_mapping_ready=True,
+            matched_standard_fields=cols_meta,
+            missing_standard_fields=[],
+            switch_approval_status="独立研究模板，审核后可手动选择",
+        )
     elif source_type in LABELS.values():
         raise HTTPException(409, "教师归档无法复核，请检查原件")
     return {
@@ -333,9 +314,7 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
         teacher = inspect_template(content) if suffix == ".xlsx" else None
     except Exception as exc:
         raise HTTPException(400, f"模板校验失败：{str(exc)[:160]}") from exc
-    stored = (
-        f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{secrets.token_hex(4)}{suffix}"
-    )
+    stored = f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{secrets.token_hex(4)}{suffix}"
     upload_dir = get_upload_dir()
     upload_dir.mkdir(parents=True, exist_ok=True)
     target = upload_dir / stored
@@ -369,10 +348,23 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
             old = find_uploaded_copy(conn, user["id"], sha256_digest, source_type)
             if old:
                 target.unlink(missing_ok=True)
-                return dict(id=old["id"],filename=old["original_name"],original_name=old["original_name"],
-                            file_type=suffix,size_bytes=len(content),rows=rows,row_count=rows,columns=columns,
-                            sha256=sha256_digest,version=f"archive-v{old['id']}",encoding=encoding_label,
-                            time_range=time_range,source_type=source_type,usage_note="已归档，未重复写入",status=old["status"])
+                return dict(
+                    id=old["id"],
+                    filename=old["original_name"],
+                    original_name=old["original_name"],
+                    file_type=suffix,
+                    size_bytes=len(content),
+                    rows=rows,
+                    row_count=rows,
+                    columns=columns,
+                    sha256=sha256_digest,
+                    version=f"archive-v{old['id']}",
+                    encoding=encoding_label,
+                    time_range=time_range,
+                    source_type=source_type,
+                    usage_note="已归档，未重复写入",
+                    status=old["status"],
+                )
         did = insert_dataset(
             original_name=name,
             stored_name=stored,
@@ -417,9 +409,7 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
     }
 
 
-def review_dataset_item(
-    dataset_id: int, payload: dict, user: dict
-) -> Dict[str, object]:
+def review_dataset_item(dataset_id: int, payload: dict, user: dict) -> Dict[str, object]:
     decision = payload.get("decision") or payload.get("action")
     if decision not in {"approve", "reject"}:
         raise HTTPException(400, "decision 只能是 approve 或 reject")

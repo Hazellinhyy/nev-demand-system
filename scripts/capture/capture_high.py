@@ -1,10 +1,18 @@
 """读取 45 条极值的公开月榜、年表、报道。在线复采写至独立目录，绝不改写样本。"""
 
-import argparse, os, re, json, hashlib, calendar, time
+import argparse
+import calendar
+import hashlib
+import json
+import os
+import re
+import time
 from pathlib import Path
+
 from lxml import html
+
+from backend.collection.oweidata import digest, now, save_json
 from backend.verification.audit import ROOT
-from backend.collection.oweidata import now, digest, save_json
 
 SOURCE = ROOT / "evidence/high_sales"
 
@@ -45,9 +53,7 @@ def manifest():
             "cf",
             label,
         ]
-    for j, s in enumerate(
-        ("7dO5IgT7snp", "7dO5IgT7spr", "7dO6EYAwr40", "7dO7BPWZ3HP"), 4
-    ):
+    for j, s in enumerate(("7dO5IgT7snp", "7dO5IgT7spr", "7dO6EYAwr40", "7dO7BPWZ3HP"), 4):
         src["ph150" + str(j)] = ["https://auto.ifeng.com/c/" + s, "ph", j]
     for slug, label in [
         ("dongfeng-oting", "Dongfeng Oting"),
@@ -93,9 +99,7 @@ def manifest():
                 f"https://autonews.gasgoo.com/autosales/model/{model}/{ym[:4]}/{int(ym[4:])}.html",
                 "compare",
                 ym,
-                "Volvo S80L"
-                if model.startswith("volvo")
-                else model.split("-")[0].title(),
+                "Volvo S80L" if model.startswith("volvo") else model.split("-")[0].title(),
             ]
     for year, seq in [(2015, (3, 6, 9, 12)), (2016, (3, 8))]:
         for month in seq:
@@ -124,6 +128,7 @@ def parse(b, info):
     url, kind, *args = info
     if kind == "pdf":
         import io
+
         from pypdf import PdfReader
 
         pdf = PdfReader(io.BytesIO(b))
@@ -137,9 +142,7 @@ def parse(b, info):
             model="新金刚",
             sales=int(v[0]),
         )
-    doc = html.fromstring(
-        b.decode("gb18030" if kind == "press" else "utf-8", errors="replace")
-    )
+    doc = html.fromstring(b.decode("gb18030" if kind == "press" else "utf-8", errors="replace"))
     title = doc.xpath("normalize-space(//title)")
 
     def cells(row):
@@ -237,9 +240,7 @@ def parse(b, info):
         for row in table[1:]:
             if row[0] in (model, "Zhengzhou-Nissan") and len(row) == 5:
                 found[row[0]] = {
-                    k: number(v)
-                    for k, v in zip(table[0][1:], row[1:])
-                    if v not in ("", "-", "--")
+                    k: number(v) for k, v in zip(table[0][1:], row[1:]) if v not in ("", "-", "--")
                 }
         require(found, "未见车型或厂家")
         return dict(title=title, rows=found)

@@ -94,6 +94,9 @@ def web_build_issue(dist: Path) -> str | None:
         return f"{filename} 读取失败（{exc}）"
     return None
 
+
 def require_web_build(dist: Path) -> None:
     if issue := web_build_issue(dist):
-        raise RuntimeError(f"Vue 构建不完整。{issue}。请在 web 目录依次执行 npm ci 和 npm run build")
+        raise RuntimeError(
+            f"Vue 构建不完整。{issue}。请在 web 目录依次执行 npm ci 和 npm run build"
+        )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlite3 import Connection
+
 from ..core.database import db_conn
 
 
@@ -67,7 +68,5 @@ def add_source(
 
 def read_source(task_id: int) -> dict | None:
     with db_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM research_sources WHERE task_id=?", (task_id,)
-        ).fetchone()
+        row = conn.execute("SELECT * FROM research_sources WHERE task_id=?", (task_id,)).fetchone()
         return dict(row) if row else None

@@ -10,9 +10,9 @@ import time
 import aiohttp
 from lxml import html
 
+from ..domain.param_data import catalog_map, key, load_fixture, read_clean
 from .autohome import CONFIG
 from .oweidata import digest, now
-from ..domain.param_data import catalog_map, key, load_fixture, read_clean
 
 SALE = "https://www.autohome.com.cn/{}/sale.html"
 
@@ -78,9 +78,7 @@ def get_ids():
     src = read_clean()
     next(src)
     names = {key(re.split(r"(?:19|20)\d\d款", r[0])[0]) for r in src}
-    return sorted(
-        cat, key=lambda i: (key(cat[i][1]) not in names, "万" not in cat[i][-1], int(i))
-    )
+    return sorted(cat, key=lambda i: (key(cat[i][1]) not in names, "万" not in cat[i][-1], int(i)))
 
 
 def save(folder, sid, data):
@@ -145,31 +143,22 @@ async def walk(
                     if r.status != 200:
                         raise ValueError("非正常页面响应")
                     body = await r.read()
-                    if any(
-                        v in body[:3000]
-                        for v in ["安全验证".encode(), "访问验证".encode()]
-                    ):
+                    if any(v in body[:3000] for v in ["安全验证".encode(), "访问验证".encode()]):
                         halt.set()
                         raise ValueError("需验证")
                     info["html_sha256"] = hashlib.sha256(body).hexdigest()
-                    info.update(
-                        (extract_sale if kind == "sale" else extract_current)(body)
-                    )
+                    info.update((extract_sale if kind == "sale" else extract_current)(body))
             except Exception as exc:
                 info["error"] = type(exc).__name__ + " " + str(exc)[:128]
             info["sha256"] = digest(info)
             save(folder, sid, info)
             n += 1
             status = (
-                info["http"]
-                if info["http"] != 200
-                else ("解析异常" if "error" in info else "已读")
+                info["http"] if info["http"] != 200 else ("解析异常" if "error" in info else "已读")
             )
             statuses[status] = statuses.get(status, 0) + 1
             if n % 40 == 0 or n < 6 or n == total or halt.is_set():
-                notify(
-                    f"{now()} {kind} {n}/{total} {int(time.monotonic() - start)}s {statuses}"
-                )
+                notify(f"{now()} {kind} {n}/{total} {int(time.monotonic() - start)}s {statuses}")
 
     async with aiohttp.ClientSession(
         trust_env=True,

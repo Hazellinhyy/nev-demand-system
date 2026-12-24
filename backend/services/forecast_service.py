@@ -27,13 +27,13 @@ def _vehicle_rows(
     d = filtered_sales(energy_type, snapshot)
     d = d[d.vehicle.eq(query_name(vehicle, snapshot.sales))]
     if d.empty:
-        raise HTTPException(
-            404, "没有找到该车型在当前能源类型筛选下的销量记录"
-        )
+        raise HTTPException(404, "没有找到该车型在当前能源类型筛选下的销量记录")
     # 车系请求没有厂商和编号参数。身份不唯一时拒绝合计，禁止将不同车系拼接为连续序列。
     codes = set(d.vehicle_id.map(vehicle_code)) - {""}
     if d.month.duplicated().any() or d.maker.map(key).nunique() > 1 or len(codes) > 1:
-        raise HTTPException(409, "同名车系存在多条月记录、不同厂商或不同编号，请核验数据或调整筛选范围。")
+        raise HTTPException(
+            409, "同名车系存在多条月记录、不同厂商或不同编号，请核验数据或调整筛选范围。"
+        )
     return d
 
 
@@ -77,9 +77,7 @@ def get_forecast(
         raise HTTPException(409, scope["date_note"] + "请进入算法对比查看回测。")
     values = series.astype(float).values
     if len(values) < 8:
-        raise HTTPException(
-            400, "该车型历史月份少于8个月，暂不适合进行可靠预测"
-        )
+        raise HTTPException(400, "该车型历史月份少于8个月，暂不适合进行可靠预测")
     forecast_values, model_name, metrics = forecasting.fit_forecast(values, horizon)
     future_idx = pd.date_range(
         series.index.max() + pd.offsets.MonthBegin(1),

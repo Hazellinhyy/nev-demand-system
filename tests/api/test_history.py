@@ -10,26 +10,20 @@ def test_history_access_and_no_path_injection(client, register_login):
     for p in ("", "/clean", "/file/-1", "/file/0"):
         assert client.get(ROUTE + p, headers=other).status_code == 403
     for kind in ("full", "transfer"):
-        assert (
-            client.post("/api/update-center/run/" + kind, headers=other).status_code
-            == 403
-        )
+        assert client.post("/api/update-center/run/" + kind, headers=other).status_code == 403
     for idx in ("-2", "190"):
         assert client.get(ROUTE + "/file/" + idx, headers=admin).status_code == 404
     overview = client.get(ROUTE, headers=admin).json()
     assert overview["baseline"]["rows"] == len(market.SPECS)
-    assert (
-        client.get(ROUTE + "/clean", headers=admin).content
-        == config.SPECS_FILE.read_bytes()
-    )
+    assert client.get(ROUTE + "/clean", headers=admin).content == config.SPECS_FILE.read_bytes()
 
 
 def test_full_reconciliation():
     import json
 
     from backend.collection.full_catalog import read
-    from backend.verification.history_audit import decision, state
     from backend.domain.teacher_schema import BASE_DIR, HEAD
+    from backend.verification.history_audit import decision, state
 
     d = json.loads((BASE_DIR / "facts.json").read_text(encoding="utf-8"))
     rows = read(BASE_DIR / "checks.json.gz")
@@ -41,9 +35,7 @@ def test_full_reconciliation():
     assert sum(d["all_ids"].values()) == d["directory_ids"]
     assert all(sum(x[8:14]) == 1689 for x in rows)
     assert (
-        state(11, "-", "") == "B"
-        and state(11, "0", "0") == "E"
-        and state(11, "220", "331") == "D"
+        state(11, "-", "") == "B" and state(11, "0", "0") == "E" and state(11, "220", "331") == "D"
     )
     assert state(15, "4750×1921×1624", "4750*1921*1624") == "E"
     assert decision({"x": None, "y": None}) == ("多编号", None)

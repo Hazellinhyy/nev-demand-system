@@ -7,12 +7,12 @@ from typing import Any, Dict, List
 
 import pandas as pd
 
+from ..collection.oweidata import FIELDS
 from ..core.config import ROOT
 from ..core.database import db_conn
 from ..core.version_context import is_extended_version
-from ..collection.oweidata import FIELDS
-from ..repositories.snapshot_repository import quality_counts
 from ..domain.teacher_schema import key
+from ..repositories.snapshot_repository import quality_counts
 from . import market_service as market
 
 
@@ -42,12 +42,22 @@ def _history_counts() -> dict:
         ]
         counts["may_2026_reconciled_rows"] = sum(n > 0 for n in changes)
         counts["may_2026_reconciled_cells"] = sum(changes)
-        scope.append(f"2026-05 按原排名核对 {len(may)} 条差异记录，逐列比较教师表与修订表七个字段。")
+        scope.append(
+            f"2026-05 按原排名核对 {len(may)} 条差异记录，逐列比较教师表与修订表七个字段。"
+        )
     except (OSError, ValueError, KeyError, csv.Error):
         scope.append("五月差异清单不可用。")
     for field, name, path in [
-        ("history_53_groups_reconciled", "多排名核验（含网页增量）", "history_check/53组核验明细.csv"),
-        ("high_45_outliers_reconciled", "首批高值核验（不含延伸复核）", "high_sales/45条高值核验.csv"),
+        (
+            "history_53_groups_reconciled",
+            "多排名核验（含网页增量）",
+            "history_check/53组核验明细.csv",
+        ),
+        (
+            "high_45_outliers_reconciled",
+            "首批高值核验（不含延伸复核）",
+            "high_sales/45条高值核验.csv",
+        ),
     ]:
         try:
             rows = _checklist(path)
@@ -75,6 +85,7 @@ def _row_counts(frame: pd.DataFrame) -> Counter:
 def _changes(before: pd.DataFrame, after: pd.DataFrame) -> dict[str, int]:
     original = _row_counts(before)
     current = _row_counts(after)
+
     # 先消去完全相同的出现次数，再忽略排名、最后忽略内容，只保留业务键。
     def without_last(counts):
         grouped = Counter()
@@ -138,9 +149,7 @@ def _query_isolation_and_conflict_stats() -> Dict[str, Any]:
 
     total_evaluated = active_spec_count + spec_issue_count
     pass_rate = (
-        round(active_spec_count / total_evaluated * 100.0, 2)
-        if total_evaluated > 0
-        else None
+        round(active_spec_count / total_evaluated * 100.0, 2) if total_evaluated > 0 else None
     )
     return {
         "isolated_sales_snapshots": isolated_sales_snapshots,
@@ -167,7 +176,9 @@ def get_data_quality() -> dict:
 
     core = sales_df[["month", "rank", "vehicle", "sales", "maker", "price_range"]]
     missing_cells = int(core.replace(r"^\s*$", pd.NA, regex=True).isna().sum().sum())
-    completeness_rate = round((core.size - missing_cells) / core.size * 100.0, 2) if core.size else None
+    completeness_rate = (
+        round((core.size - missing_cells) / core.size * 100.0, 2) if core.size else None
+    )
 
     energy = sales_df.energy_type.fillna("").astype(str).str.strip()
     matched = energy.isin(market.KNOWN_ENERGY)
@@ -175,9 +186,7 @@ def get_data_quality() -> dict:
     energy_unmatched_rows = int((energy == "未匹配").sum())
     pending_verify_rows = int((energy == "多种能源/待核验").sum())
     unknown = sales_rows - energy_matched_rows - energy_unmatched_rows - pending_verify_rows
-    multi_rank_groups = int(
-        (sales_df.groupby(["vehicle", "maker", "month"]).size() > 1).sum()
-    )
+    multi_rank_groups = int((sales_df.groupby(["vehicle", "maker", "month"]).size() > 1).sum())
     energy_match_rate = round(float(matched.mean() * 100), 2) if sales_rows else None
     iso_stats = _query_isolation_and_conflict_stats()
     version_diff = _version_diff(extended, iso_stats["identity_conflict_count"])
@@ -228,7 +237,9 @@ def get_data_quality() -> dict:
         "sales_vehicles": sales_vehicles,
         "sales_makers": sales_makers,
         "spec_rows": spec_rows,
-        "spec_columns_loaded": len(specs_df.columns.difference(["base_name", "price_numeric", "range_numeric"])),
+        "spec_columns_loaded": len(
+            specs_df.columns.difference(["base_name", "price_numeric", "range_numeric"])
+        ),
         "energy_matched_rows": energy_matched_rows,
         "multi_rank_groups": multi_rank_groups,
         "energy_match_rate": energy_match_rate,

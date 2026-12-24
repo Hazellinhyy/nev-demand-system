@@ -5,12 +5,12 @@ import shutil
 import socket
 from pathlib import Path
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
-from backend.main import app
 from backend.core import config
 from backend.db import migrator
+from backend.main import app
 from backend.services import research_assets, research_collection
 
 
@@ -60,16 +60,25 @@ def test_offline_research_snapshot_roundtrip(tmp_path, monkeypatch, seed_db):
 
     # 模拟一篇月报补足发布时间，形成独立批次，HTTP 传输不访问外网。
     async def article(url):
-        return ("<html><head><title>2026年9月动力电池信息</title>"
-                '<meta property="article:published_time" content="2026-10-15">'
-                "</head><body>9月，国内动力电池装车量87.2GWh，"
-                "磷酸铁锂电池装车量74.5GWh，三元电池装车量12.3GWh。</body></html>").encode()
+        return (
+            "<html><head><title>2026年9月动力电池信息</title>"
+            '<meta property="article:published_time" content="2026-10-15">'
+            "</head><body>9月，国内动力电池装车量87.2GWh，"
+            "磷酸铁锂电池装车量74.5GWh，三元电池装车量12.3GWh。</body></html>"
+        ).encode()
 
     monkeypatch.setattr(research_collection, "_fetch", article)
-    update = _json(api.post("/api/research/collect", json={
-        "base_id": first, "domain": "battery", "month": "2026-09",
-        "url": "https://www.ne-time.cn/web/article/40018",
-    }))
+    update = _json(
+        api.post(
+            "/api/research/collect",
+            json={
+                "base_id": first,
+                "domain": "battery",
+                "month": "2026-09",
+                "url": "https://www.ne-time.cn/web/article/40018",
+            },
+        )
+    )
     second = update["release_id"]
     assert second != first
     params = {"release_id": second}
@@ -79,9 +88,16 @@ def test_offline_research_snapshot_roundtrip(tmp_path, monkeypatch, seed_db):
         kind = book["kind"]
         if kind == "rolling" and book["vehicle"] != "零跑C11":
             continue
-        result = _json(api.post(f"/api/research/{kind}", json={
-            **params, "book": book["key"], "save": True,
-        }))
+        result = _json(
+            api.post(
+                f"/api/research/{kind}",
+                json={
+                    **params,
+                    "book": book["key"],
+                    "save": True,
+                },
+            )
+        )
         path = f"/api/forecast-runs/{result['id']}"
         record = _json(api.get(path))
         inputs = record["result"]["research"]["inputs"]
@@ -93,12 +109,17 @@ def test_offline_research_snapshot_roundtrip(tmp_path, monkeypatch, seed_db):
         reports[path] = (record, api.get(path + "/report.md").raise_for_status().content)
     assert len(reports) == 2
     manifest = migrator.create_backup_bundle(
-        db_path=db, upload_dir=uploads, updates_dir=src / "updates", research_dir=research,
+        db_path=db,
+        upload_dir=uploads,
+        updates_dir=src / "updates",
+        research_dir=research,
         backup_root=tmp_path / "backups",
     )
     bundle = Path(manifest["bundle_dir"])
     target, archives, restored_research = _select(monkeypatch, dst)
-    result = migrator.restore_backup_bundle(bundle, target, archives, dst / "updates", restored_research)
+    result = migrator.restore_backup_bundle(
+        bundle, target, archives, dst / "updates", restored_research
+    )
     assert result["table_counts"]["research_releases"] == 2
     assert result["table_counts"]["research_sources"] == 1
     assert result["table_counts"]["forecast_runs"] == 2
@@ -106,7 +127,9 @@ def test_offline_research_snapshot_roundtrip(tmp_path, monkeypatch, seed_db):
     assert migrator.run_migrations(target) == []
     # 移走源目录，防止恢复过程意外引用演练源文件。
     src.rename(tmp_path / "original-unavailable")
-    api.headers["Authorization"] = "Bearer " + _json(api.post("/api/auth/login", json=credentials))["token"]
+    api.headers["Authorization"] = (
+        "Bearer " + _json(api.post("/api/auth/login", json=credentials))["token"]
+    )
     for did, digest in by_id.items():
         assert _json(api.get(f"/api/datasets/{did}"))["sha256"] == digest
     assert _json(api.get("/api/research/overview", params=params))["digest"] == overview["digest"]

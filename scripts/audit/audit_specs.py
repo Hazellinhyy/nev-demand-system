@@ -4,10 +4,9 @@ import argparse
 import csv
 from collections import Counter
 
-from backend.core.files import file_sha256
-from backend.verification.audit import load_json
-from backend.domain.clean_specs import CLEAN
 from backend.core.config import get_specs_file
+from backend.core.files import file_sha256
+from backend.domain.clean_specs import CLEAN
 from backend.domain.param_data import (
     HEAD,
     classify,
@@ -17,6 +16,7 @@ from backend.domain.param_data import (
     read_clean,
 )
 from backend.domain.teacher_schema import BASE_DIR, consistency
+from backend.verification.audit import load_json
 
 if __name__ == "__main__":
     argparse.ArgumentParser(description=__doc__).parse_args()
@@ -33,6 +33,4 @@ if __name__ == "__main__":
         accepted = [r["配置编号"] for r in csv.DictReader(f) if r["处理"] == "纳入主表"]
     assert len(names) == facts["rows"] == len(accepted) == len(set(accepted))
     print("清洗主表", len(names), len(HEAD))
-    print(
-        Counter(classify(r)[0] for pg in load_fixture("current") for r in project(pg))
-    )
+    print(Counter(classify(r)[0] for pg in load_fixture("current") for r in project(pg)))

@@ -7,21 +7,21 @@ import shutil
 import time
 
 from ..collection import autohome as ah
-from . import spec_service as sc
 from ..collection.brand_index import fetch_brands
-from ..domain.clean_specs import CLEAN, rebuild
+from ..collection.full_catalog import read, walk
+from ..collection.oweidata import digest
+from ..collection.read_configs import renderer, replay
+from ..collection.year_capture import alternatives, collect_config, directory, plan
 from ..core.config import UPDATES_DIR
 from ..core.database import db_conn
-from ..collection.full_catalog import read, walk
-from ..verification.full_report import REPORT, REPORT_DIR, report
-from ..verification.history_audit import audit, crosswalk, package, pages
-from ..collection.oweidata import digest
+from ..domain.clean_specs import CLEAN, rebuild
 from ..domain.param_data import catalog_map, key
-from ..collection.read_configs import renderer, replay
+from ..domain.teacher_schema import BASE_DIR, dumpjson, year_series
 from ..repositories.spec_repository import ensure_catalog_entry, latest_page
 from ..repositories.task_repository import pending_full_tasks, save_context
-from ..domain.teacher_schema import BASE_DIR, dumpjson, year_series
-from ..collection.year_capture import alternatives, collect_config, directory, plan
+from ..verification.full_report import REPORT, REPORT_DIR, report
+from ..verification.history_audit import audit, crosswalk, package, pages
+from . import spec_service as sc
 
 STORE = UPDATES_DIR / "full"
 FILES = [
@@ -61,9 +61,11 @@ def current():
 def history_overview():
     root = current()
     data = json.loads((root / "facts.json").read_text(encoding="utf8"))
-    baseline = data["clean"] if root == BASE_DIR else json.loads(
-        (BASE_DIR / "facts.json").read_text(encoding="utf8")
-    )["clean"]
+    baseline = (
+        data["clean"]
+        if root == BASE_DIR
+        else json.loads((BASE_DIR / "facts.json").read_text(encoding="utf8"))["clean"]
+    )
     resume_task_id = None
     with db_conn() as conn:
         for task in pending_full_tasks(conn):
@@ -113,9 +115,9 @@ def quality_gate(f, meta, previous):
     prev = previous["clean"]
     if meta["rows"] < prev["rows"] * 0.95:
         issues.append("可确认配置减少超过5%")
-    if meta["metrics"]["cells"] / max(1, meta["rows"]) < 0.95 * prev["metrics"][
-        "cells"
-    ] / max(1, prev["rows"]):
+    if meta["metrics"]["cells"] / max(1, meta["rows"]) < 0.95 * prev["metrics"]["cells"] / max(
+        1, prev["rows"]
+    ):
         issues.append("每款有效字段减少超过5%")
 
     def rate(v, kind):
@@ -169,9 +171,7 @@ def run_full(actor, progress, *, task_id=None, context=None):
         progress("按字母和品牌查询在售报价，已完成页面将跳过")
         checkpoint()
         asyncio.run(
-            fetch_brands(
-                work / "brands2", notify=notice, stop=stop, pause=0.85, retry=True
-            )
+            fetch_brands(work / "brands2", notify=notice, stop=stop, pause=0.85, retry=True)
         )
         checkpoint()
         if any("error" in read(p) for p in (work / "brands2").glob("?.json.gz")):
@@ -205,9 +205,7 @@ def run_full(actor, progress, *, task_id=None, context=None):
             parts = json.loads(index.read_text(encoding="utf8"))
             for sid in outside:
                 page = read(work / "sale" / (sid + ".json.gz"))
-                name = (
-                    page.get("title", "").split("_")[0].removeprefix("【图】").strip()
-                )
+                name = page.get("title", "").split("_")[0].removeprefix("【图】").strip()
                 if not name or page.get("error"):
                     raise ValueError("报价页新编号缺少可核对的车系名，保留进度")
                 rows = [[sid, name, "", "", ""]]
@@ -241,18 +239,14 @@ def run_full(actor, progress, *, task_id=None, context=None):
         targets = plan(rows, all_years=True)
         source = work / "pages"
         progress(f"按车系及年款查询参数，共 {len(targets)} 个目标")
-        asyncio.run(
-            collect_config(source, targets, pause=0.85, notify=notice, stop=stop)
-        )
+        asyncio.run(collect_config(source, targets, pause=0.85, notify=notice, stop=stop))
         checkpoint()
         if any(not (source / f"{k}_{i}.json.gz").exists() for k, i in targets):
             raise ValueError("参数请求未完成，保留进度")
         extra = alternatives(rows, targets, source)
         if extra:
             progress(f"补查同年款的其他配置编号，共 {len(extra)} 个")
-            asyncio.run(
-                collect_config(source, extra, pause=0.85, notify=notice, stop=stop)
-            )
+            asyncio.run(collect_config(source, extra, pause=0.85, notify=notice, stop=stop))
             checkpoint()
         pending = sorted(source.glob("*.json.gz"))
         dest = work / "replayed"
@@ -319,9 +313,7 @@ def active_pages(root):
     """仅接受同一车系在售目录与原站在售参数页的交集。拒绝停售、跨车系、同号异名。"""
     import csv
 
-    catalog = catalog_map(
-        json.loads((root / "catalogue.json").read_text(encoding="utf8"))
-    )
+    catalog = catalog_map(json.loads((root / "catalogue.json").read_text(encoding="utf8")))
     active = {}
     blocked = set()
     # 旧编号可能在新页面被重新命名，防止作为全新配置混入。

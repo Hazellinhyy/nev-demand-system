@@ -36,10 +36,16 @@ async def _fetch(url: str) -> bytes:
     context = ssl.create_default_context()
     context.load_verify_locations(certifi.where())
     timeout = aiohttp.ClientTimeout(total=12, connect=5, sock_read=6)
-    headers = {"Accept-Encoding": "identity", "User-Agent": "NEV-Demand/1.0 (local academic monthly report verification)"}
+    headers = {
+        "Accept-Encoding": "identity",
+        "User-Agent": "NEV-Demand/1.0 (local academic monthly report verification)",
+    }
     try:
         async with aiohttp.ClientSession(
-            timeout=timeout, headers=headers, auto_decompress=False, cookie_jar=aiohttp.DummyCookieJar(),
+            timeout=timeout,
+            headers=headers,
+            auto_decompress=False,
+            cookie_jar=aiohttp.DummyCookieJar(),
         ) as session:
             async with session.get(url, ssl=context, allow_redirects=False) as response:
                 if response.status != 200:
@@ -61,7 +67,9 @@ async def _fetch(url: str) -> bytes:
 
 
 def _published(doc) -> str | None:
-    for stamp in doc.xpath('//meta[@name="PubDate" or @property="article:published_time"]/@content'):
+    for stamp in doc.xpath(
+        '//meta[@name="PubDate" or @property="article:published_time"]/@content'
+    ):
         try:
             moment = datetime.fromisoformat(stamp.strip().replace("Z", "+00:00"))
             if moment.tzinfo:
@@ -70,7 +78,9 @@ def _published(doc) -> str | None:
         except ValueError:
             continue
     summary = " ".join(doc.itertext())[:5500]
-    match = re.search(r"(?:发布时间|时间|更新于)\s*[:：]\s*(20\d\d)[/-](\d{1,2})[/-](\d{1,2})", summary)
+    match = re.search(
+        r"(?:发布时间|时间|更新于)\s*[:：]\s*(20\d\d)[/-](\d{1,2})[/-](\d{1,2})", summary
+    )
     if not match:
         match = re.fullmatch(r"(20\d\d)/(\d{1,2})/(\d{1,2})", doc.xpath("string(//h1)").strip())
     if match:
@@ -90,7 +100,7 @@ def _battery(text: str, period: str) -> dict:
     total = _one(text, pattern, "国内单月装车量（GWh）")
     # 快讯标题和正文可能重复给出同一个总量，只读取其后对应的当月分项。
     segment = "。".join(
-        re.split(r"累计|[0-9]{1,2}月", text[m.end():m.end() + 450], maxsplit=1)[0]
+        re.split(r"累计|[0-9]{1,2}月", text[m.end() : m.end() + 450], maxsplit=1)[0]
         for m in re.finditer(pattern, text, flags=re.IGNORECASE)
     )
     lfp = _one(segment, r"磷酸铁锂(?:动力)?电池装车量" + _ENERGY, "磷酸铁锂装车量（GWh）")
@@ -106,7 +116,9 @@ def _industry(text: str, period: str) -> dict:
     suffix = r"产销分别完成" + _NUMBER + r"万辆(?:和|、)" + _NUMBER + r"万辆"
 
     def pair(label):
-        values = {tuple(map(float, p)) for p in re.findall(period + "(?:我国)?" + label + suffix, text)}
+        values = {
+            tuple(map(float, p)) for p in re.findall(period + "(?:我国)?" + label + suffix, text)
+        }
         if len(values) != 1:
             raise ValueError(f"{label}单月产销（万辆）缺失或冲突")
         return values.pop()
@@ -122,7 +134,9 @@ def _passenger(text: str, period: str) -> tuple[dict, dict]:
     auto = _one(text, period + r"全国乘用车厂商批发(?:销量)?" + _CARS, "乘用车批发总量（万辆）")
     nev = _one(text, period + r"新能源乘用车批发销量" + _CARS, "新能源乘用车批发量（万辆）")
     production = _one(text, period + r"新能源乘用车生产" + _CARS, "新能源乘用车生产量（万辆）")
-    share = _one(text, period + r"新能源车厂商批发渗透率(?:为|达)?" + _NUMBER + r"[%％]", "批发渗透率（%）")
+    share = _one(
+        text, period + r"新能源车厂商批发渗透率(?:为|达)?" + _NUMBER + r"[%％]", "批发渗透率（%）"
+    )
     # 狭义插混与增程分列。不能将已包含增程的广义插混再次相加。
     bev = _one(text, period + r"纯电动批发销量" + _CARS, "纯电批发量（万辆）")
     phev = _one(text, period + r"狭义插混(?:批发)?销量" + _CARS, "狭义插混销量（万辆）")
@@ -131,8 +145,10 @@ def _passenger(text: str, period: str) -> tuple[dict, dict]:
         raise ValueError("乘用车批发量与渗透率不一致")
     if abs(bev + phev + erev - nev) > 0.21:
         raise ValueError("乘用车分动力批发量与总量不一致")
-    return (dict(auto=auto, nev=nev, production=production, share=share),
-            dict(bev=bev, phev=phev, erev=erev, passenger=nev))
+    return (
+        dict(auto=auto, nev=nev, production=production, share=share),
+        dict(bev=bev, phev=phev, erev=erev, passenger=nev),
+    )
 
 
 def validate_source(domain: str, month: str, url: str) -> None:
@@ -154,19 +170,31 @@ def collect_month(domain: str, month: str, url: str) -> list[dict]:
         node.drop_tree()
     published = _published(doc)
     title = re.sub(r"\s+", "", doc.xpath("string(//title)"))
-    containers = doc.xpath('//*[@id="content" or @id="con_con" or contains(concat(" ",normalize-space(@class)," ")," jieshao ")]')
-    text = re.sub(r"\s+", "", "".join(n.text_content() for n in containers or doc.xpath("//body") or [doc]))
+    containers = doc.xpath(
+        '//*[@id="content" or @id="con_con" or contains(concat(" ",normalize-space(@class)," ")," jieshao ")]'
+    )
+    text = re.sub(
+        r"\s+", "", "".join(n.text_content() for n in containers or doc.xpath("//body") or [doc])
+    )
     if any(flag in text for flag in ("请完成安全验证", "访问受限", "请输入验证码", "请登录后查看")):
         raise ValueError("网页访问受限，已停止")
     year, number = map(int, month.split("-"))
     if published and published[:7] < month:
         raise ValueError("来源发布日期早于目标月份")
     full = rf"{year}年0?{number}月份?"
-    expected = {"battery": "动力电池", "structure": "全国乘用车市场分析", "industry": "汽车工业经济运行情况"}
+    expected = {
+        "battery": "动力电池",
+        "structure": "全国乘用车市场分析",
+        "industry": "汽车工业经济运行情况",
+    }
     if url.startswith("https://www.yicai.com/"):
         # 快讯标题仅给月份。只有发布日期在次月时，才能唯一确定其所指年份。
         next_month = f"{year + (number == 12):04d}-{number % 12 + 1:02d}"
-        if not published or published[:7] != next_month or not re.match(rf"0?{number}月国内动力电池装车量", title):
+        if (
+            not published
+            or published[:7] != next_month
+            or not re.match(rf"0?{number}月国内动力电池装车量", title)
+        ):
             raise ValueError("快讯标题或发布日期无法确认目标月份")
     elif not re.search(full + expected[domain], title):
         raise ValueError("月报标题与目标月份或口径不符")
@@ -179,6 +207,16 @@ def collect_month(domain: str, month: str, url: str) -> list[dict]:
         parse = _battery if domain == "battery" else _industry
         results = [(domain, parse(text, period))]
     digest = hashlib.sha256(raw).hexdigest()
-    return [dict(domain=kind, month=month, urls=[url], values=values, published=published,
-                 vehicle=None, source_sha256=digest, source_title=title[:200])
-            for kind, values in results]
+    return [
+        dict(
+            domain=kind,
+            month=month,
+            urls=[url],
+            values=values,
+            published=published,
+            vehicle=None,
+            source_sha256=digest,
+            source_title=title[:200],
+        )
+        for kind, values in results
+    ]

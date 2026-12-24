@@ -1,9 +1,14 @@
 """逐月访问公开榜单。采集指定车系的排名所在页，并直到该销量的两端均有边界依据。"""
 
-import argparse, csv, math, re
-from pathlib import Path
+import argparse
+import csv
+import math
+import re
 from collections import defaultdict
+from pathlib import Path
+
 from playwright.sync_api import sync_playwright
+
 from backend.collection import oweidata as ow
 from backend.verification.audit import ROOT, load_json
 
@@ -15,9 +20,7 @@ def targets():
     with INPUT.open(encoding="utf-8-sig", newline="") as f:
         for item in csv.DictReader(f):
             k = item["年月"]
-            for rank, n in zip(
-                item["涉及排名"].split(" / "), item["排名销量"].split(" / ")
-            ):
+            for rank, n in zip(item["涉及排名"].split(" / "), item["排名销量"].split(" / ")):
                 d[k][int(rank)] = int(n)
     return d
 
@@ -34,24 +37,17 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
         return (
             (req.url == url and req.method == "GET")
             or (req.url == url + "/list" and req.method == "POST")
-            or (
-                req.url == "https://www.oweidata.com/js/jquery.min.js"
-                and req.method == "GET"
-            )
+            or (req.url == "https://www.oweidata.com/js/jquery.min.js" and req.method == "GET")
         )
 
     out.mkdir(parents=True, exist_ok=True)
     groups = targets()
     with sync_playwright() as pw:
         b = ow.launch(pw)
-        ctx = b.new_context(
-            service_workers="block", locale="zh-CN", timezone_id="Asia/Shanghai"
-        )
+        ctx = b.new_context(service_workers="block", locale="zh-CN", timezone_id="Asia/Shanghai")
         ctx.route(
             "**/*",
-            lambda route: (
-                route.continue_() if accepts(route.request) else route.abort()
-            ),
+            lambda route: route.continue_() if accepts(route.request) else route.abort(),
         )
         pg = ctx.new_page()
         pg.set_default_timeout(20000)
@@ -116,8 +112,7 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
                         raise RuntimeError("网页 HTTP " + str(r.status))
                     pg.locator("#goPageNum").wait_for()
                     if [
-                        s.strip()
-                        for s in pg.locator("#list_dt_table thead th").all_inner_texts()
+                        s.strip() for s in pg.locator("#list_dt_table thead th").all_inner_texts()
                     ] != ow.COLUMNS:
                         raise RuntimeError("表头异常")
                     init = True
@@ -128,15 +123,9 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
                 check()
                 total, size, pages = map(
                     int,
-                    re.findall(
-                        r"\d+", pg.locator(".pg-info").inner_text().replace(",", "")
-                    ),
+                    re.findall(r"\d+", pg.locator(".pg-info").inner_text().replace(",", "")),
                 )
-                if (
-                    not 1 <= total <= 3000
-                    or size != 20
-                    or math.ceil(total / size) != pages
-                ):
+                if not 1 <= total <= 3000 or size != 20 or math.ceil(total / size) != pages:
                     raise ValueError("榜单页数异常")
                 data.update(total=total, size=size, count=pages)
                 todo = {(i - 1) // size + 1 for i in ranks}
@@ -157,15 +146,7 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
                         pg.locator("#goPageNum").fill(str(n))
                         action(lambda: pg.locator(".pg-go button").click(), n)
                     check()
-                    if (
-                        int(
-                            pg.locator("#crkTotal")
-                            .inner_text()
-                            .strip()
-                            .replace(",", "")
-                        )
-                        != total
-                    ):
+                    if int(pg.locator("#crkTotal").inner_text().strip().replace(",", "")) != total:
                         raise ValueError("总数变化")
                     raw = pg.locator("#list_dt_table tbody tr").evaluate_all(
                         "rs=>rs.map(r=>Array.from(r.cells,c=>c.innerText))"
@@ -189,11 +170,7 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
                         )
                     )
                     read.add(n)
-                    if (
-                        section != "carall"
-                        and rows[0][3] <= max(ranks.values())
-                        and n > 1
-                    ):
+                    if section != "carall" and rows[0][3] <= max(ranks.values()) and n > 1:
                         todo.add(n - 1)
                     if rows[0][3] in ranks.values() and n > 1:
                         todo.add(n - 1)

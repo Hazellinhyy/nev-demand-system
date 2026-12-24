@@ -1,24 +1,29 @@
 """从原始工作簿、网页分页和公开档案独立重建 53 组差异，默认写入隔离目录。"""
 
-import argparse, csv, json, base64
+import argparse
+import base64
+import csv
+import json
 from collections import Counter, defaultdict
 from pathlib import Path
-from scripts.paths import add_report_dir, report_path
+
+from backend.collection import oweidata as ow
 from backend.core.files import file_sha256
+from backend.domain.history_clean import EVIDENCE as E
+from backend.domain.history_clean import execute
+from backend.domain.may_reconcile import ALIASES, repair_history
 from backend.verification.audit import (
-    ROOT,
     BASEHASH,
     BOOK,
     BUNDLE,
+    ROOT,
+    check_source,
+    csv_data,
     history_rows,
     load_json,
-    csv_data,
-    check_source,
 )
-from backend.collection import oweidata as ow
-from backend.domain.may_reconcile import repair_history, ALIASES
-from backend.domain.history_clean import EVIDENCE as E, execute
-from scripts.capture.capture_history import targets, CATEGORIES, INPUT
+from scripts.capture.capture_history import CATEGORIES, INPUT, targets
+from scripts.paths import add_report_dir, report_path
 
 
 def require(ok, why):
@@ -48,9 +53,7 @@ def live(month, section):
         )
         return snap, []
     require(
-        snap["state"] == "已读"
-        and snap["pages"]
-        and all(q[-1] == 200 for q in snap["requests"]),
+        snap["state"] == "已读" and snap["pages"] and all(q[-1] == 200 for q in snap["requests"]),
         month + " 访问状态",
     )
     rows = []
@@ -58,8 +61,7 @@ def live(month, section):
         start = (pg["page"] - 1) * snap["size"] + 1
         r = [ow.parse_row(x, month) for x in pg["visible"]]
         require(
-            [x[1] for x in r]
-            == list(range(start, min(start + snap["size"], snap["total"] + 1)))
+            [x[1] for x in r] == list(range(start, min(start + snap["size"], snap["total"] + 1)))
             and ow.digest(r) == pg["sha256"],
             month + " 分页明细",
         )
@@ -159,9 +161,7 @@ def build(out, report_dir=None):
                 method = "仅核对目标销量组"
             else:
                 other = sources[m]
-                require(
-                    other["sales"] == [x[3] for x in rows], m + " 同月逐位销量不一致"
-                )
+                require(other["sales"] == [x[3] for x in rows], m + " 同月逐位销量不一致")
                 compare = other["rows"]
                 source = (
                     "鸥维总榜及分榜、车型月档"
@@ -208,9 +208,7 @@ def build(out, report_dir=None):
                             sum(q[1:4] == [z[2], z[4], z[3]] for q in compare) == 1,
                             m + " 分项未找到",
                         )
-                    primary, secondary = sorted(
-                        pair, key=lambda r: int(r[6]), reverse=True
-                    )
+                    primary, secondary = sorted(pair, key=lambda r: int(r[6]), reverse=True)
                     require(
                         (int(primary[6]), int(secondary[6]))
                         in [(129643, 127847), (128198, 126122)],
@@ -218,9 +216,7 @@ def build(out, report_dir=None):
                     )
                     note = "同一名称有两个来源编号。按编号区分，未推断年款或合并销量。"
                     if m == "2020-08":
-                        note += (
-                            "原第230名在历史表同销量组列第229，另一个编号的销量也相符。"
-                        )
+                        note += "原第230名在历史表同销量组列第229，另一个编号的销量也相符。"
                     if "2023-01" <= m <= "2023-05":
                         require(
                             pc["红旗H5"]["monthly"][int(m[-2:]) - 1] == primary[3],
@@ -270,9 +266,7 @@ def build(out, report_dir=None):
                 for (a, b), ((car, maker), (pos, price)) in zip(
                     sorted(sets, key=lambda p: p[1][1]), pool.items()
                 ):
-                    require(
-                        not any(z[2] == car for z in rows), m + " 本月已存在 " + car
-                    )
+                    require(not any(z[2] == car for z in rows), m + " 本月已存在 " + car)
                     refs = visible.get((car, maker, n), set())
                     detail = (
                         "档案月内行 " + str(pos)
@@ -282,9 +276,7 @@ def build(out, report_dir=None):
                     if refs:
                         require(len({r[2] for r in refs}) == 1, m + " 报价冲突")
                         price = next(iter(refs))[2]
-                        detail += "。鸥维 " + "、".join(
-                            f"{s} #{p}" for s, p, _ in sorted(refs)
-                        )
+                        detail += "。鸥维 " + "、".join(f"{s} #{p}" for s, p, _ in sorted(refs))
                     if m in ("2019-07", "2020-03"):
                         detail += "。两表各有不同的重复项，取同销量组车型并集"
                     if len(sets) > 1:
@@ -341,9 +333,7 @@ def build(out, report_dir=None):
                     )
                     rule["notes"][str(j)] = label
                 if after != r:
-                    trace.append(
-                        r + after[1:] + [rule["notes"].get(str(j), "去除无名行后顺延")]
-                    )
+                    trace.append(r + after[1:] + [rule["notes"].get(str(j), "去除无名行后顺延")])
     require(
         not listed and len(results) == 53 and len(removed) == 26 and recovered == 10342,
         "任务数量或合计有变",
@@ -357,17 +347,12 @@ def build(out, report_dir=None):
     head = "年月 处理 原车型 原厂商 原排名A 原排名B 原销量A 原销量B 原IDA 原IDB 结果车型一 销量一 结果车型二 厂商二 销量二 编号二 主核对来源 核验说明".split()
     results.sort(key=lambda x: (x[0], x[4]))
     high = [r for r in whole if r[3] >= 100000]
-    require(
-        sorted([r[0], r[2], r[3]] for r in high) == archive["high"], "极值旁证不一致"
-    )
+    require(sorted([r[0], r[2], r[3]] for r in high) == archive["high"], "极值旁证不一致")
     save(
         "历史高值观察.csv",
         ow.FIELDS + ["处理依据"],
         [
-            r
-            + [
-                "高值复核前原值，仅作证据。最终处理见 evidence/high_sales/45条高值核验.csv"
-            ]
+            r + ["高值复核前原值，仅作证据。最终处理见 evidence/high_sales/45条高值核验.csv"]
             for r in high
         ],
     )
@@ -384,9 +369,7 @@ def build(out, report_dir=None):
         trace,
     )
     value = {"months": rules, "groups": len(results), "dataset": ow.digest(whole)}
-    (out / "plan.json").write_text(
-        json.dumps(value, ensure_ascii=False, indent=2), encoding="utf8"
-    )
+    (out / "plan.json").write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf8")
     print(
         "plan",
         ow.digest(value),

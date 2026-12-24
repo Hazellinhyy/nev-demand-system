@@ -1,8 +1,8 @@
-from backend.services import update_worker as update_center
 from backend.core.database import db_conn
 from backend.core.version_context import ACTIVE
 from backend.services import forecast_service, scheduler_service
 from backend.services import market_service as market
+from backend.services import update_worker as update_center
 
 
 def test_gate_and_role_boundaries(client, register_login):
@@ -17,9 +17,7 @@ def test_gate_and_role_boundaries(client, register_login):
         "/api/forecast?vehicle=Model%20Y",
     ]:
         assert client.get(path, headers=viewer).status_code == 403
-    assert (
-        client.post("/api/update-center/run/verify", headers=viewer).status_code == 403
-    )
+    assert client.post("/api/update-center/run/verify", headers=viewer).status_code == 403
     assert client.post("/api/update-center/run/bad", headers=admin).status_code == 400
     d = client.get("/api/update-center/summary", headers=admin).json()
     g = d["gate"]
@@ -49,9 +47,9 @@ def test_automatic_sales_chain_and_restart(client, register_login):
     assert client.get("/api/overview", headers=v).json()["latest_sales"] == 1647263
     assert client.get("/api/overview").json()["latest_sales"] == 1522225
     update_center.init_update_db()
-    assert len(
-        client.get("/api/update-center/summary", headers=admin).json()["items"]
-    ) == len(data["items"])
+    assert len(client.get("/api/update-center/summary", headers=admin).json()["items"]) == len(
+        data["items"]
+    )
     assert client.get("/api/health", headers=v).json()["sales_rows"] == 71717
 
 
@@ -84,9 +82,7 @@ def test_live_job_auto_applies_and_does_not_overwrite(monkeypatch):
             == 1
         )
         assert (
-            c.execute("SELECT state FROM ev_snapshots WHERE origin='重复'").fetchone()[
-                0
-            ]
+            c.execute("SELECT state FROM ev_snapshots WHERE origin='重复'").fetchone()[0]
             == "异常隔离"
         )
     assert len(market.get_extended_sales()) == 71717

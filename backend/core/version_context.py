@@ -18,9 +18,7 @@ def is_extended_version() -> bool:
 async def version_scope_middleware(request, call_next):
     """按请求头 X-NEV-Version 隔离多标签页的数据版本上下文，默认使用 baseline。"""
     flag = ACTIVE.set(
-        "extended"
-        if request.headers.get("X-NEV-Version") == "extended"
-        else "baseline"
+        "extended" if request.headers.get("X-NEV-Version") == "extended" else "baseline"
     )
     try:
         return await call_next(request)

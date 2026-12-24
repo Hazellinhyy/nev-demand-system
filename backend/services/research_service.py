@@ -51,9 +51,7 @@ def research_overview(user: dict, release_id: int | None = None) -> dict:
                 checks=checks,
                 features=b["features"],
                 matched=sum(c["status"] == "一致" for c in checks),
-                conflicts=sum(
-                    "冲突" in c["status"] or "多条" in c["status"] for c in checks
-                ),
+                conflicts=sum("冲突" in c["status"] or "多条" in c["status"] for c in checks),
                 forecasts=len(b["rows"]) - b["count"],
                 reference=b["reference"],
             )
@@ -65,10 +63,7 @@ def research_overview(user: dict, release_id: int | None = None) -> dict:
                 verified=sum(m["verified"] for m in months),
                 gaps=sum(not r["battery"]["urls"] for r in b["rows"]),
                 full_structure=sum(
-                    all(
-                        r["structure"].get(k) is not None
-                        for k in ("bev", "phev", "erev")
-                    )
+                    all(r["structure"].get(k) is not None for k in ("bev", "phev", "erev"))
                     for r in months
                 ),
             )
@@ -115,9 +110,7 @@ def run_research(user: dict, kind: str, params: Rolling | Battery) -> dict:
         day = params.information_date.isoformat() if params.information_date else None
         choices = battery_cutoffs(months, day)
         if not choices:
-            raise HTTPException(
-                409, "没有连续 30 个月可用的装车量，请检查信息日、缺失和冲突"
-            )
+            raise HTTPException(409, "没有连续 30 个月可用的装车量，请检查信息日、缺失和冲突")
         cutoff = params.cutoff or choices[-1]
         if any(battery_conflict(m) for m in months if m["month"] <= cutoff):
             raise HTTPException(409, "补证装车量与原表冲突，请切换或复核补证版本")

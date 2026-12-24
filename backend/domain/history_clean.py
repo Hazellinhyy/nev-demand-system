@@ -2,11 +2,13 @@
 
 from collections import defaultdict
 from functools import lru_cache
-from ..core.files import file_sha256
-from ..verification.audit import ROOT, history_rows, load_json, BOOK, BASEHASH
-from .may_reconcile import repair_history
-from .high_sales import apply as apply_sales, evidence_labels
+
 from ..collection.oweidata import digest, validate
+from ..core.files import file_sha256
+from ..verification.audit import BASEHASH, BOOK, ROOT, history_rows, load_json
+from .high_sales import apply as apply_sales
+from .high_sales import evidence_labels
+from .may_reconcile import repair_history
 
 EVIDENCE = ROOT / "evidence/history_check"
 PLAN_HASH = "4ed8d2d86bbb68652182c885249154944c3fd5209a7172f56c72a05a0a80b811"
@@ -28,11 +30,7 @@ def check_unique(rows):
     ids = set()
     for r in rows:
         ident = tuple(str(r[k] or "").strip().casefold() for k in (2, 4))
-        if (
-            any(x in ("", "-", "未知厂商") for x in ident)
-            or r[3] <= 0
-            or type(r[3]) is not int
-        ):
+        if any(x in ("", "-", "未知厂商") for x in ident) or r[3] <= 0 or type(r[3]) is not int:
             raise ValueError(f"{r[0]} 第{r[1]}名车系、厂商或销量无效")
         if ident in seen:
             raise ValueError(f"{r[0]} 同月同厂商车型重复 {r[2]}")
@@ -80,15 +78,11 @@ def baseline():
     buckets = defaultdict(list)
     for row in repair_history(history_rows()):
         buckets[row[0]].append(row)
-    return tuple(
-        tuple(r) for month in sorted(buckets) for r in clean_month(buckets[month])
-    )
+    return tuple(tuple(r) for month in sorted(buckets) for r in clean_month(buckets[month]))
 
 
 @lru_cache(maxsize=1)
 def notes():
     return {
-        (m, int(k)): label
-        for m, rule in plan().items()
-        for k, label in rule["notes"].items()
+        (m, int(k)): label for m, rule in plan().items() for k, label in rule["notes"].items()
     } | evidence_labels()

@@ -33,15 +33,9 @@ def test_stale_series_has_backtest_only_and_validated_exports(monkeypatch, clien
         algorithm=comp["best_by_rmse"],
         metrics=comp["results"][0],
     )
-    assert (
-        client.post("/api/forecast-runs", json=payload, headers=admin).status_code
-        == 200
-    )
+    assert client.post("/api/forecast-runs", json=payload, headers=admin).status_code == 200
     comp["forecast_labels"] = ["2023-11"]
-    assert (
-        client.post("/api/forecast-runs", json=payload, headers=admin).status_code
-        == 409
-    )
+    assert client.post("/api/forecast-runs", json=payload, headers=admin).status_code == 409
     x = client.get("/api/experiment/export.xlsx", params=opt, headers=admin)
     book = openpyxl.load_workbook(io.BytesIO(x.content))
     assert (
@@ -50,9 +44,9 @@ def test_stale_series_has_backtest_only_and_validated_exports(monkeypatch, clien
         and "样本外推" not in book.sheetnames
     )
     assert book["实验条件"]["B2"].value == "历史回测"
-    text = client.get(
-        "/api/experiment/report.md", params=opt, headers=admin
-    ).content.decode("utf-8-sig")
+    text = client.get("/api/experiment/report.md", params=opt, headers=admin).content.decode(
+        "utf-8-sig"
+    )
     assert (
         "无外推区间" in text
         and "2023-10" in text

@@ -8,9 +8,19 @@ from collections import Counter, defaultdict
 from functools import lru_cache
 
 from ..collection.autohome import verify
-from ..core.config import ROOT as BASE
 from ..collection.oweidata import digest
-from .teacher_schema import EMPTY, HEAD, INDEX, consistency, convert, key, normalized, read_clean, safe
+from ..core.config import ROOT as BASE
+from .teacher_schema import (
+    EMPTY,
+    HEAD,
+    INDEX,
+    consistency,
+    convert,
+    key,
+    normalized,
+    read_clean,
+    safe,
+)
 
 FOLDER = BASE / "evidence/autohome"
 KEYS = [
@@ -50,17 +60,11 @@ def project(page):
         extra = {}
         if page.get("catalog_source") == "public_series":
             mapped, extra = convert(rows, j)
-            fields.update(
-                {HEAD[i]: v for i, v in mapped.items() if i and HEAD[i] != "经销商报价"}
-            )
+            fields.update({HEAD[i]: v for i, v in mapped.items() if i and HEAD[i] != "经销商报价"})
         for raw in [] if page.get("catalog_source") == "public_series" else rows:
             label, v = raw[0], raw[j].strip()
             name = label if label in HSET else LABELS.get(key(label))
-            if (
-                name is None
-                or label in ["外观颜色", "内饰颜色"]
-                and re.fullmatch("共\\d+色", v)
-            ):
+            if name is None or label in ["外观颜色", "内饰颜色"] and re.fullmatch("共\\d+色", v):
                 extra[label] = v
                 continue
             # 同一页面常在基本参数与车身两节重复车身结构。原表使用“车身”节的形式。
@@ -90,17 +94,13 @@ def project(page):
 
 @lru_cache(maxsize=1)
 def old_ids():
-    with (BASE / "evidence/full/清洗去向.csv").open(
-        encoding="utf-8-sig", newline=""
-    ) as f:
+    with (BASE / "evidence/full/清洗去向.csv").open(encoding="utf-8-sig", newline="") as f:
         return {r["配置编号"] for r in csv.DictReader(f) if r["配置编号"]}
 
 
 @lru_cache(maxsize=1)
 def identity_map():
-    with (BASE / "evidence/full/清洗去向.csv").open(
-        encoding="utf-8-sig", newline=""
-    ) as f:
+    with (BASE / "evidence/full/清洗去向.csv").open(encoding="utf-8-sig", newline="") as f:
         return {
             key(r["车型"]): r["配置编号"] if r["处理"] == "纳入主表" else None
             for r in csv.DictReader(f)
@@ -160,9 +160,7 @@ def compare_row(rec):
         "old_only": totals.get("仅主表有值", 0),
         "web_only": totals.get("仅网页有值", 0),
         "keys_equal": sum(state(k) == "一致" for k in KEYS) if old else None,
-        "keys": [[k, old.get(k, ""), f.get(k, ""), state(k)] for k in KEYS]
-        if old
-        else [],
+        "keys": [[k, old.get(k, ""), f.get(k, ""), state(k)] for k in KEYS] if old else [],
         "fields": [
             [k, old.get(k, ""), f.get(k, ""), state(k)]
             for k in HEAD

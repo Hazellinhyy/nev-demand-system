@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+from backend.collection.oweidata import save_json
 from backend.core.files import file_sha256
 from backend.verification.audit import (
     BASEHASH,
@@ -22,7 +23,6 @@ from backend.verification.audit import (
     stats,
     teacher,
 )
-from backend.collection.oweidata import save_json
 from scripts.paths import RECHECKS, add_report_dir, directory_url, report_path
 
 
@@ -43,17 +43,14 @@ def build(dest, report_dir=None):
     (dest / "comparison_rank.csv").write_bytes(comparison_csv(diff))
     (dest / "comparison_model.csv").write_bytes(
         csv_data(
-            [["原表" + f for f in FIELDS] + ["网页" + f for f in FIELDS] + ["匹配状态"]]
-            + by_car
+            [["原表" + f for f in FIELDS] + ["网页" + f for f in FIELDS] + ["匹配状态"]] + by_car
         )
     )
     moved = sum(r[-1] == "同销量调序" for r in by_car)
     matched = sum(r[-1] == "原排名相同" for r in by_car) + moved
     assert matched == 594 and moved == 8
     assert sum(r[3] for r in may["rows"]) == sum(r[3] for r in teacher()) == 1522225
-    new = [
-        r for k, v in live.items() if k > "2026-05" and v["complete"] for r in v["rows"]
-    ]
+    new = [r for k, v in live.items() if k > "2026-05" and v["complete"] for r in v["rows"]]
     (dest / "increment.csv").write_bytes(csv_data([FIELDS] + new))
     page_log = [
         [d["month"], p["page"], p["start"], p["end"], p["at"], p["sha256"], SITE]
@@ -82,8 +79,7 @@ def build(dest, report_dir=None):
         modelMatches=matched,
         ties=moved,
         differences={
-            k: sum(r[i] != r[i + 7] for r in diff["details"])
-            for i, k in enumerate(FIELDS)
+            k: sum(r[i] != r[i + 7] for r in diff["details"]) for i, k in enumerate(FIELDS)
         },
         newRows=len(new),
         pageTotal=len(page_log),
@@ -101,9 +97,7 @@ def build(dest, report_dir=None):
     page = page.replace("/*ROOT*/", directory_url(target, ROOT))
     page = page.replace("/*REPORTS*/", directory_url(target, ROOT / "reports"))
     target.write_text(
-        page.replace(
-            "/*DATA*/null", json.dumps(meta, ensure_ascii=False).replace("<", "\\u003c")
-        ),
+        page.replace("/*DATA*/null", json.dumps(meta, ensure_ascii=False).replace("<", "\\u003c")),
         encoding="utf-8",
     )
     print(meta["gate"], meta["differences"], meta["pageTotal"], len(new))

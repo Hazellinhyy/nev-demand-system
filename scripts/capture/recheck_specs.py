@@ -9,15 +9,11 @@ from backend.domain.param_data import BASE, compare_row, compatible, project
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="复测汽车之家在售配置，默认 Model Y 与星愿"
-    )
+    parser = argparse.ArgumentParser(description="复测汽车之家在售配置，默认 Model Y 与星愿")
     parser.add_argument("series", nargs="*", default=["5769", "7806"])
     parser.add_argument("--catalog", action="store_true", help="仅复查 A 至 Z 车系目录")
     args = parser.parse_args()
-    root = (
-        BASE / "data/rechecks" / datetime.now(CST).strftime("autohome_%Y%m%d_%H%M%S_%f")
-    )
+    root = BASE / "data/rechecks" / datetime.now(CST).strftime("autohome_%Y%m%d_%H%M%S_%f")
     root.mkdir(parents=True)
     print(root, flush=True)
     if not 1 <= len(args.series) <= 50:

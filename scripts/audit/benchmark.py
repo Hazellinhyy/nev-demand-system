@@ -6,10 +6,10 @@ from pathlib import Path
 
 import numpy as np
 
-from backend.verification.audit import BUNDLE, check_source, load_json
+from backend.collection.oweidata import save_json
 from backend.domain.forecasting import _metrics
 from backend.domain.history_clean import clean_month
-from backend.collection.oweidata import save_json
+from backend.verification.audit import BUNDLE, check_source, load_json
 from scripts.paths import RECHECKS
 from scripts.snapshot import isolated_snapshot
 
@@ -25,11 +25,7 @@ def run(out):
     for month in obj["forecast_labels"]:
         s = load_json(BUNDLE / (month + ".json"))
         check_source(s, month)
-        hits = [
-            r
-            for r in clean_month(s["rows"])
-            if r[2] == "Model Y" and r[4] == "特斯拉中国"
-        ]
+        hits = [r for r in clean_month(s["rows"]) if r[2] == "Model Y" and r[4] == "特斯拉中国"]
         if len(hits) != 1:
             raise ValueError(f"{month} Model Y 不唯一，拒绝自动评价")
         holdout.append(hits[0][3])

@@ -3,9 +3,9 @@
 from collections import Counter
 from functools import lru_cache
 
+from ..collection.oweidata import digest, validate
 from ..core.files import file_sha256
 from ..verification.audit import BASEHASH, BOOK, BUNDLE, check_source, load_json, teacher
-from ..collection.oweidata import digest, validate
 
 MAY = "2026-05"
 APR = "2026-04"
@@ -77,9 +77,7 @@ def prepare(ref, web):
             hits = [x for x in web if x[3] == 1 and x[2:] == a[2:] and x[1] != 600]
             if len(hits) == 1:
                 moves[ra] = hits[0][1]
-            elif not (
-                ra == 603 and a[2:] == ref[599][2:] and a[2] == "大众ID.7 VIZZION"
-            ):
+            elif not (ra == 603 and a[2:] == ref[599][2:] and a[2] == "大众ID.7 VIZZION"):
                 raise ValueError("未识别的并列差异")
             result.append(b.copy())
         else:
@@ -97,9 +95,7 @@ def prepare(ref, web):
         raise ValueError("同销量去向不唯一")
     if web[606][2:5] != ["比亚迪e2", 1, "比亚迪"] or ref[599] != web[599]:
         raise ValueError("并列组缺项未复现")
-    if sum(x[3] for x in result) != 1522225 or any(
-        x[:5] != w[:5] for x, w in zip(result, web)
-    ):
+    if sum(x[3] for x in result) != 1522225 or any(x[:5] != w[:5] for x, w in zip(result, web)):
         raise ValueError("五月修订后未守恒")
     return result, moves
 

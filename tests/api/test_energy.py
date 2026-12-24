@@ -1,6 +1,6 @@
-from backend.services import update_worker as update_center
 from backend.services import forecast_service
 from backend.services import market_service as market
+from backend.services import update_worker as update_center
 from backend.services.quality_service import get_data_quality
 
 
@@ -11,9 +11,7 @@ def test_energy_label_is_time_and_maker_gated():
         dict(
             base_name=["a"] * 4,
             maker=["厂甲", "厂甲", "厂乙", "厂甲"],
-            month=pd.to_datetime(
-                ["2026-06-01", "2026-07-01", "2026-07-01", "2026-08-01"]
-            ),
+            month=pd.to_datetime(["2026-06-01", "2026-07-01", "2026-07-01", "2026-08-01"]),
             energy_type=["未匹配", "未匹配", "未匹配", "汽油"],
         )
     )
@@ -83,9 +81,7 @@ def test_before_launch_and_mixed_energy():
         {
             "vehicle": ["示例"] * 4,
             "maker": ["甲", "甲", "甲", "乙"],
-            "month": pd.to_datetime(
-                ["2022-01-01", "2022-02-01", "2022-03-01", "2022-04-01"]
-            ),
+            "month": pd.to_datetime(["2022-01-01", "2022-02-01", "2022-03-01", "2022-04-01"]),
         }
     )
     specs = pd.DataFrame(
@@ -137,6 +133,8 @@ def test_approved_parameters_recompute_existing_months(monkeypatch):
     assert market.get_versions()["approved_specs"] == 1
     assert market.get_extended_sales().at[u.name, "energy_type"] == "纯电动"
     assert market.RAW_SALES.at[u.name, "energy_type"] == "未匹配"
-    assert market.get_extended_sales().loc[market.get_extended_sales().month < "2026-05", "energy_type"].equals(
-        market.RAW_SALES.loc[market.RAW_SALES.month < "2026-05", "energy_type"]
+    assert (
+        market.get_extended_sales()
+        .loc[market.get_extended_sales().month < "2026-05", "energy_type"]
+        .equals(market.RAW_SALES.loc[market.RAW_SALES.month < "2026-05", "energy_type"])
     )

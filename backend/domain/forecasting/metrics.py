@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+
 import numpy as np
 
 
@@ -12,17 +13,12 @@ def _metrics(actual: np.ndarray, pred: np.ndarray) -> dict:
     return {
         "mae": round(float(mean_absolute_error(actual, pred)), 3),
         "rmse": round(float(np.sqrt(mean_squared_error(actual, pred))), 3),
-        "mape": round(
-            float(np.mean(np.abs((actual[nz] - pred[nz]) / actual[nz])) * 100), 3
-        )
+        "mape": round(float(np.mean(np.abs((actual[nz] - pred[nz]) / actual[nz])) * 100), 3)
         if nz.any()
         else None,
         "smape": round(
             float(
-                np.mean(
-                    2 * np.abs(pred - actual) / (np.abs(actual) + np.abs(pred) + 1e-9)
-                )
-                * 100
+                np.mean(2 * np.abs(pred - actual) / (np.abs(actual) + np.abs(pred) + 1e-9)) * 100
             ),
             3,
         ),
@@ -41,11 +37,7 @@ def single_forecast_metrics(
     mae = float(mean_absolute_error(actual, pred))
     rmse = float(math.sqrt(mean_squared_error(actual, pred)))
     nz = actual != 0
-    mape = (
-        float(np.mean(np.abs((actual[nz] - pred[nz]) / actual[nz])) * 100)
-        if nz.any()
-        else None
-    )
+    mape = float(np.mean(np.abs((actual[nz] - pred[nz]) / actual[nz])) * 100) if nz.any() else None
     return {
         "mae": round(mae, 2),
         "rmse": round(rmse, 2),

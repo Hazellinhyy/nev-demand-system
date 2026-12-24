@@ -18,13 +18,9 @@ def register_login(client):
     def login():
         username = "u_" + uuid.uuid4().hex[:10]
         password = "TestPass123"
-        reg = client.post(
-            "/api/auth/register", json={"username": username, "password": password}
-        )
+        reg = client.post("/api/auth/register", json={"username": username, "password": password})
         assert reg.status_code == 200
-        response = client.post(
-            "/api/auth/login", json={"username": username, "password": password}
-        )
+        response = client.post("/api/auth/login", json={"username": username, "password": password})
         assert response.status_code == 200
         return response.json()["user"], {"Authorization": "Bearer " + response.json()["token"]}
 

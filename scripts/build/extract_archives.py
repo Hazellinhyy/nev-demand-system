@@ -1,11 +1,16 @@
 """抽取跟核验任务有关的公开档案。只保留目标销量的明细和逐月销量向量。"""
 
-import argparse, csv, hashlib, json
+import argparse
+import csv
+import hashlib
+import json
 from collections import defaultdict
 from pathlib import Path
+
 from openpyxl import load_workbook
-from backend.verification.audit import ROOT
+
 from backend.collection.oweidata import digest
+from backend.verification.audit import ROOT
 from scripts.capture.capture_history import targets
 
 BLUE = "eacac939fe85fd8913755ff4cc61f2e0b77f6187"
@@ -16,9 +21,7 @@ def source(f, repo, path, blob):
     b = f.read_bytes()
     if hashlib.sha1(b"blob " + str(len(b)).encode() + b"\0" + b).hexdigest() != blob:
         raise ValueError(f"{path} 与本次使用的 Git 文件版本不同，请另存后重新分析")
-    return dict(
-        repository=repo, path=path, blob=blob, sha256=hashlib.sha256(b).hexdigest()
-    )
+    return dict(repository=repo, path=path, blob=blob, sha256=hashlib.sha256(b).hexdigest())
 
 
 def extract(blue, van, dest):
@@ -83,9 +86,7 @@ def extract(blue, van, dest):
     )
     value["sha256"] = digest(value)
     dest.parent.mkdir(exist_ok=True, parents=True)
-    dest.write_text(
-        json.dumps(value, ensure_ascii=False, separators=(",", ":")), encoding="utf8"
-    )
+    dest.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
     print(len(result), dest)
 
 

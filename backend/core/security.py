@@ -75,9 +75,7 @@ def resolve_session_user(token: str) -> dict:
             "FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
             (th,),
         ).fetchone()
-    if not row or datetime.fromisoformat(row["expires_at"]) < datetime.now(
-        timezone.utc
-    ):
+    if not row or datetime.fromisoformat(row["expires_at"]) < datetime.now(timezone.utc):
         raise HTTPException(401, "登录已过期，请重新登录")
     if not row["is_active"]:
         raise HTTPException(403, "账号已被管理员停用")

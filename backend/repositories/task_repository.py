@@ -103,9 +103,12 @@ def enrich_task_row(row_dict: Dict[str, object]) -> Dict[str, object]:
         if kind == "full" and type(context.get("workspace")) is not int:
             replayable = False
         if targets is not None:
-            if completed_json is None or not isinstance(targets, list) or not all(
-                isinstance(sid, str) and re.fullmatch("[1-9][0-9]{0,6}", sid)
-                for sid in targets
+            if (
+                completed_json is None
+                or not isinstance(targets, list)
+                or not all(
+                    isinstance(sid, str) and re.fullmatch("[1-9][0-9]{0,6}", sid) for sid in targets
+                )
             ):
                 raise ValueError
             if (
@@ -135,18 +138,22 @@ def enrich_task_row(row_dict: Dict[str, object]) -> Dict[str, object]:
     msg = str(row_dict.get("message") or "")
     progress_step = str(row_dict.get("progress_step") or msg or "-")
     result_summary = str(
-        row_dict.get("result_summary")
-        or (msg if state != "运行中" else "任务正在运行中")
+        row_dict.get("result_summary") or (msg if state != "运行中" else "任务正在运行中")
     )
     error_detail = row_dict.get("error_detail") or (
         msg if ("失败" in state or state in ("异常隔离", "中断")) else None
     )
     can_retry = replayable and state in ("失败", "部分失败", "异常隔离", "中断", "已停止")
-    can_resume = replayable and kind in ("full", "sweep") and state in (
-        "已停止",
-        "中断",
-        "部分失败",
-        "失败",
+    can_resume = (
+        replayable
+        and kind in ("full", "sweep")
+        and state
+        in (
+            "已停止",
+            "中断",
+            "部分失败",
+            "失败",
+        )
     )
     return {
         **row_dict,
@@ -196,9 +203,20 @@ def create_task_run(
                             parent_task_id,trigger_source,targets_json,completed_json,context_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (kind, actor, started, state, message, message, json.dumps(params), parent_task_id,
-         trigger, json.dumps(targets) if targets is not None else None,
-         json.dumps(completed or []), json.dumps(context or {})),
+        (
+            kind,
+            actor,
+            started,
+            state,
+            message,
+            message,
+            json.dumps(params),
+            parent_task_id,
+            trigger,
+            json.dumps(targets) if targets is not None else None,
+            json.dumps(completed or []),
+            json.dumps(context or {}),
+        ),
     )
     return int(cur.lastrowid)
 
@@ -261,28 +279,21 @@ _RUN_SELECT = """SELECT r.*, CASE WHEN kind='research_fetch'
   FROM ev_runs r"""
 
 
-def list_recent_task_runs(
-    conn: sqlite3.Connection, limit: int = 30
-) -> List[Dict[str, object]]:
-    rows = conn.execute(
-        _RUN_SELECT + " ORDER BY id DESC LIMIT ?", (int(limit),)
-    ).fetchall()
+def list_recent_task_runs(conn: sqlite3.Connection, limit: int = 30) -> List[Dict[str, object]]:
+    rows = conn.execute(_RUN_SELECT + " ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
     return [enrich_task_row(dict(r)) for r in rows]
 
 
-def get_task_run_by_id(
-    conn: sqlite3.Connection, run_id: int
-) -> Optional[Dict[str, object]]:
-    row = conn.execute(
-        _RUN_SELECT + " WHERE id=?", (int(run_id),)
-    ).fetchone()
+def get_task_run_by_id(conn: sqlite3.Connection, run_id: int) -> Optional[Dict[str, object]]:
+    row = conn.execute(_RUN_SELECT + " WHERE id=?", (int(run_id),)).fetchone()
     return enrich_task_row(dict(row)) if row else None
 
 
 def pending_full_tasks(conn: sqlite3.Connection):
     """只列出尚未被后续重试接替的全目录任务。"""
     rows = conn.execute(
-        _RUN_SELECT + """
+        _RUN_SELECT
+        + """
         WHERE r.kind='full' AND NOT EXISTS(
             SELECT 1 FROM ev_runs child WHERE child.parent_task_id=r.id
         ) ORDER BY r.id DESC"""
@@ -293,11 +304,10 @@ def pending_full_tasks(conn: sqlite3.Connection):
             yield task
 
 
-def get_recent_task_errors(
-    conn: sqlite3.Connection, limit: int = 10
-) -> List[Dict[str, object]]:
+def get_recent_task_errors(conn: sqlite3.Connection, limit: int = 10) -> List[Dict[str, object]]:
     rows = conn.execute(
-        _RUN_SELECT + """
+        _RUN_SELECT
+        + """
         WHERE state IN ('失败', '部分失败', '异常隔离', '中断')
            OR error_detail IS NOT NULL
         ORDER BY id DESC LIMIT ?
@@ -330,17 +340,23 @@ def interrupt_unfinished_runs(conn: sqlite3.Connection, finished: str) -> None:
 
 
 def has_running_sweep(conn: sqlite3.Connection) -> bool:
-    return conn.execute(
-        "SELECT 1 FROM ev_runs WHERE state='运行中' AND kind in ('sweep','full')"
-    ).fetchone() is not None
+    return (
+        conn.execute(
+            "SELECT 1 FROM ev_runs WHERE state='运行中' AND kind in ('sweep','full')"
+        ).fetchone()
+        is not None
+    )
 
 
 def schedule_due(conn: sqlite3.Connection, expected: dict, now: float) -> bool:
-    return conn.execute(
-        "SELECT 1 FROM ev_config WHERE id=1 AND enabled AND next_run<=? "
-        "AND schedule_version=? AND next_run=? AND hours=?",
-        (now, expected["schedule_version"], expected["next_run"], expected["hours"]),
-    ).fetchone() is not None
+    return (
+        conn.execute(
+            "SELECT 1 FROM ev_config WHERE id=1 AND enabled AND next_run<=? "
+            "AND schedule_version=? AND next_run=? AND hours=?",
+            (now, expected["schedule_version"], expected["next_run"], expected["hours"]),
+        ).fetchone()
+        is not None
+    )
 
 
 def advance_started_schedule(conn: sqlite3.Connection, expected: dict, started: float) -> None:

@@ -8,16 +8,16 @@ from typing import Any, Dict
 
 from fastapi import HTTPException
 
-from . import spec_service as spec_center
-from . import update_worker as update_center
-from ..core.database import db_conn
 from ..collection.oweidata import CST
+from ..core.database import db_conn
 from ..repositories.task_repository import (
     get_scheduler_config,
     list_recent_task_runs,
     update_scheduler_config,
 )
 from ..repositories.user_repository import record_audit_log
+from . import spec_service as spec_center
+from . import update_worker as update_center
 
 _lifecycle = threading.Lock()
 _tick_lock = threading.Lock()
@@ -43,9 +43,7 @@ def update_schedule(payload: dict, user: dict) -> Dict[str, Any]:
         detail=f"设置定时更新计划：enabled={enabled}, hours={hours}",
     )
     next_iso = (
-        datetime.fromtimestamp(next_ts, tz=CST).isoformat(timespec="seconds")
-        if enabled
-        else None
+        datetime.fromtimestamp(next_ts, tz=CST).isoformat(timespec="seconds") if enabled else None
     )
     return {"enabled": enabled, "hours": hours, "next_run_iso": next_iso}
 
@@ -55,9 +53,7 @@ def get_schedule_summary(conn, recent_runs: list[dict] | None = None) -> Dict[st
     enabled = bool(cfg.get("enabled"))
     next_run_raw = cfg.get("next_run") or 0
     next_iso = (
-        datetime.fromtimestamp(float(next_run_raw), tz=CST).isoformat(
-            timespec="seconds"
-        )
+        datetime.fromtimestamp(float(next_run_raw), tz=CST).isoformat(timespec="seconds")
         if enabled and float(next_run_raw) > 0
         else None
     )

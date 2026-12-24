@@ -46,23 +46,38 @@ def source(tmp_path):
     with closing(sqlite3.connect(db)) as c:
         c.execute("""INSERT INTO users(username,password_hash,salt,role,created_at)
                      VALUES('admin','test','test','admin','2026-12-23')""")
-        c.execute("""INSERT INTO datasets
+        c.execute(
+            """INSERT INTO datasets
             (original_name,stored_name,file_type,size_bytes,uploaded_by,uploaded_at,sha256)
             VALUES('t.xlsx','teacher.xlsx','.xlsx',?,1,'2026-12-23',?)""",
-                  (attachment.stat().st_size, _sha(attachment)))
+            (attachment.stat().st_size, _sha(attachment)),
+        )
         payload = '{"revision":2,"features":[1,3,6]}'
-        c.execute("""INSERT INTO research_releases (digest,created,actor,task_id,payload)
-             VALUES(?,'2026-12-23','admin',1,?)""", (hashlib.sha256(payload.encode()).hexdigest(), payload))
-        config = dict(kind="rolling", snapshot_schema=1,
-                      snapshot_digest=hashlib.sha256(b'{"test":[12]}').hexdigest())
+        c.execute(
+            """INSERT INTO research_releases (digest,created,actor,task_id,payload)
+             VALUES(?,'2026-12-23','admin',1,?)""",
+            (hashlib.sha256(payload.encode()).hexdigest(), payload),
+        )
+        config = dict(
+            kind="rolling",
+            snapshot_schema=1,
+            snapshot_digest=hashlib.sha256(b'{"test":[12]}').hexdigest(),
+        )
         result = dict(research={"test": [12]}, config=config, metrics={})
-        c.execute("""INSERT INTO forecast_runs
+        c.execute(
+            """INSERT INTO forecast_runs
             (user_id,vehicle,horizon,algorithm,result_json,created_at,status,config_json,metrics_json)
             VALUES(1,'零跑C11',6,'朴素',?,'2026-12-23','published',?,'{}')""",
-                  (json.dumps(result), json.dumps(config)))
+            (json.dumps(result), json.dumps(config)),
+        )
         c.commit()
-    return dict(db_path=db, upload_dir=src / "uploads", updates_dir=src / "updates",
-                research_dir=src / "research", backup_root=tmp_path / "backups")
+    return dict(
+        db_path=db,
+        upload_dir=src / "uploads",
+        updates_dir=src / "updates",
+        research_dir=src / "research",
+        backup_root=tmp_path / "backups",
+    )
 
 
 @pytest.fixture
@@ -84,8 +99,13 @@ def test_backup_rollback_drill(tmp_path, bundle, source):
         assert _sha(restored / path) == _sha(bundle / path)
     assert migrator.run_migrations(db) == []
     with closing(sqlite3.connect(db)) as c:
-        assert json.loads(c.execute("SELECT payload FROM research_releases").fetchone()[0])["revision"] == 2
-        assert json.loads(c.execute("SELECT result_json FROM forecast_runs").fetchone()[0])["research"]["test"] == [12]
+        assert (
+            json.loads(c.execute("SELECT payload FROM research_releases").fetchone()[0])["revision"]
+            == 2
+        )
+        assert json.loads(c.execute("SELECT result_json FROM forecast_runs").fetchone()[0])[
+            "research"
+        ]["test"] == [12]
 
 
 def test_restored_report_without_network(tmp_path, bundle, monkeypatch):
@@ -111,10 +131,22 @@ def test_restored_report_without_network(tmp_path, bundle, monkeypatch):
     assert "零跑C11" in report and "原始快照" in report
 
 
-@pytest.mark.parametrize("problem", [
-    "missing_upload", "hash", "missing_research", "db_hash", "counts", "traversal",
-    "unlisted", "missed_reference", "protected_seed", "sidecar", "manifest_hash"
-])
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "missing_upload",
+        "hash",
+        "missing_research",
+        "db_hash",
+        "counts",
+        "traversal",
+        "unlisted",
+        "missed_reference",
+        "protected_seed",
+        "sidecar",
+        "manifest_hash",
+    ],
+)
 def test_restore_preserves_target_on_invalid_bundle(tmp_path, bundle, problem):
     target = tmp_path / "target"
     db = target / "system.db"
@@ -138,7 +170,10 @@ def test_restore_preserves_target_on_invalid_bundle(tmp_path, bundle, problem):
         _write(bundle / "uploads/extra", "unlisted")
     elif problem == "missed_reference":
         (bundle / "uploads/teacher.xlsx").unlink()
-        _manifest(bundle, lambda m: m.update(uploads=[x for x in m["uploads"] if x["name"] != "teacher.xlsx"]))
+        _manifest(
+            bundle,
+            lambda m: m.update(uploads=[x for x in m["uploads"] if x["name"] != "teacher.xlsx"]),
+        )
     elif problem == "protected_seed":
         _write(target / "research/supplements.json", "local")
     elif problem == "sidecar":
@@ -181,9 +216,17 @@ def test_incomplete_source_is_not_published(source):
     assert not list(source["backup_root"].iterdir())
 
 
-@pytest.mark.parametrize("defect", [
-    "missing_folder", "missing_list", "malformed", "missing_entry", "bad_workbook", "bad_supplement",
-])
+@pytest.mark.parametrize(
+    "defect",
+    [
+        "missing_folder",
+        "missing_list",
+        "malformed",
+        "missing_entry",
+        "bad_workbook",
+        "bad_supplement",
+    ],
+)
 def test_research_source_must_be_complete_before_check_and_backup(source, defect, monkeypatch):
     folder = source["research_dir"]
     info = folder / "manifest.json"
@@ -224,10 +267,13 @@ def test_new_database_cannot_downgrade_to_legacy_bundle(bundle, tmp_path):
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("sql", [
-    """UPDATE research_releases SET payload='{"revision":3}'""",
-    """UPDATE forecast_runs SET result_json='{"research":{"test":[23]}}'""",
-])
+@pytest.mark.parametrize(
+    "sql",
+    [
+        """UPDATE research_releases SET payload='{"revision":3}'""",
+        """UPDATE forecast_runs SET result_json='{"research":{"test":[23]}}'""",
+    ],
+)
 def test_backup_verifies_digests_recorded_before_backup(source, sql):
     with closing(sqlite3.connect(source["db_path"])) as c:
         c.execute(sql)
@@ -241,14 +287,21 @@ def test_backup_verifies_digests_recorded_before_backup(source, sql):
 def test_legacy_upgrade_and_backup(tmp_path):
     db = tmp_path / "old.db"
     with closing(sqlite3.connect(db)) as c:
-        c.executescript((migrator.MIGRATIONS_DIR / "0001_initial_schema.sql").read_text(encoding="utf-8"))
+        c.executescript(
+            (migrator.MIGRATIONS_DIR / "0001_initial_schema.sql").read_text(encoding="utf-8")
+        )
         c.execute("""INSERT INTO users(username,password_hash,salt,role,created_at)
                      VALUES('original','test','test','user','2026-01-01')""")
         c.commit()
-    bundle = Path(migrator.create_backup_bundle(
-        db_path=db, upload_dir=tmp_path / "uploads", updates_dir=tmp_path / "updates",
-        backup_root=tmp_path / "backups", research_dir=tmp_path / "research",
-    )["bundle_dir"])
+    bundle = Path(
+        migrator.create_backup_bundle(
+            db_path=db,
+            upload_dir=tmp_path / "uploads",
+            updates_dir=tmp_path / "updates",
+            backup_root=tmp_path / "backups",
+            research_dir=tmp_path / "research",
+        )["bundle_dir"]
+    )
     _manifest(bundle, lambda m: (m.pop("format_version"), m.pop("research")))
     (bundle / "manifest.sha256").unlink()
     new = tmp_path / "new/system.db"
@@ -283,12 +336,14 @@ def test_task_link_backup_and_drill(source, tmp_path):
     with closing(sqlite3.connect(source["db_path"])) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("INSERT INTO ev_runs(id, kind, state) VALUES(11,'both','失败')")
-        db.execute("INSERT INTO ev_runs(id, kind, state, parent_task_id) VALUES(12,'both','完成',11)")
+        db.execute(
+            "INSERT INTO ev_runs(id, kind, state, parent_task_id) VALUES(12,'both','完成',11)"
+        )
         db.execute("INSERT INTO ev_snapshots(month, task_id, body) VALUES('2026-11',12,'{}')")
         db.execute("INSERT INTO ah_pages(sid, task_id) VALUES('123',12)")
     bundle = Path(migrator.create_backup_bundle(**source)["bundle_dir"])
     meta = migrator.verify_backup_bundle(bundle)
-    assert meta["task_links"] == {"ev_runs":1,"ev_snapshots":1,"ah_pages":1}
+    assert meta["task_links"] == {"ev_runs": 1, "ev_snapshots": 1, "ah_pages": 1}
     target = tmp_path / "isolated" / "system.db"
     migrator.restore_backup_bundle(bundle, target)
     with closing(sqlite3.connect(target)) as db:
@@ -296,10 +351,10 @@ def test_task_link_backup_and_drill(source, tmp_path):
         assert db.execute(
             "SELECT r.parent_task_id,r.id,s.month,p.sid FROM ev_runs r "
             "JOIN ev_snapshots s ON r.id=s.task_id JOIN ah_pages p ON r.id=p.task_id"
-        ).fetchall() == [(11,12,"2026-11","123")]
+        ).fetchall() == [(11, 12, "2026-11", "123")]
     assert migrator.run_migrations(target) == []
-    _manifest(bundle,lambda m:m["task_links"].update(ev_runs=0))
-    with pytest.raises(ValueError,match="任务关联"):
+    _manifest(bundle, lambda m: m["task_links"].update(ev_runs=0))
+    with pytest.raises(ValueError, match="任务关联"):
         migrator.verify_backup_bundle(bundle)
 
 
@@ -321,29 +376,37 @@ def test_upgrade_0005_rollback_and_restore(tmp_path, monkeypatch):
         old.setattr(migrator, "MIGRATIONS_DIR", folder)
         assert len(migrator.run_migrations(db)) == 5
         with closing(sqlite3.connect(db)) as conn, conn:
-            conn.execute("INSERT INTO ev_runs(id,kind,actor,started,state) VALUES(1,'specs','test','t','失败')")
+            conn.execute(
+                "INSERT INTO ev_runs(id,kind,actor,started,state) VALUES(1,'specs','test','t','失败')"
+            )
             conn.execute("INSERT INTO ev_snapshots(origin,created,body) VALUES('test','t','old')")
             conn.execute("INSERT INTO ah_pages(actor,ts,body) VALUES('test','t','old')")
         old_backup = migrator.create_backup_bundle(
-            db_path=db, upload_dir=tmp_path/"uploads", updates_dir=tmp_path/"updates",
-            backup_root=tmp_path/"backups",research_dir=operations.cfg.RESEARCH_DIR)
+            db_path=db,
+            upload_dir=tmp_path / "uploads",
+            updates_dir=tmp_path / "updates",
+            backup_root=tmp_path / "backups",
+            research_dir=operations.cfg.RESEARCH_DIR,
+        )
         bundle = Path(old_backup["bundle_dir"])
-        _manifest(bundle, lambda m:m.pop("task_links"))
+        _manifest(bundle, lambda m: m.pop("task_links"))
         migrator.verify_backup_bundle(bundle)
         (folder / "0006_invalid.sql").write_text(
             "ALTER TABLE ev_runs ADD COLUMN params_json TEXT; INSERT INTO missing VALUES(1);"
         )
-        with pytest.raises(sqlite3.OperationalError,match="missing"):
+        with pytest.raises(sqlite3.OperationalError, match="missing"):
             migrator.run_migrations(db)
         with closing(sqlite3.connect(db)) as conn:
-            assert "params_json" not in {row[1] for row in conn.execute("PRAGMA table_info(ev_runs)")}
+            assert "params_json" not in {
+                row[1] for row in conn.execute("PRAGMA table_info(ev_runs)")
+            }
             assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone() == (5,)
     restored = tmp_path / "restored/system.db"
     migrator.restore_backup_bundle(bundle, restored)
     assert migrator.run_migrations(restored) == ["0006_task_provenance.sql"]
     assert migrator.run_migrations(restored) == []
     with closing(sqlite3.connect(restored)) as conn:
-        assert conn.execute("SELECT kind,params_json FROM ev_runs").fetchall() == [("specs",None)]
-        for table in ("ah_pages","ev_snapshots"):
-            assert conn.execute(f"SELECT body,task_id FROM {table}").fetchall() == [("old",None)]
+        assert conn.execute("SELECT kind,params_json FROM ev_runs").fetchall() == [("specs", None)]
+        for table in ("ah_pages", "ev_snapshots"):
+            assert conn.execute(f"SELECT body,task_id FROM {table}").fetchall() == [("old", None)]
             assert f"{table}_task" in {r[1] for r in conn.execute(f"PRAGMA index_list({table})")}

@@ -64,9 +64,7 @@ JS = r"""() => {
 def textcell(v, lookup):
     if isinstance(v, dict):
         return lookup[v["cell"]].strip()
-    return re.sub(
-        r"\s+", " ", unescape(re.sub("<[^>]*>", "", str(v))).replace("\xa0", " ")
-    ).strip()
+    return re.sub(r"\s+", " ", unescape(re.sub("<[^>]*>", "", str(v))).replace("\xa0", " ")).strip()
 
 
 @contextmanager
@@ -84,9 +82,7 @@ def renderer():
             cache = {}
 
             def local(r):
-                if r.request.resource_type == "document" and r.request.url == cache.get(
-                    "url"
-                ):
+                if r.request.resource_type == "document" and r.request.url == cache.get("url"):
                     r.fulfill(
                         status=200,
                         body=cache["body"],
@@ -130,9 +126,7 @@ def renderer():
                     or d["rows"][1][0] != "厂商指导价(元)"
                     or not {"级别", "能源类型", "厂商"} <= {r[0] for r in d["rows"]}
                 ):
-                    raise ValueError(
-                        "渲染后字段不完整 " + str([r[0] for r in d["rows"][:6]])
-                    )
+                    raise ValueError("渲染后字段不完整 " + str([r[0] for r in d["rows"][:6]]))
                 return d
 
             yield render

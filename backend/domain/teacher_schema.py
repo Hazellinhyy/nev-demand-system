@@ -134,9 +134,7 @@ def valuekey(i, v):
 def year_series(name):
     m = CUT.search(name)
     return (
-        (name[: m.start()].strip(), m[1][:-1], name[m.start() :])
-        if m
-        else (name.strip(), "", "")
+        (name[: m.start()].strip(), m[1][:-1], name[m.start() :]) if m else (name.strip(), "", "")
     )
 
 
@@ -146,8 +144,7 @@ def consistency(f):
     if 15 in f:
         dims = re.fullmatch(r"(\d+)[x×*](\d+)[x×*](\d+)", key(f[15]))
         if dims and any(
-            i in f and f[i].strip().isdigit() and f[i].strip() != dims[i - 20]
-            for i in (21, 22, 23)
+            i in f and f[i].strip().isdigit() and f[i].strip() != dims[i - 20] for i in (21, 22, 23)
         ):
             f.pop(15)
             issues.append((15, "长宽高不一致，撤下组合值并保留分项供核对"))

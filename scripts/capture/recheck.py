@@ -5,9 +5,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from backend.collection.oweidata import CST, FIELDS, TARGETS, collect, save_json
 from backend.verification.audit import acceptance, compare, comparison_csv, csv_data, stats
 from scripts.paths import RECHECKS
-from backend.collection.oweidata import CST, FIELDS, TARGETS, collect, save_json
 
 
 def run(folder):
@@ -37,9 +37,7 @@ def run(folder):
     verdict = acceptance(snaps[0], may)
     result = compare(may["rows"] if may else [])
     (folder / "may_comparison.csv").write_bytes(comparison_csv(result))
-    save_json(
-        folder / "summary.json", dict(months=[stats(s) for s in snaps], verdict=verdict)
-    )
+    save_json(folder / "summary.json", dict(months=[stats(s) for s in snaps], verdict=verdict))
     print(folder, verdict)
     return verdict
 

@@ -44,9 +44,7 @@ def session():
             ctx = b.new_context(
                 locale="zh-CN", service_workers="block", timezone_id="Asia/Shanghai"
             )
-            ctx.route(
-                "**/*", lambda r: r.continue_() if permit(r.request) else r.abort()
-            )
+            ctx.route("**/*", lambda r: r.continue_() if permit(r.request) else r.abort())
             page = ctx.new_page()
             page.set_default_timeout(20000)
             yield page
@@ -141,21 +139,17 @@ def fetch(page, series_id):
         raise ValueError("配置编号重复或名称为空")
     if len(result["values"]) < 35 or any(len(row) != n + 1 for row in result["values"]):
         raise ValueError("参数列不完整")
-    if not set(["厂商", "能源类型", "级别", "厂商指导价(元)"]) <= {
-        r[0] for r in result["values"]
-    }:
+    if not set(["厂商", "能源类型", "级别", "厂商指导价(元)"]) <= {r[0] for r in result["values"]}:
         raise ValueError("参数表字段改变")
-    result.update(
-        series_id=sid, name=name, url=url, year=None, observed=now(), http=200
-    )
+    result.update(series_id=sid, name=name, url=url, year=None, observed=now(), http=200)
     result["sha256"] = digest(result)
     return result
 
 
 def verify(data):
-    if digest({k: v for k, v in data.items() if k != "sha256"}) != data[
-        "sha256"
-    ] or data["url"] != (
+    if digest({k: v for k, v in data.items() if k != "sha256"}) != data["sha256"] or data[
+        "url"
+    ] != (
         (
             "https://car.autohome.com.cn/config/series/{}.html"
             if data.get("catalog_source") == "public_series"

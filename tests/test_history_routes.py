@@ -35,7 +35,10 @@ def test_history_download_contract(monkeypatch):
     ]:
         response = client.get(f"{HISTORY}/file/{idx}")
         assert response.status_code == 200
-        assert response.headers["content-disposition"] == f"attachment; filename*=utf-8''{quote(filename)}"
+        assert (
+            response.headers["content-disposition"]
+            == f"attachment; filename*=utf-8''{quote(filename)}"
+        )
         assert response.headers["content-type"] == (
             "text/html; charset=utf-8" if idx == -1 else "application/octet-stream"
         )

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
 from math import isfinite
 from zipfile import ZipFile
-import re
 
 from openpyxl import load_workbook
 
@@ -59,15 +59,10 @@ def _car(sheets: dict[str, list[tuple]]) -> dict:
         str(sheets[k][0][0]).split("｜")[0].strip() != vehicle for k in CAR
     ):
         raise ValueError("五张表的车系需一致，支持四个教师样例车系")
-    if (
-        pred[3][0] != "月份"
-        or actual[3][0] != "月份"
-        or "实际销量" not in str(pred[3][2])
-    ):
+    if pred[3][0] != "月份" or actual[3][0] != "月份" or "实际销量" not in str(pred[3][2]):
         raise ValueError("销量模板列名与第 4 行表头不匹配")
     if (
-        pred[3][3:6]
-        != ("阶段1预测（辆）", "阶段2历史+文本预测（辆）", "回测是否可评价")
+        pred[3][3:6] != ("阶段1预测（辆）", "阶段2历史+文本预测（辆）", "回测是否可评价")
         or sources[3][:3] != ("特征/来源类型", "时间", "数值")
         or actual[3][1] != "用户工作簿销量"
     ):
@@ -221,18 +216,13 @@ def _battery(sheets: dict[str, list[tuple]]) -> dict:
                 raise ValueError(f"{month} 装车量分项冲突")
             if (
                 domain == "structure"
-                and all(
-                    nums[k] is not None for k in ("bev", "phev", "erev", "passenger")
-                )
-                and abs(nums["bev"] + nums["phev"] + nums["erev"] - nums["passenger"])
-                > 0.21
+                and all(nums[k] is not None for k in ("bev", "phev", "erev", "passenger"))
+                and abs(nums["bev"] + nums["phev"] + nums["erev"] - nums["passenger"]) > 0.21
             ):
                 raise ValueError(f"{month} 乘用车动力结构分项冲突")
             if domain == "capacity" and (nums["valid"] or 0) > (nums["sample"] or 0):
                 raise ValueError(f"{month} 容量有效销量超出样本")
-            if domain == "structure" and all(
-                nums[k] is not None for k in ("bev", "phev", "erev")
-            ):
+            if domain == "structure" and all(nums[k] is not None for k in ("bev", "phev", "erev")):
                 if "狭义" not in str(r[6]) or "增程未单列" in str(r[6]):
                     raise ValueError(f"{month} 单列增程需要明确狭义插混口径")
             if any(v is not None and v < 0 for k, v in nums.items() if k != "other"):
@@ -240,8 +230,7 @@ def _battery(sheets: dict[str, list[tuple]]) -> dict:
             if domain == "capacity" and nums["sample"] and nums["valid"] is not None:
                 if (
                     nums["coverage"] is None
-                    or abs(100 * nums["valid"] / nums["sample"] - nums["coverage"])
-                    > 0.011
+                    or abs(100 * nums["valid"] / nums["sample"] - nums["coverage"]) > 0.011
                 ):
                     raise ValueError(f"{month} 容量样本覆盖率冲突")
             url = r[(8, 8, 9, 16)[j]]
@@ -264,9 +253,7 @@ def inspect_template(blob: bytes) -> dict | None:
         if sum(i.file_size for i in z.infolist()) > 128 * 1024 * 1024:
             raise ValueError("工作簿解压体积过大")
         meta = z.read("xl/workbook.xml").decode("utf-8-sig")
-        if not (
-            any(name in meta for name in BAT) or sum(name in meta for name in CAR) >= 2
-        ):
+        if not (any(name in meta for name in BAT) or sum(name in meta for name in CAR) >= 2):
             return None
         if len(blob) > 4 * 1024 * 1024:
             raise ValueError("教师模板超过 4 MB")
@@ -275,15 +262,12 @@ def inspect_template(blob: bytes) -> dict | None:
 
 @lru_cache(maxsize=10)
 def _read_book(blob: bytes) -> dict:
-    book = load_workbook(
-        BytesIO(blob), read_only=True, data_only=True, keep_links=False
-    )
+    book = load_workbook(BytesIO(blob), read_only=True, data_only=True, keep_links=False)
     try:
         expected = CAR if CAR[0] in book.sheetnames else BAT
         if not set(expected) <= set(book.sheetnames):
             raise ValueError(
-                "教师模板缺少 "
-                + "、".join(sorted(set(expected) - set(book.sheetnames)))
+                "教师模板缺少 " + "、".join(sorted(set(expected) - set(book.sheetnames)))
             )
         sheets = {}
         for name in expected:
@@ -291,9 +275,7 @@ def _read_book(blob: bytes) -> dict:
             if (ws.max_row or 0) > 350 or (ws.max_column or 0) > 100:
                 raise ValueError("教师模板表格尺寸异常")
             sheets[name] = list(
-                ws.iter_rows(
-                    max_col=18, max_row=min(ws.max_row or 350, 350), values_only=True
-                )
+                ws.iter_rows(max_col=18, max_row=min(ws.max_row or 350, 350), values_only=True)
             )
             if any(
                 not isinstance(v, (str, int, float, type(None)))

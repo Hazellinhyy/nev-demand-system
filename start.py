@@ -61,9 +61,22 @@ def _environment(command: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="新能源汽车需求预测系统本机管理")
-    parser.add_argument("command", nargs="?", default="start", choices=(
-        "start", "install", "check", "health", "stop", "backup", "verify", "drill", "restore",
-    ))
+    parser.add_argument(
+        "command",
+        nargs="?",
+        default="start",
+        choices=(
+            "start",
+            "install",
+            "check",
+            "health",
+            "stop",
+            "backup",
+            "verify",
+            "drill",
+            "restore",
+        ),
+    )
     parser.add_argument("bundle", nargs="?", type=Path, help="备份包目录")
     parser.add_argument("--profile", choices=("dev", "demo", "local"))
     parser.add_argument("--port", type=int)

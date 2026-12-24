@@ -1,15 +1,19 @@
 """离线重算 45 条高值及同车其他月份，另查江南 TT。没有可靠值时剔除且不补零。"""
 
-import argparse, calendar, json, base64
-from pathlib import Path
-from scripts.paths import add_report_dir, report_path
+import argparse
+import base64
+import calendar
+import json
 from collections import Counter
-from backend.domain.high_sales import DIR, rerank
-from backend.verification.audit import csv_data, load_json, ROOT
+from pathlib import Path
+
 from backend.collection.oweidata import digest, save_json
+from backend.domain.high_sales import DIR, rerank
 from backend.domain.history_clean import check_unique
+from backend.verification.audit import ROOT, csv_data, load_json
 from scripts.audit.audit_groups import original
 from scripts.capture.capture_high import manifest, require
+from scripts.paths import add_report_dir, report_path
 
 CARS = {
     "江南TT": ("众泰汽车", "126005"),
@@ -47,9 +51,7 @@ COLS = [
 def build(out, report_dir=None):
     source = load_json(DIR / "sources.json")
     p = source["pages"]
-    require(
-        source["digest"] == digest(p) and set(p) == set(manifest()), "取证清单不一致"
-    )
+    require(source["digest"] == digest(p) and set(p) == set(manifest()), "取证清单不一致")
     refs = load_json(DIR / "网页补证.json")["references"]
     src = {k: {"url": v["url"], "title": v["detail"]["title"]} for k, v in p.items()}
     src.update({k: {"url": r["url"], "title": r["source"]} for k, r in refs.items()})
@@ -83,8 +85,7 @@ def build(out, report_dir=None):
             gi[m] = k
     for y in ["2015", "2016"]:
         require(
-            sum(g[f"{y}-{i:02d}"] for i in range(1, 13))
-            == d["ggeely-king-kong"]["annual"][y],
+            sum(g[f"{y}-{i:02d}"] for i in range(1, 13)) == d["ggeely-king-kong"]["annual"][y],
             "金刚年度不闭合",
         )
     for k, r in refs.items():
@@ -93,11 +94,7 @@ def build(out, report_dir=None):
         require(g[r["month"]] == r["sales"], k + " 销量不一致")
         if "ytd" in r:
             require(
-                sum(
-                    v
-                    for m, v in g.items()
-                    if m[:4] == r["month"][:4] and m <= r["month"]
-                )
+                sum(v for m, v in g.items() if m[:4] == r["month"][:4] and m <= r["month"])
                 == r["ytd"],
                 k + " 累计不一致",
             )
@@ -147,8 +144,7 @@ def build(out, report_dir=None):
     tt = refs["ttmonth"]
     for year, seq in tt["monthly"].items():
         require(
-            len(seq) == 12
-            and sum(v for v in seq if v is not None) == tt["annual"][year],
+            len(seq) == 12 and sum(v for v in seq if v is not None) == tt["annual"][year],
             "江南 TT 月表合计不符",
         )
     require(
@@ -248,11 +244,7 @@ def build(out, report_dir=None):
                     why,
                     [key, "soc46544", "ph1504", "ph1505", x, "gdongfeng-oting"],
                 )
-            end = next(
-                t
-                for t in ("201509", "201512", "201602", "201605", "201608")
-                if t >= y + mo
-            )
+            end = next(t for t in ("201509", "201512", "201602", "201605", "201608") if t >= y + mo)
             x = "oting-619" + end
             group = d[x]["rows"]
             require(sc is None and "Oting" not in group, "发现新的奥丁证据，须重新核对")
@@ -284,8 +276,7 @@ def build(out, report_dir=None):
         elif m == "2015-10":
             keys += ["x1509", "x1511"]
             require(
-                v
-                == refs["x1511"]["ytd"] - refs["x1511"]["sales"] - refs["x1509"]["ytd"],
+                v == refs["x1511"]["ytd"] - refs["x1511"]["sales"] - refs["x1509"]["ytd"],
                 "10月累计差额不一致",
             )
             main = "累计差额与月档"
@@ -322,9 +313,7 @@ def build(out, report_dir=None):
             main = "原表 · 月度存档"
             note = "该月与所选年度口径一致。"
         else:
-            k = next(
-                k for k, z in refs.items() if z["model"] == car and z["month"] == m
-            )
+            k = next(k for k, z in refs.items() if z["model"] == car and z["month"] == m)
             keys += [k]
             main = refs[k]["source"]
             note = "公开月度资料与车型月档一致。"
@@ -371,9 +360,7 @@ def build(out, report_dir=None):
                 ]
             )
             if state != "一致":
-                edits.append(
-                    dict(key=[r[2], r[4], str(r[6])], old=r[3], new=v, rank=r[1])
-                )
+                edits.append(dict(key=[r[2], r[4], str(r[6])], old=r[3], new=v, rank=r[1]))
         patch = {"before": digest(raw), "edits": edits, "notes": {}}
         final = rerank(raw, patch)
         check_unique(final)
@@ -404,9 +391,7 @@ def build(out, report_dir=None):
     first = [r for r in reports if r[0] == "原45条"]
     extra = [r for r in reports if r[0] == "单列江南TT"]
     six = [r for r in reports if r[0] != "单列江南TT"]
-    require(
-        len(extra) == 21 and sum(r[7] == "修正" for r in extra) == 9, "江南 TT 数量不符"
-    )
+    require(len(extra) == 21 and sum(r[7] == "修正" for r in extra) == 9, "江南 TT 数量不符")
     require(
         len(six) == 122
         and len(first) == 45

@@ -12,9 +12,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 
+from ..core.config import BACKUP_DIR, RESEARCH_DIR, UPDATES_DIR, get_db_file, get_upload_dir
 from ..core.database import db_conn
 from ..core.files import file_sha256
-from ..core.config import BACKUP_DIR, RESEARCH_DIR, UPDATES_DIR, get_db_file, get_upload_dir
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 DEFAULT_BACKUP_ROOT = BACKUP_DIR
@@ -67,17 +67,13 @@ def _ensure_legacy_columns_and_roles(conn: sqlite3.Connection) -> None:
     """升级早期数据库的用户和实验字段。"""
     user_cols = _table_columns(conn, "users")
     if user_cols and "is_active" not in user_cols:
-        conn.execute(
-            "ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"
-        )
+        conn.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
     if user_cols:
         conn.execute("UPDATE users SET role='viewer' WHERE role='user'")
 
     run_cols = _table_columns(conn, "forecast_runs")
     if run_cols and "status" not in run_cols:
-        conn.execute(
-            "ALTER TABLE forecast_runs ADD COLUMN status TEXT NOT NULL DEFAULT 'private'"
-        )
+        conn.execute("ALTER TABLE forecast_runs ADD COLUMN status TEXT NOT NULL DEFAULT 'private'")
 
 
 def run_migrations(
@@ -86,9 +82,7 @@ def run_migrations(
     """按序幂等执行 backend/db/migrations/*.sql，每个版本在独立事务中提交，失败自动回滚。"""
     own_conn = not isinstance(conn_or_path, sqlite3.Connection)
     conn = (
-        db_conn(conn_or_path)
-        if own_conn
-        else conn_or_path  # type: ignore[assignment]
+        db_conn(conn_or_path) if own_conn else conn_or_path  # type: ignore[assignment]
     )
     applied_now: List[str] = []
     try:
@@ -96,9 +90,7 @@ def run_migrations(
         ensure_schema_migrations_table(conn)
         existing = {
             str(r["version"]): str(r["checksum"])
-            for r in conn.execute(
-                "SELECT version, checksum FROM schema_migrations"
-            ).fetchall()
+            for r in conn.execute("SELECT version, checksum FROM schema_migrations").fetchall()
         }
 
         migration_files = sorted(MIGRATIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"))
@@ -152,9 +144,7 @@ def collect_table_counts(
     """统计数据库内各业务表的真实记录数，用于迁移前后与备份恢复核验。"""
     own_conn = not isinstance(conn_or_path, sqlite3.Connection)
     conn = (
-        db_conn(conn_or_path)
-        if own_conn
-        else conn_or_path  # type: ignore[assignment]
+        db_conn(conn_or_path) if own_conn else conn_or_path  # type: ignore[assignment]
     )
     try:
         # 包含后续新增的研究档案和实验表，表名来自 SQLite 元数据。
@@ -200,18 +190,24 @@ def _inventory(directory: Path, key: str) -> list[dict]:
             if path.is_symlink() or not (path.is_file() or path.is_dir()):
                 raise ValueError(f"备份中不支持链接或特殊文件：{path}")
             if path.is_file():
-                items.append({
-                    key: path.relative_to(directory).as_posix(),
-                    "size_bytes": path.stat().st_size,
-                    "sha256": file_sha256(path),
-                })
+                items.append(
+                    {
+                        key: path.relative_to(directory).as_posix(),
+                        "size_bytes": path.stat().st_size,
+                        "sha256": file_sha256(path),
+                    }
+                )
     return items
 
 
 def _task_links(conn: sqlite3.Connection) -> dict[str, int]:
     """旧版备份没有关联列。新库按实际外键核验，避免误把未关联历史算入任务。"""
     links = {}
-    for table, field in (("ev_runs", "parent_task_id"), ("ev_snapshots", "task_id"), ("ah_pages", "task_id")):
+    for table, field in (
+        ("ev_runs", "parent_task_id"),
+        ("ev_snapshots", "task_id"),
+        ("ah_pages", "task_id"),
+    ):
         if field not in _table_columns(conn, table):
             continue
         if conn.execute(f"PRAGMA foreign_key_check({table})").fetchone():
@@ -224,9 +220,14 @@ def _verify_database(path: Path, manifest: dict) -> dict:
     """只读打开独立副本，核查物理完整性、表行数、数据库引用的上传文件。"""
     if path.is_symlink() or not path.is_file() or not path.stat().st_size:
         raise ValueError("备份数据库缺失、为空或为符号链接")
-    if file_sha256(path) != manifest["db_sha256"] or path.stat().st_size != manifest["db_size_bytes"]:
+    if (
+        file_sha256(path) != manifest["db_sha256"]
+        or path.stat().st_size != manifest["db_size_bytes"]
+    ):
         raise ValueError("备份数据库 SHA256 或大小校验失败")
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as conn:
+    with closing(
+        sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+    ) as conn:
         if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise ValueError("SQLite 完整性校验失败")
         counts = collect_table_counts(conn)
@@ -243,7 +244,11 @@ def _verify_database(path: Path, manifest: dict) -> dict:
             size = "size_bytes" if "size_bytes" in cols else "NULL"
             for name, sha, n in conn.execute(f"SELECT stored_name, {digest}, {size} FROM datasets"):
                 item = uploads.get(name)
-                if not item or (sha and sha != item["sha256"]) or (n is not None and n != item["size_bytes"]):
+                if (
+                    not item
+                    or (sha and sha != item["sha256"])
+                    or (n is not None and n != item["size_bytes"])
+                ):
                     raise ValueError(f"数据库引用的上传文件缺失或不匹配：{name}")
     return counts
 
@@ -252,9 +257,14 @@ def _verify_archived_inputs(conn: sqlite3.Connection, counts: dict) -> None:
     """文件摘要只能发现打包之后的损坏。再检查入库时保存的各批次和实验摘要。"""
     if counts.get("research_releases"):
         for rid, payload, digest in conn.execute("SELECT id,payload,digest FROM research_releases"):
-            if not isinstance(payload, str) or hashlib.sha256(payload.encode()).hexdigest() != digest:
+            if (
+                not isinstance(payload, str)
+                or hashlib.sha256(payload.encode()).hexdigest() != digest
+            ):
                 raise ValueError(f"研究补证批次 #{rid} 摘要不匹配")
-    if not counts.get("forecast_runs") or "config_json" not in _table_columns(conn, "forecast_runs"):
+    if not counts.get("forecast_runs") or "config_json" not in _table_columns(
+        conn, "forecast_runs"
+    ):
         return
     from ..repositories.experiment_repository import snapshot_digest
 
@@ -265,12 +275,16 @@ def _verify_archived_inputs(conn: sqlite3.Connection, counts: dict) -> None:
         record = json.loads(result or "{}")
         embedded = record.get("config") if isinstance(record, dict) else None
         # 仅复核有独立摘要的完整快照。旧版摘要记录保持原样。
-        if not any(isinstance(m, dict) and m.get("snapshot_schema") == 1 for m in (metadata, embedded)):
+        if not any(
+            isinstance(m, dict) and m.get("snapshot_schema") == 1 for m in (metadata, embedded)
+        ):
             continue
         if metadata != embedded or record.get("metrics") != json.loads(metrics or "{}"):
             raise ValueError(f"实验快照 #{rid} 配置、指标或摘要不匹配")
         snapshot = record.get("comparison" if metadata.get("kind") == "compare" else "research")
-        if not isinstance(snapshot, dict) or snapshot_digest(snapshot) != metadata.get("snapshot_digest"):
+        if not isinstance(snapshot, dict) or snapshot_digest(snapshot) != metadata.get(
+            "snapshot_digest"
+        ):
             raise ValueError(f"实验快照 #{rid} 摘要不匹配")
 
 
@@ -317,10 +331,17 @@ def verify_backup_bundle(bundle_dir: Union[str, Path]) -> dict:
         raise ValueError("未知备份格式")
     if version == 2:
         checksum = bundle / "manifest.sha256"
-        if checksum.is_symlink() or not checksum.is_file() or checksum.read_text().strip() != file_sha256(info):
+        if (
+            checksum.is_symlink()
+            or not checksum.is_file()
+            or checksum.read_text().strip() != file_sha256(info)
+        ):
             raise ValueError("备份清单摘要不符")
-    elif ("research" in manifest or (bundle / "manifest.sha256").exists()
-          or "research_releases" in manifest["table_counts"]):
+    elif (
+        "research" in manifest
+        or (bundle / "manifest.sha256").exists()
+        or "research_releases" in manifest["table_counts"]
+    ):
         raise ValueError("备份清单版本异常")
     for kind in ("uploads", "updates", "research") if version == 2 else ("uploads", "updates"):
         _verify_folder(bundle / kind, kind, manifest)
@@ -414,11 +435,17 @@ def restore_backup_bundle(
     if any(Path(str(db) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")):
         raise ValueError("目标库有 SQLite 伴随文件，请先正常关闭服务并检查数据库")
     folders = {
-        "uploads": Path(target_upload_dir or (db.parent / "uploads" if target_db_path else get_upload_dir())),
-        "updates": Path(target_updates_dir or (db.parent / "updates" if target_db_path else UPDATES_DIR)),
+        "uploads": Path(
+            target_upload_dir or (db.parent / "uploads" if target_db_path else get_upload_dir())
+        ),
+        "updates": Path(
+            target_updates_dir or (db.parent / "updates" if target_db_path else UPDATES_DIR)
+        ),
     }
     if "research" in manifest:
-        research = Path(target_research_dir or (db.parent / "research" if target_db_path else RESEARCH_DIR))
+        research = Path(
+            target_research_dir or (db.parent / "research" if target_db_path else RESEARCH_DIR)
+        )
         _check_separate([bundle, db, *folders.values(), research])
         if research.exists() and research.is_dir() and any(research.iterdir()):
             # 随包种子为只读资料，已存在时只核验，绝不重写。

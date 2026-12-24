@@ -7,13 +7,11 @@ from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 
-from .teacher_schema import BASE_DIR, ROOT, EMPTY, jsonlines, key, safe, writer, year_series
+from .teacher_schema import BASE_DIR, EMPTY, ROOT, jsonlines, key, safe, writer, year_series
 
 
 def stamp(s):
-    m = re.fullmatch(
-        r"((?:19|20)\d\d)[./-]?(0?[1-9]|1[0-2])(?:[./-]\d\d)?", str(s).strip()
-    )
+    m = re.fullmatch(r"((?:19|20)\d\d)[./-]?(0?[1-9]|1[0-2])(?:[./-]\d\d)?", str(s).strip())
     return int(m[1]) * 100 + int(m[2]) if m else None
 
 
@@ -151,16 +149,12 @@ def label(frame, specs, approved, resolve, with_archive=True, link_aliases=False
     out["base_name"] = out.vehicle.map(series_key)
     labels = []
     notes = []
-    for n, m, when in zip(
-        out.base_name, out.maker, out.month.dt.year * 100 + out.month.dt.month
-    ):
+    for n, m, when in zip(out.base_name, out.maker, out.month.dt.year * 100 + out.month.dt.month):
         records = groups.get((n, key(m)), {})
         if when <= 202605:
             records = combined.get((n, key(m)), records)
         candidates = {
-            e: f"{e} {t // 100}-{t % 100:02d} {ref}"
-            for e, (t, ref) in records.items()
-            if t <= when
+            e: f"{e} {t // 100}-{t % 100:02d} {ref}" for e, (t, ref) in records.items() if t <= when
         }
         labels.append(resolve(candidates) if candidates else "未匹配")
         notes.append(
@@ -187,14 +181,8 @@ def label(frame, specs, approved, resolve, with_archive=True, link_aliases=False
 
         evidence = notes()
         out["energy_note"] = [
-            (
-                evidence.get((m, int(i)), "") + " · " + text
-                if (m, int(i)) in evidence
-                else text
-            )
-            for m, i, text in zip(
-                out.month.dt.strftime("%Y-%m"), out["rank"], out.energy_note
-            )
+            (evidence.get((m, int(i)), "") + " · " + text if (m, int(i)) in evidence else text)
+            for m, i, text in zip(out.month.dt.strftime("%Y-%m"), out["rank"], out.energy_note)
         ]
     return out
 

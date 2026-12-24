@@ -1,18 +1,18 @@
 import pytest
 
-from backend.services import update_worker as update_center
 from backend.core.database import db_conn
 from backend.core.version_context import ACTIVE
 from backend.services import forecast_service
 from backend.services import market_service as market
+from backend.services import update_worker as update_center
 
 
 def test_may_before_after_and_unchanged_history(client, register_login):
     import csv
     import io
 
-    from backend.verification.audit import history_rows, teacher
     from backend.domain.may_reconcile import certificate, repair_history
+    from backend.verification.audit import history_rows, teacher
 
     rows, moves = certificate()
     raw = history_rows()
@@ -30,9 +30,7 @@ def test_may_before_after_and_unchanged_history(client, register_login):
     assert len({(r[2], r[4]) for r in rows}) == 609
     assert sum(r[3] for r in rows) == 1522225
     _, admin = register_login()
-    data = client.get("/api/update-center/history.csv", headers=admin).content.decode(
-        "utf-8-sig"
-    )
+    data = client.get("/api/update-center/history.csv", headers=admin).content.decode("utf-8-sig")
     assert [r for r in csv.reader(io.StringIO(data)) if r[0] == "2026-05"] == [
         list(map(str, r)) for r in rows
     ]
@@ -66,8 +64,8 @@ def test_may_detail_download_and_roles(client, register_login):
 
 
 def test_independent_may_visible_columns():
-    from backend.verification.audit import BUNDLE, load_json, teacher
     from backend.domain.may_reconcile import EVIDENCE, certificate, independent
+    from backend.verification.audit import BUNDLE, load_json, teacher
 
     copy = load_json(EVIDENCE / "2026-05_独立复采.json")
     web = independent(copy)
@@ -83,8 +81,8 @@ def test_independent_may_visible_columns():
 
 
 def test_tie_cannot_hide_repeated_models():
-    from backend.verification.audit import BUNDLE, load_json, teacher
     from backend.domain.may_reconcile import prepare, same_allocation
+    from backend.verification.audit import BUNDLE, load_json, teacher
 
     rows = load_json(BUNDLE / "2026-05.json")["rows"]
     assert same_allocation(rows)
@@ -112,8 +110,8 @@ def test_prior_alias_query_and_new_month_kept_distinct():
 
 
 def test_future_ties_detected_without_manual_review():
-    from backend.verification.audit import BUNDLE, load_json
     from backend.domain.may_reconcile import boundary_duplicates
+    from backend.verification.audit import BUNDLE, load_json
 
     snap = load_json(BUNDLE / "2026-09.json")
     assert boundary_duplicates(snap) == [(399, 401), (597, 601), (598, 602)]
@@ -121,7 +119,5 @@ def test_future_ties_detected_without_manual_review():
         c.execute("DELETE FROM ev_snapshots WHERE month='2026-09'")
         idx = update_center.add_snapshot(c, snap, "联网测试")
         assert update_center.ingest_months(c) == 0
-        state, note = c.execute(
-            "SELECT state,note FROM ev_snapshots WHERE id=?", (idx,)
-        ).fetchone()
+        state, note = c.execute("SELECT state,note FROM ev_snapshots WHERE id=?", (idx,)).fetchone()
         assert state == "异常隔离" and "跨页重复" in note

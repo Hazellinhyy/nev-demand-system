@@ -4,9 +4,9 @@ from backend.services import market_service as market
 
 
 def test_high_rebuild_evidence(tmp_path):
-    from backend.verification.audit import load_json
-    from backend.domain.high_sales import DIR, EXPECTED
     from backend.collection.oweidata import digest
+    from backend.domain.high_sales import DIR, EXPECTED
+    from backend.verification.audit import load_json
     from scripts.audit.audit_high import build
 
     build(tmp_path)

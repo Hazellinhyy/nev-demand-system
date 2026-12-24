@@ -22,15 +22,11 @@ def admin_users(user=Depends(require_admin)):
     return get_admin_users_list()
 
 
-@router.patch(
-    "/api/admin/users/{user_id}", response_model=UpdateUserResponse
-)
+@router.patch("/api/admin/users/{user_id}", response_model=UpdateUserResponse)
 def update_user(user_id: int, payload: dict, user=Depends(require_admin)):
     return update_user_account(user_id, payload, user)
 
 
 @router.get("/api/admin/audit-logs", response_model=AuditLogsResponse)
-def admin_audit_logs(
-    limit: int = Query(100, ge=1, le=500), user=Depends(require_admin)
-):
+def admin_audit_logs(limit: int = Query(100, ge=1, le=500), user=Depends(require_admin)):
     return get_audit_logs_list(limit=limit)

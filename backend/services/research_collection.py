@@ -12,7 +12,6 @@ import aiohttp
 import certifi
 from lxml import etree, html
 
-
 _LIMIT = 2 * 1024 * 1024
 _ARTICLES = {
     "battery": (
@@ -136,12 +135,16 @@ def _passenger(text: str, period: str) -> tuple[dict, dict]:
             dict(bev=bev, phev=phev, erev=erev, passenger=nev))
 
 
-def collect_month(domain: str, month: str, url: str) -> list[dict]:
-    """同步调用。返回一个月的已核验指标，乘联会月报同时返回批发与动力结构。"""
+def validate_source(domain: str, month: str, url: str) -> None:
     if domain not in _ARTICLES or not re.fullmatch(r"20[0-9]{2}-(?:0[1-9]|1[0-2])", month):
         raise ValueError("统计口径或月份格式不支持")
     if len(url) > 300 or not any(re.fullmatch(route, url) for route in _ARTICLES[domain]):
         raise ValueError("只支持该口径白名单内的 HTTPS 月报文章链接")
+
+
+def collect_month(domain: str, month: str, url: str) -> list[dict]:
+    """同步调用。返回一个月的已核验指标，乘联会月报同时返回批发与动力结构。"""
+    validate_source(domain, month, url)
     raw = asyncio.run(_fetch(url))
     try:
         doc = html.fromstring(raw.decode("utf-8-sig"), parser=html.HTMLParser(no_network=True))

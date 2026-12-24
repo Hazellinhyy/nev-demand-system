@@ -4,6 +4,8 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
+from .market import MarketProvenance
+
 
 class AlgorithmComparisonItem(BaseModel):
     algorithm: str
@@ -21,16 +23,13 @@ class AlgorithmComparisonItem(BaseModel):
     status: str
 
 
-class CompareModelsResponse(BaseModel):
+class CompareModelsResponse(MarketProvenance):
     version: str
-    version_key: Optional[str] = None
     input_digest: Optional[str] = None
-    base_file_digest: Optional[str] = None
     added_months: list[str] = Field(default_factory=list)
     executed_at: Optional[str] = None
     snapshot_token: Optional[str] = None
     spec_revision: Optional[str] = None
-    source_digest: Optional[str] = None
     energy_type: Optional[str] = None
     vehicle: str
     maker: Optional[str] = None

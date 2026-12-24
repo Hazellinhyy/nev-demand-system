@@ -10,7 +10,6 @@ from typing import Any, Dict, List, Tuple
 import pandas as pd
 from fastapi import HTTPException, UploadFile
 
-from ..audit import BASEHASH
 from ..core.config import (
     MAX_UPLOAD_BYTES,
     get_sales_file,
@@ -20,25 +19,19 @@ from ..core.config import (
 from ..core.database import db_conn
 from ..core.files import cached_sha256
 from ..domain.teacher_books import LABELS, inspect_template
-from .research_assets import teacher_catalog
 from ..repositories.dataset_repository import (
     SOURCE_CATEGORIES,
     USAGE_SCOPE_TEXT,
     delete_dataset,
     find_uploaded_copy,
     get_dataset,
-    set_review_status,
     insert_dataset,
     list_datasets_rows,
+    set_review_status,
 )
 from ..repositories.user_repository import record_audit_log
-from .market_service import (
-    get_approved_spec_count,
-    get_extended_sales,
-    get_raw_sales,
-    get_spec_rev,
-    get_specs_df,
-)
+from . import market_service as market
+from .research_assets import teacher_catalog
 
 STANDARD_SALES_FIELDS = ["年月", "排名", "车型", "销量", "厂商", "售价（万元）", "车型ID"]
 STANDARD_ALIASES = {
@@ -67,15 +60,15 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
     sales_sha, sales_size, sales_mtime = _safe_file_digest_and_size(sales_path)
     specs_sha, specs_size, specs_mtime = _safe_file_digest_and_size(specs_path)
 
-    raw_df = get_raw_sales()
-    ext_df = get_extended_sales()
-    specs_df = get_specs_df()
+    extended = market.EXTENDED
+    raw_df = market.get_raw_sales()
+    specs_df = market.get_specs_df()
     base_start = raw_df.month.min().strftime("%Y-%m")
     base_end = raw_df.month.max().strftime("%Y-%m")
-    ext_end = ext_df.month.max().strftime("%Y-%m")
-    added_rows = max(0, int(len(ext_df) - len(raw_df)))
-    approved_specs = get_approved_spec_count()
-    spec_rev = get_spec_rev() or "baseline"
+    ext_end = extended.cutoff.strftime("%Y-%m")
+    added_rows = int(extended.sales.month.gt(market.BASELINE.cutoff).sum())
+    approved_specs = extended.approved_specs
+    spec_rev = extended.spec_revision
 
     return [
         {
@@ -87,9 +80,9 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
             "updated_at": sales_mtime,
             "size_bytes": sales_size,
             "row_count": int(len(raw_df)),
-            "time_range": f"{base_start} ~ {base_end} (137 个月)",
+            "time_range": f"{base_start} ~ {base_end} ({raw_df.month.nunique()} 个月)",
             "status": "正式基线数据源（只读保护）",
-            "sha256": sales_sha if sales_sha != "未知" else BASEHASH,
+            "sha256": sales_sha,
             "usage_scope": "直接驱动 baseline 与 extended 版本的历史月度销量序列",
         },
         {
@@ -97,11 +90,11 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
             "name": specs_path.name,
             "source_type": "系统基线",
             "file_type": specs_path.suffix.lower() or ".csv",
-            "version": "clean-9851",
+            "version": f"clean-{len(specs_df)}",
             "updated_at": specs_mtime,
             "size_bytes": specs_size,
             "row_count": int(len(specs_df)),
-            "time_range": "覆盖至 2026-05 上市车系参数",
+            "time_range": "按参数主表各配置的上市时间生效",
             "status": "正式参数主表（只读保护）",
             "sha256": specs_sha,
             "usage_scope": "提供车型能源类型、厂商与上市时间线基线证据",
@@ -115,9 +108,9 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
             "updated_at": sales_mtime,
             "size_bytes": 0,
             "row_count": int(added_rows + approved_specs),
-            "time_range": f"2026-06 ~ {ext_end}" if ext_end > base_end else base_end,
+            "time_range": f"{extended.added_months[0]} ~ {ext_end}" if extended.added_months else "无新增销量月份",
             "status": "自动校验入库（与基线物理隔离）",
-            "sha256": spec_rev,
+            "sha256": extended.version_digest,
             "usage_scope": "仅在 X-NEV-Version: extended 下与基线动态合并参与分析与预测",
         },
     ]

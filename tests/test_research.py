@@ -9,10 +9,10 @@ from fastapi.testclient import TestClient
 
 from backend import update_center
 from backend.core import config
-from backend.main import app
 from backend.core.config import RESEARCH_DIR
 from backend.core.database import db_conn
 from backend.domain.research import STAGES, _features, _scenario, score
+from backend.main import app
 from backend.services import research_collection
 
 
@@ -273,6 +273,12 @@ def test_release_integrity_and_collect_retry(api, monkeypatch):
     monkeypatch.setattr(research_collection, "collect_month", mismatch)
     new = ok(api.post(f"/api/update-center/tasks/{failed}/retry"))
     assert new["retried_from"] == failed and new["release_id"] != rid
+    with db_conn() as conn:
+        child = conn.execute(
+            "SELECT parent_task_id,trigger_source,domain,month,url FROM ev_runs "
+            "JOIN research_sources ON task_id=ev_runs.id WHERE ev_runs.id=?", (new["id"],)
+        ).fetchone()
+    assert tuple(child) == (failed, "retry", params["domain"], params["month"], params["url"])
     b = next(x for x in books(api) if x["kind"] == "battery")
     assert (
         api.post(

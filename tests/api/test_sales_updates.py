@@ -1,9 +1,8 @@
 from backend import update_center
 from backend.core.database import db_conn
 from backend.core.version_context import ACTIVE
-from backend.services import forecast_service
+from backend.services import forecast_service, scheduler_service
 from backend.services import market_service as market
-from backend.services import scheduler_service
 
 
 def test_gate_and_role_boundaries(client, register_login):
@@ -90,7 +89,7 @@ def test_live_job_auto_applies_and_does_not_overwrite(monkeypatch):
             ]
             == "异常隔离"
         )
-    assert len(market.EXTENDED) == 71717
+    assert len(market.get_extended_sales()) == 71717
 
 
 def test_corrupt_month_is_not_applied(monkeypatch):
@@ -105,7 +104,7 @@ def test_corrupt_month_is_not_applied(monkeypatch):
     with db_conn() as c:
         idx = c.execute("INSERT INTO ev_runs(state) VALUES('运行中')").lastrowid
     assert update_center.sales_job(idx, "next", "测试")[0] == "失败"
-    assert len(market.EXTENDED) == 71717
+    assert len(market.get_extended_sales()) == 71717
     with db_conn() as c:
         assert update_center.next_month(c) == "2026-11"
 
@@ -123,12 +122,24 @@ def test_scheduler_and_failure(monkeypatch, client, register_login):
     assert config(0).status_code == 400
     assert config(24).status_code == 200
     actions = []
-    monkeypatch.setattr(update_center, "start", lambda *a: actions.append(a))
+    start = update_center.start
+
+    def tracked_start(*args, **kwargs):
+        actions.append(args)
+        return start(*args, **kwargs)
+
+    monkeypatch.setattr(update_center, "start", tracked_start)
     monkeypatch.setattr(update_center, "next_month", lambda *a: "2026-06")
     with db_conn() as c:
         c.execute("UPDATE ev_config SET next_run=0")
-    scheduler_service.run_scheduler_tick()
-    scheduler_service.run_scheduler_tick()
+    with monkeypatch.context() as patch:
+        patch.setattr(update_center, "sales_job", lambda *a: ("无变化", "已检查"))
+        patch.setattr(update_center.sc, "run", lambda *a, **kw: ("无变化", "已检查"))
+        patch.setattr(update_center, "reload_view", lambda: None)
+        scheduler_service.run_scheduler_tick()
+        assert update_center.LOCK.acquire(timeout=5)
+        update_center.LOCK.release()
+        scheduler_service.run_scheduler_tick()
     assert actions == [("both", "定时任务")]
 
     def fail(month, report):
@@ -141,7 +152,7 @@ def test_scheduler_and_failure(monkeypatch, client, register_login):
     update_center.execute(idx, "verify", "检查")
     d = client.get("/api/update-center/summary", headers=admin).json()
     assert d["jobs"][0]["state"] == "失败" and d["gate"]["sales_pass"]
-    assert len(market.EXTENDED) == 71717 and len(market.RAW_SALES) == 68641
+    assert len(market.get_extended_sales()) == 71717 and len(market.RAW_SALES) == 68641
 
 
 def test_all_five_auto_months_preserve_timeline():

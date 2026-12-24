@@ -2,7 +2,10 @@
 
 from datetime import date
 from typing import Literal, Optional
+
 from pydantic import BaseModel, ConfigDict, Field
+
+from .market import MarketProvenance
 
 MONTH = r"^20\d\d-(0[1-9]|1[0-2])$"
 
@@ -44,7 +47,7 @@ class Overview(BaseModel):
     methods: list[str]
 
 
-class Experiment(BaseModel):
+class Experiment(MarketProvenance):
     id: int | None
     vehicle: str
     algorithm: str

@@ -1,13 +1,34 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+def task_parameters(kind: str, sid: str | None, limit: int) -> dict[str, Any]:
+    """创建与重放共用同一套校验，历史记录中的缺失字段不能套用默认值。"""
+    if sid is not None and (
+        kind != "specs" or not isinstance(sid, str) or not re.fullmatch("[1-9][0-9]{0,6}", sid)
+    ):
+        raise ValueError("请指定有效车系编号")
+    if type(limit) is not int or not 1 <= limit <= 50:
+        raise ValueError("每批限 1 到 50 个车系")
+    if kind not in ("verify", "next", "both", "specs", "catalog", "sweep", "full", "transfer"):
+        raise ValueError("任务类型错误")
+    return {"kind": kind, "sid": sid, "limit": limit}
 
 
 class TaskRunItem(BaseModel):
     id: int
     kind: Optional[str] = None
+    params: dict[str, Any] | None = None
+    snapshot_link_status: Literal["legacy_unknown", "recorded"] = "legacy_unknown"
+    parent_task_id: int | None = None
+    trigger_source: Literal["manual", "retry", "scheduled"] | None = None
+    targets: list[str] | None = None
+    completed: list[str] = Field(default_factory=list)
+    context: dict[str, Any] = Field(default_factory=dict)
     label: Optional[str] = None
     source: Optional[str] = None
     impact_scope: Optional[str] = None
@@ -27,6 +48,8 @@ class TaskRunItem(BaseModel):
 class TaskDetailResponse(BaseModel):
     task: TaskRunItem
     related_snapshots: List[Dict[str, Any]] = []
+    related_spec_pages: List[Dict[str, Any]] = []
+    retry_count: int = 0
     retry_attempts_logged: int = 0
     retry_logs: List[Dict[str, Any]] = []
     supported_actions: List[str] = []

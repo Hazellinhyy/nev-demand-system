@@ -5,38 +5,40 @@ from typing import Optional
 import pandas as pd
 from fastapi import HTTPException
 
-from ..audit import BASEHASH
 from ..domain import forecasting
 from ..domain.forecasting import (
     compute_time_scope,
     extract_last_contiguous_series,
 )
+from ..teacher_schema import key
 from .market_service import (
-    data_label,
+    MarketSnapshot,
+    current_snapshot,
     filtered_sales,
-    get_spec_rev,
     month_text,
     query_name,
-    view,
+    vehicle_code,
 )
 
 
-def _vehicle_rows(vehicle: str, energy_type: Optional[str]) -> pd.DataFrame:
-    d = filtered_sales(energy_type)
-    d = d[d.vehicle.eq(query_name(vehicle))]
+def _vehicle_rows(
+    vehicle: str, energy_type: Optional[str], snapshot: MarketSnapshot
+) -> pd.DataFrame:
+    d = filtered_sales(energy_type, snapshot)
+    d = d[d.vehicle.eq(query_name(vehicle, snapshot.sales))]
     if d.empty:
         raise HTTPException(
             404, "没有找到该车型在当前能源类型筛选下的销量记录"
         )
+    # 车系请求没有厂商和编号参数。身份不唯一时拒绝合计，禁止将不同车系拼接为连续序列。
+    codes = set(d.vehicle_id.map(vehicle_code)) - {""}
+    if d.month.duplicated().any() or d.maker.map(key).nunique() > 1 or len(codes) > 1:
+        raise HTTPException(409, "同名车系存在多条月记录、不同厂商或不同编号，请核验数据或调整筛选范围。")
     return d
 
 
 def _series_for_vehicle(vehicle: str, energy_type: Optional[str]) -> pd.Series:
-    return extract_last_contiguous_series(_vehicle_rows(vehicle, energy_type))
-
-
-def observation_log(vehicle: str, energy_type: Optional[str], series: pd.Series) -> list[dict]:
-    return _observations(_vehicle_rows(vehicle, energy_type), series)
+    return extract_last_contiguous_series(_vehicle_rows(vehicle, energy_type, current_snapshot()))
 
 
 def _observations(rows: pd.DataFrame, series: pd.Series) -> list[dict]:
@@ -54,9 +56,14 @@ def _observations(rows: pd.DataFrame, series: pd.Series) -> list[dict]:
     ]
 
 
-def time_scope(series: pd.Series) -> dict:
-    cutoff = view().month.max()
-    return compute_time_scope(series, cutoff)
+def time_scope(series: pd.Series, snapshot: MarketSnapshot | None = None) -> dict:
+    return compute_time_scope(series, (snapshot or current_snapshot()).cutoff)
+
+
+def capture_history(vehicle: str, energy_type: Optional[str], snapshot: MarketSnapshot):
+    rows = _vehicle_rows(vehicle, energy_type, snapshot)
+    series = extract_last_contiguous_series(rows)
+    return rows, series, time_scope(series, snapshot), _observations(rows, series)
 
 
 def get_forecast(
@@ -64,9 +71,8 @@ def get_forecast(
     horizon: int = 6,
     energy_type: Optional[str] = None,
 ) -> dict:
-    d = _vehicle_rows(vehicle, energy_type)
-    series = extract_last_contiguous_series(d)
-    scope = time_scope(series)
+    snapshot = current_snapshot()
+    d, series, scope, obs = capture_history(vehicle, energy_type, snapshot)
     if scope["stale"]:
         raise HTTPException(409, scope["date_note"] + "请进入算法对比查看回测。")
     values = series.astype(float).values
@@ -80,7 +86,6 @@ def get_forecast(
         periods=horizon,
         freq="MS",
     )
-    obs = _observations(d, series)
     maker_name = str(d.iloc[-1]["maker"])
     resolved_energy = str(energy_type or d.iloc[-1]["energy_type"])
     return {
@@ -91,9 +96,7 @@ def get_forecast(
         "model": model_name,
         "selected_model": model_name,
         "energy_type": resolved_energy,
-        "version": data_label(),
-        "spec_revision": get_spec_rev(),
-        "source_digest": BASEHASH[:12],
+        **snapshot.metadata(),
         "history_labels": month_text(pd.Series(series.index)),
         "history_values": [int(x) for x in values],
         "observations": obs,
@@ -103,6 +106,6 @@ def get_forecast(
         "metrics": metrics,
         "series_note": scope["date_note"],
         "note": scope["date_note"]
-        + data_label()
+        + snapshot.label
         + "。预测结果为基于历史销量的统计估计，不代表实际销量承诺；从该车系最近连续月份末起算。绿色虚线代表预测，蓝线代表观察值。",
     }

@@ -14,11 +14,12 @@ from ..core.config import UPDATES_DIR
 from ..core.database import db_conn
 from ..full_catalog import read, walk
 from ..full_report import REPORT, REPORT_DIR, report
-from ..repositories.spec_repository import ensure_catalog_entry, latest_page
 from ..history_audit import audit, crosswalk, package, pages
 from ..oweidata import digest
 from ..param_data import catalog_map, key
 from ..read_configs import renderer, replay
+from ..repositories.spec_repository import ensure_catalog_entry, latest_page
+from ..repositories.task_repository import pending_full_tasks, save_context
 from ..teacher_schema import BASE_DIR, dumpjson, year_series
 from ..year_capture import alternatives, collect_config, directory, plan
 
@@ -63,12 +64,20 @@ def history_overview():
     baseline = data["clean"] if root == BASE_DIR else json.loads(
         (BASE_DIR / "facts.json").read_text(encoding="utf8")
     )["clean"]
+    resume_task_id = None
+    with db_conn() as conn:
+        for task in pending_full_tasks(conn):
+            workspace = task["context"].get("workspace")
+            if type(workspace) is int and (STORE / "work" / str(workspace)).is_dir():
+                resume_task_id = task["id"]
+                break
     return dict(
         data=data,
         baseline=baseline,
         files=FILES + ([CLEAN] if root != BASE_DIR else []),
         bundled=root == BASE_DIR,
-        resume=(STORE / "work").exists(),
+        resume=resume_task_id is not None,
+        resume_task_id=resume_task_id,
     )
 
 
@@ -108,11 +117,12 @@ def quality_gate(f, meta, previous):
         "cells"
     ] / max(1, prev["rows"]):
         issues.append("每款有效字段减少超过5%")
+
+    def rate(v, kind):
+        return v["stats"].get(kind + "异常", 0) / max(v["stats"].get(kind, 0), 1)
+
     for kind in ("参数页", "品牌报价"):
-        rate = lambda v: (
-            v["stats"].get(kind + "异常", 0) / max(v["stats"].get(kind, 0), 1)
-        )
-        if rate(f) > rate(previous) + 0.03:
+        if rate(f, kind) > rate(previous, kind) + 0.03:
             issues.append(kind + "失败率升高超过3个百分点")
     return list(dict.fromkeys(issues))
 
@@ -121,9 +131,14 @@ class Pause(Exception):
     pass
 
 
-def run_full(actor, progress):
-    """日常在售校验与历史全目录分开。已完成报告只在新建核验通过后切换。"""
+def run_full(actor, progress, *, task_id=None, context=None):
+    """全目录工作区按首个任务编号隔离。同一轮续跑沿用先前逐页文件。"""
     work = STORE / "work"
+    if task_id is not None:
+        workspace = context.get("workspace")
+        if type(workspace) is not int or workspace <= 0:
+            raise ValueError("缺少原核验工作区编号")
+        work = work / str(workspace)
     work.mkdir(parents=True, exist_ok=True)
     stop = sc.STOP_SWEEP.is_set
 
@@ -284,8 +299,14 @@ def run_full(actor, progress):
         tmp.replace(STORE / "latest.txt")
         if (source / "failures.jsonl").exists():
             shutil.copyfile(source / "failures.jsonl", new / "failures.jsonl")
-        shutil.rmtree(work, ignore_errors=True)
         failures = sum(v for k, v in f["stats"].items() if k.endswith("异常"))
+        if task_id is not None:
+            context["release"] = new.name
+            if not failures:
+                with db_conn() as conn:
+                    save_context(conn, task_id, context)
+        if not failures:
+            shutil.rmtree(work, ignore_errors=True)
         return (
             "部分失败" if failures else "已完成",
             f"历史核验已更新。{f['configs']} 个网页配置，{failures} 页异常。详见报告和页面清单。",
@@ -353,8 +374,13 @@ def active_pages(root):
         yield result
 
 
-def transfer(actor, progress):
-    root = current()
+def transfer(actor, progress, *, task_id, release):
+    if release == BASE_DIR.name:
+        root = BASE_DIR
+    elif re.fullmatch("v[0-9]+", release) and (STORE / release / REPORT).is_file():
+        root = STORE / release
+    else:
+        raise ValueError("原核验版本不可用，请检查归档")
     progress("仅筛选在售目录与参数页同车系、同编号且同名的配置")
     total = added = 0
     with db_conn() as c:
@@ -366,7 +392,7 @@ def transfer(actor, progress):
             if not values[4]:
                 continue
             ensure_catalog_entry(c, pg["series_id"], pg["name"])
-            added += sc.stage(c, values, actor)
+            added += sc.stage(c, values, actor, task_id=task_id)
             total += 1
     return (
         "已完成",

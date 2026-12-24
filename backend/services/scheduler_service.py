@@ -12,7 +12,6 @@ from .. import spec_center, update_center
 from ..core.database import db_conn
 from ..oweidata import CST
 from ..repositories.task_repository import (
-    claim_due_schedule,
     get_scheduler_config,
     list_recent_task_runs,
     update_scheduler_config,
@@ -20,6 +19,7 @@ from ..repositories.task_repository import (
 from ..repositories.user_repository import record_audit_log
 
 _lifecycle = threading.Lock()
+_tick_lock = threading.Lock()
 _halt = threading.Event()
 _worker: threading.Thread | None = None
 
@@ -27,7 +27,7 @@ _worker: threading.Thread | None = None
 def update_schedule(payload: dict, user: dict) -> Dict[str, Any]:
     enabled = payload.get("enabled")
     hours = payload.get("hours")
-    if type(enabled) != bool or type(hours) != int or not 24 <= hours <= 8760:
+    if type(enabled) is not bool or type(hours) is not int or not 24 <= hours <= 8760:
         raise HTTPException(400, "更新周期需为 24 到 8760 之间的整数小时")
     next_ts = time.time() + hours * 3600
     with db_conn() as c:
@@ -74,12 +74,23 @@ def get_schedule_summary(conn, recent_runs: list[dict] | None = None) -> Dict[st
 
 
 def run_scheduler_tick() -> None:
-    if update_center.LOCK.locked():
+    # 先做低成本的到期检查。真正的计划复核和推进由统一启动入口负责。
+    if update_center.LOCK.locked() or not _tick_lock.acquire(blocking=False):
         return
-    with db_conn() as c:
-        if not claim_due_schedule(c, time.time()):
+    try:
+        with db_conn() as c:
+            cfg = get_scheduler_config(c)
+        due = cfg.get("next_run")
+        if not cfg.get("enabled") or due is None or due > time.time():
             return
-    update_center.start("both", "定时任务")
+        try:
+            update_center.start("both", "定时任务", schedule=cfg)
+        except HTTPException as exc:
+            if exc.status_code == 409:
+                return  # 检查空闲后由其他任务先取得锁，下次检查仍可执行。
+            raise
+    finally:
+        _tick_lock.release()
 
 
 def scheduler_loop() -> None:
@@ -98,8 +109,9 @@ def start_scheduler_worker() -> None:
         if _worker is not None and _worker.is_alive():
             return
         _halt.clear()
-        _worker = threading.Thread(target=scheduler_loop, name="nev-scheduler", daemon=True)
-        _worker.start()
+        worker = threading.Thread(target=scheduler_loop, name="nev-scheduler", daemon=True)
+        worker.start()
+        _worker = worker
 
 
 def stop_scheduler_worker() -> None:

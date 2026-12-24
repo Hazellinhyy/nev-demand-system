@@ -14,9 +14,9 @@ from scripts.snapshot import isolated_snapshot
 
 
 def experiment(out):
+    from backend import spec_center as sc
     from backend.services import market_service as m
     from backend.services.quality_service import get_data_quality
-    from backend import spec_center as sc
     from backend.teacher_schema import dumpjson, writer
 
     out.mkdir(parents=True, exist_ok=True)
@@ -96,7 +96,7 @@ def experiment(out):
                 nev=len(e),
                 latest=current.month.max().strftime("%Y-%m"),
                 latest_rows=len(current),
-                latest_resolved=int((~current.energy_type.isin(m.UNRESOLVED)).sum()),
+                latest_resolved=int(current.energy_type.isin(m.KNOWN_ENERGY).sum()),
                 latest_nev=int(current.energy_type.isin(m.NEV_TYPES).sum()),
                 vehicles=int(e.vehicle.nunique()),
                 thresholds=stats,

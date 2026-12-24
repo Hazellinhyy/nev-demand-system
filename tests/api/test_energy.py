@@ -70,7 +70,7 @@ def test_baseline_timeline_and_evidence():
         assert rows.energy_note.str.contains(code).all()
     may = market.RAW_SALES[market.RAW_SALES.month == "2026-05"]
     assert len(may) == 609
-    assert (~may.energy_type.isin(market.UNRESOLVED)).sum() == 490
+    assert may.energy_type.isin(market.KNOWN_ENERGY).sum() == 490
     assert may.energy_type.isin(market.NEV_TYPES).sum() == 344
 
 
@@ -135,8 +135,8 @@ def test_approved_parameters_recompute_existing_months(monkeypatch):
     monkeypatch.setattr(sc, "active", lambda c: [r])
     update_center.reload_view()
     assert market.get_versions()["approved_specs"] == 1
-    assert market.EXTENDED.at[u.name, "energy_type"] == "纯电动"
+    assert market.get_extended_sales().at[u.name, "energy_type"] == "纯电动"
     assert market.RAW_SALES.at[u.name, "energy_type"] == "未匹配"
-    assert market.EXTENDED.loc[market.EXTENDED.month < "2026-05", "energy_type"].equals(
+    assert market.get_extended_sales().loc[market.get_extended_sales().month < "2026-05", "energy_type"].equals(
         market.RAW_SALES.loc[market.RAW_SALES.month < "2026-05", "energy_type"]
     )

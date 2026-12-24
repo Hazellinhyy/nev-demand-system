@@ -36,8 +36,7 @@ def isolated_local_db(seed_db, tmp_path, monkeypatch):
 
     db = tmp_path / "test.db"
     shutil.copyfile(seed_db, db)
-    for key in ("EXTENDED", "APPROVED_SPEC_COUNT", "SPEC_REV"):
-        monkeypatch.setattr(market_service, key, getattr(market_service, key))
+    monkeypatch.setattr(market_service, "EXTENDED", market_service.EXTENDED)
     monkeypatch.setattr(config, "DB_FILE", db)
     monkeypatch.setattr(config, "UPLOAD_DIR", tmp_path / "uploads")
     config.UPLOAD_DIR.mkdir()

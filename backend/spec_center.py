@@ -23,10 +23,9 @@ from .param_data import (
     project,
 )
 from .repositories import spec_repository as specs
-from .repositories.snapshot_repository import (
-    get_active_autohome_specs as active,
-    latest_sales_rows,
-)
+from .repositories.snapshot_repository import get_active_autohome_specs as active
+from .repositories.snapshot_repository import latest_sales_rows
+from .repositories.task_repository import get_task_run_by_id, save_completed
 from .services import market_service as market
 from .teacher_schema import BASE_DIR, compact, jsonlines
 
@@ -118,7 +117,7 @@ def accept_page(c, idx, pg):
     return applied
 
 
-def stage(c, values, actor):
+def stage(c, values, actor, *, task_id=None):
     sid, name, ts, count, new, same, issue, checksum, body = values
     last = specs.latest_page(c, sid)
     if last and last["ts"] > ts:
@@ -129,7 +128,7 @@ def stage(c, values, actor):
     page = json.loads(body)
     if page["series_id"] != sid or page["name"] != name:
         raise ValueError("快照车系不符")
-    idx = specs.add_page(c, values, actor)
+    idx = specs.add_page(c, values, actor, task_id)
     accept_page(c, idx, page)
     return 1
 
@@ -204,9 +203,22 @@ def plan(c, limit, sid, skip_since=None):
     return [str(x[-1]) for x in sorted(pool)[:limit]]
 
 
-def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False):
+def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False, *, task_id=None):
+    sweep = limit is None
+    completed = []
     with db_conn() as c:
         last = specs.last_sync(c)
+        if task_id is not None and not catalog_only:
+            task = get_task_run_by_id(c, task_id)
+            if task["targets"] is None:
+                raise ValueError("采集目标记录缺失，请重新指定参数")
+            completed = task["completed"]
+            done = set(completed)
+            targets = [t for t in task["targets"] if t not in done]
+            if not targets and completed:
+                return "无变化", "本批目标已全部完成"
+        else:
+            targets = None
     with ah.session() as page:
         if catalog_only or (
             not sid
@@ -224,11 +236,11 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False):
                     "已完成",
                     f"汽车之家目录已同步 {total} 个车系编号，参数需逐批核验。",
                 )
-        sweep = limit is None
-        with db_conn() as c:
-            targets = plan(
-                c, limit, sid, datetime.now(CST) - timedelta(days=1) if sweep else None
-            )
+        if targets is None:
+            with db_conn() as c:
+                targets = plan(
+                    c, limit, sid, datetime.now(CST) - timedelta(days=1) if sweep else None
+                )
         if not targets:
             if sweep:
                 return "无变化", "过去 24 小时已尝试全部候选车系。可单独重试异常编号。"
@@ -253,7 +265,11 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False):
                     raise ValueError("返回车系与请求不符")
                 values = shape(capture)
                 with db_conn() as c:
-                    changed += stage(c, values, actor)
+                    staged = stage(c, values, actor, task_id=task_id)
+                    if task_id is not None:
+                        save_completed(c, task_id, [*completed, target])
+                completed.append(target)
+                changed += staged
                 quantity += len(capture["specs"])
                 consecutive = 0
             except Exception as exc:
@@ -334,6 +350,7 @@ def page_detail(idx: int):
     items = [{**r, "result": compare_row(r)} for r in project(pg)]
     return dict(
         id=row["id"],
+        task_id=row["task_id"],
         sid=row["sid"],
         name=row["name"],
         ts=row["ts"],

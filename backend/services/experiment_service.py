@@ -12,10 +12,7 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 
-from ..core.config import get_sales_file
 from ..core.database import db_conn
-from ..core.files import cached_sha256
-from ..core.version_context import get_active_version
 from ..domain import forecasting
 from ..domain.forecasting import ALGORITHM_NAMES
 from ..domain.forecasting.registry import compare_parameters
@@ -30,8 +27,15 @@ from ..repositories.experiment_repository import (
 from ..repositories.user_repository import record_audit_log
 from ..schemas.experiments import CompareModelsResponse
 from .algorithm_catalog import library_versions
-from .forecast_service import _series_for_vehicle, observation_log, time_scope
-from .market_service import data_label, get_raw_sales, get_spec_rev, month_text
+from .forecast_service import capture_history
+from .market_service import current_snapshot, month_text
+
+# 仅复制冻结时已有的来源字段，历史实验缺少的摘要不能从当前市场补写。
+_SOURCE_FIELDS = (
+    "source_digest", "base_file_digest", "specs_file_digest", "version_digest",
+    "spec_digest", "published_snapshots",
+)
+
 
 # 仅用于核实浏览器回传的对比结果。已归档实验的读取与重跑不依赖进程密钥。
 _COMPARE_KEY = secrets.token_bytes(32)
@@ -55,24 +59,17 @@ def _comparison_fields(value: dict) -> dict:
 
 
 def _capture_inputs(vehicle: str, horizon: int, energy_type: Optional[str]) -> dict:
-    series = _series_for_vehicle(vehicle, energy_type)
-    scope = time_scope(series)
+    snapshot = current_snapshot()
+    _, series, scope, observations = capture_history(vehicle, energy_type, snapshot)
     size = len(series)
     test_size = min(12, max(3, size // 5))
     history = month_text(pd.Series(series.index))
     future = pd.date_range(
         series.index.max() + pd.offsets.MonthBegin(1), periods=horizon, freq="MS"
     )
-    sales_file = get_sales_file()
-    digest = cached_sha256(sales_file)
-    base_end = get_raw_sales().month.max().strftime("%Y-%m")
     inputs = {
-        "version": data_label(),
-        "version_key": get_active_version(),
-        "spec_revision": get_spec_rev(),
-        "source_digest": digest[:12],
-        "base_file_digest": digest,
-        "added_months": [month for month in history if month > base_end],
+        **snapshot.metadata(),
+        "added_months": [month for month in history if month in snapshot.added_months],
         "energy_type": energy_type,
         "vehicle": vehicle,
         "horizon": horizon,
@@ -81,7 +78,7 @@ def _capture_inputs(vehicle: str, horizon: int, energy_type: Optional[str]) -> d
         "history_months": size,
         "history_labels": history,
         "history_values": [int(x) for x in series],
-        "observations": observation_log(vehicle, energy_type, series),
+        "observations": observations,
         **scope,
         "extrapolation_enabled": not scope["stale"],
         "forecast_labels": [] if scope["stale"] else month_text(pd.Series(future)),
@@ -230,7 +227,6 @@ def _store_comparison(user: dict, comp: dict, parent_id: Optional[int] = None) -
                 "train_months",
                 "version_key",
                 "spec_revision",
-                "base_file_digest",
                 "added_months",
                 "executed_at",
             )
@@ -241,7 +237,8 @@ def _store_comparison(user: dict, comp: dict, parent_id: Optional[int] = None) -
         "test_start": labels[-size],
         "test_end": labels[-1],
         "data_version": comp["version"],
-        "source_digest": comp["input_digest"],
+        **{k: comp[k] for k in _SOURCE_FIELDS if k in comp},
+        "input_digest": comp["input_digest"],
         "parameters": compare_parameters(),
         "libraries": library_versions(),
     }
@@ -262,7 +259,12 @@ def save_experiment_run(payload: dict, user: dict) -> dict:
     metrics = payload.get("metrics", {})
     if not isinstance(metrics, dict):
         raise HTTPException(400, "模型指标格式错误")
-    inputs = _capture_inputs(model, steps, energy)
+    try:
+        inputs = _capture_inputs(model, steps, energy)
+    except HTTPException as exc:
+        if comp and exc.status_code in {404, 409}:
+            raise HTTPException(409, "当前数据已变化，请核对筛选条件并重新对比") from exc
+        raise
     if inputs["stale"] and (not comp or metrics.get("forecast")):
         raise HTTPException(409, inputs["date_note"])
     if comp:
@@ -300,6 +302,8 @@ def save_experiment_run(payload: dict, user: dict) -> dict:
                     "mode",
                     "version_key",
                     "spec_revision",
+                    *_SOURCE_FIELDS,
+                    "input_digest",
                     "as_of",
                 )
             },
@@ -322,6 +326,7 @@ def evaluate_research(
         version=inputs["version"],
         version_key=inputs["version_key"],
         spec_revision=inputs["spec_revision"],
+        **{k: inputs[k] for k in _SOURCE_FIELDS if k in inputs},
     )
     rid = None
     if save:
@@ -354,7 +359,7 @@ def save_research_snapshot(
         "version_key": research.get("version_key") or research.get("version"),
         "spec_revision": str(research.get("spec_revision") or ""),
         "executed_at": research.get("executed_at") or datetime.now(timezone.utc).isoformat(),
-        "source_digest": research.get("source_digest") or digest,
+        **{k: research[k] for k in _SOURCE_FIELDS if k in research},
         "input_digest": digest,
         "libraries": library_versions(),
         **{

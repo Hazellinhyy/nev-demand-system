@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from typing import Any, Optional
+
 from pydantic import BaseModel
+
+from .market import MarketProvenance
 
 
 class SingleForecastMetrics(BaseModel):
@@ -12,7 +15,7 @@ class SingleForecastMetrics(BaseModel):
     validation_model: str
 
 
-class ForecastResponse(BaseModel):
+class ForecastResponse(MarketProvenance):
     vehicle: str
     maker: Optional[str] = None
     months: Optional[int] = None
@@ -26,7 +29,6 @@ class ForecastResponse(BaseModel):
     energy_type: Optional[str] = None
     version: Optional[str] = None
     spec_revision: Optional[str] = None
-    source_digest: Optional[str] = None
     history_labels: list[str]
     history_values: list[int]
     observations: list[dict[str, Any]]

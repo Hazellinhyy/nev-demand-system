@@ -4,10 +4,10 @@ from backend.services import market_service as market
 
 
 def test_high_rebuild_evidence(tmp_path):
-    from scripts.audit.audit_high import build
-    from backend.high_sales import DIR, EXPECTED
     from backend.audit import load_json
+    from backend.high_sales import DIR, EXPECTED
     from backend.oweidata import digest
+    from scripts.audit.audit_high import build
 
     build(tmp_path)
     assert digest(load_json(tmp_path / "decisions.json")) == EXPECTED
@@ -42,10 +42,11 @@ def test_high_exports(client, register_login):
 
 
 def test_high_targets_cover_originals():
+    import csv
+    from collections import Counter
+
     from backend.high_sales import DIR
     from backend.history_clean import EVIDENCE
-    from collections import Counter
-    import csv
 
     def read(f):
         with f.open(encoding="utf-8-sig") as fp:
@@ -64,13 +65,14 @@ def test_high_targets_cover_originals():
 
 
 def test_every_checked_sale_and_exclusion():
-    from backend.high_sales import DIR
     import csv
+
+    from backend.high_sales import DIR
 
     with (DIR / "全部销量复核明细.csv").open(encoding="utf-8-sig") as fp:
         records = list(csv.reader(fp))[1:]
     assert len(records) == 143
-    for frame in (market.RAW_SALES, market.EXTENDED):
+    for frame in (market.RAW_SALES, market.get_extended_sales()):
         obs = {
             (r.month.strftime("%Y-%m"), r.vehicle, r.maker): (
                 r.sales,
@@ -91,8 +93,8 @@ def test_every_checked_sale_and_exclusion():
 
 def test_high_does_not_modify_unrelated_values():
     from backend.high_sales import release, rerank
-    from scripts.audit.audit_groups import original
     from backend.history_clean import baseline
+    from scripts.audit.audit_groups import original
 
     months = original()
     final = baseline()

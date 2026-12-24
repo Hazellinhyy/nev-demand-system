@@ -21,9 +21,11 @@ from ..repositories.snapshot_repository import (
     get_snapshot_body,
     get_verification_pair,
     list_snapshot_records,
-    recent_by_actor,
+    snapshots_for_task,
 )
+from ..repositories.spec_repository import pages_for_task
 from ..repositories.task_repository import (
+    count_retries,
     get_recent_task_errors,
     get_task_run_by_id,
     has_running_sweep,
@@ -105,20 +107,18 @@ def get_update_center_summary() -> Dict[str, Any]:
 
 def get_task_detail(task_id: int) -> Dict[str, Any]:
     with db_conn() as c:
+        # 任务状态、销量和配置快照读同一个 SQLite 版本。
+        c.execute("BEGIN")
         task = get_task_run_by_id(c, task_id)
         if not task:
             raise HTTPException(404, "采集任务记录不存在")
 
-        actor = task.get("actor") or ""
-        started = str(task.get("started") or "")
-        finished = str(task.get("finished") or "9999-12-31T23:59:59")
+        retry_count = count_retries(c, task_id)
+        related_spec_pages = pages_for_task(c, task_id)
         related_snapshots: List[Dict[str, Any]] = []
         retry_logs: List[Dict[str, Any]] = []
 
-        for r in recent_by_actor(c, actor):
-            created = str(r["created"] or "")
-            if started and created and not (started <= created <= finished):
-                continue
+        for r in snapshots_for_task(c, task_id):
             body_obj = json.loads(r["body"] or "{}")
             snap_retries = body_obj.get("retries", []) + body_obj.get(
                 "page_retries", []
@@ -127,6 +127,7 @@ def get_task_detail(task_id: int) -> Dict[str, Any]:
             related_snapshots.append(
                 {
                     "id": r["id"],
+                    "task_id": r["task_id"],
                     "month": r["month"],
                     "state": r["state"],
                     "origin": r["origin"],
@@ -147,6 +148,8 @@ def get_task_detail(task_id: int) -> Dict[str, Any]:
     return {
         "task": task,
         "related_snapshots": related_snapshots,
+        "retry_count": retry_count,
+        "related_spec_pages": related_spec_pages,
         "retry_attempts_logged": len(retry_logs),
         "retry_logs": retry_logs,
         "supported_actions": supported_actions,
@@ -160,15 +163,23 @@ def retry_or_resume_task(task_id: int, user: dict) -> Dict[str, Any]:
         raise HTTPException(404, "待重试或续跑的任务不存在")
     if task.get("state") == "运行中":
         raise HTTPException(409, "该任务仍在运行中")
-    kind = str(task.get("kind") or "next")
+    kind = task["kind"]
+    if not (task["can_retry"] or task["can_resume"]):
+        if task["params"] is None:
+            raise HTTPException(409, "缺少可靠的原任务参数，请重新指定参数创建任务")
+        raise HTTPException(409, "当前任务状态不支持重试或续跑")
     if kind == "research":
         from .research_assets import sync_release
-        res = sync_release(user)
+        res = sync_release(user, parent_task_id=task_id)
     elif kind == "research_fetch":
         from .research_assets import retry_collection
         res = retry_collection(user, task_id)
     else:
-        res = uc.start(kind, user["username"])
+        params = task["params"]
+        res = uc.start(
+            kind, user["username"], sid=params["sid"], limit=params["limit"],
+            parent_task_id=task_id,
+        )
     record_audit_log(
         actor_id=user["id"],
         actor_username=user["username"],

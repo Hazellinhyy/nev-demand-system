@@ -1,9 +1,11 @@
 """管理已核对的离线快照和后续 Playwright 任务。教师版不写入任何增量。"""
 
 import json
-import re
+import logging
 import threading
-from datetime import datetime
+import time
+from datetime import datetime, timedelta
+from threading import Event
 
 import pandas as pd
 from fastapi import HTTPException
@@ -17,24 +19,30 @@ from .may_reconcile import boundary_duplicates, same_allocation
 from .oweidata import CST, TARGETS, collect, digest, now
 from .repositories import snapshot_repository as snapshots
 from .repositories.task_repository import (
+    advance_started_schedule,
     create_task_run,
     finish_task_run,
     get_scheduler_config,
+    get_task_run_by_id,
     interrupt_unfinished_runs,
+    save_context,
+    schedule_due,
     update_task_progress,
 )
+from .repositories.user_repository import record_audit_log
+from .schemas.tasks import task_parameters
 from .services import market_service as market
 
 LOCK = threading.Lock()
 
 
-def add_snapshot(c, s, origin, verification=False):
+def add_snapshot(c, s, origin, verification=False, *, task_id=None):
     month = s["month"]
     state = "暂无数据" if s.get("unpublished") else "失败"
     if s.get("complete"):
         check_source(s, month)
         state = "对照样本" if month == "2026-05" or verification else "待校验"
-    return snapshots.save_snapshot(c, s, state, origin, now())
+    return snapshots.save_snapshot(c, s, state, origin, now(), task_id=task_id)
 
 
 def init_update_db():
@@ -143,29 +151,37 @@ def ingest_months(c):
 
 def _published_additions(c):
     additions = []
+    hashes = []
     for month, snap in snapshots.list_published_snapshots(c):
         check_source(snap, month)
         additions.extend(clean_month(snap["rows"]))
-    return additions
+        hashes.append((month, snap["sha256"]))
+    return additions, tuple(hashes)
+
+
+_RELOAD_LOCK = threading.Lock()
 
 
 def reload_view():
-    with db_conn() as c:
-        additions = _published_additions(c)
-        spec_records = sc.active(c)
-    revision = digest([r["fingerprint"] for r in spec_records])[:10]
-    extended = market.get_raw_sales()
-    if (additions or spec_records) and market.is_using_teacher():
-        source = extended[market.SALES_COLUMNS]
-        if additions:
-            frame = pd.DataFrame(additions, columns=market.SALES_COLUMNS)
-            frame["month"] = pd.to_datetime(frame.month, format="%Y-%m")
-            source = pd.concat([source, frame], ignore_index=True)
-        extended = market.annotate(source, market.get_specs_df(), spec_records)
-    # 标注成功才发布新版本，失败时沿用上一份完整视图及其元数据。
-    market.EXTENDED = extended
-    market.APPROVED_SPEC_COUNT = len(spec_records)
-    market.SPEC_REV = revision
+    # 只串行化发布者。读取中的请求保留原视图，无需等待重新标注完成。
+    with _RELOAD_LOCK:
+        extended = market.get_raw_sales()
+        if not market.is_using_teacher():
+            market.publish_extended(extended, 0, None)
+            return
+        with db_conn() as c:
+            c.execute("BEGIN")
+            additions, hashes = _published_additions(c)
+            spec_records = sc.active(c)
+        revision = digest([r["fingerprint"] for r in spec_records]) if spec_records else None
+        if additions or spec_records:
+            source = extended[market.SALES_COLUMNS]
+            if additions:
+                frame = pd.DataFrame(additions, columns=market.SALES_COLUMNS)
+                frame["month"] = pd.to_datetime(frame.month, format="%Y-%m")
+                source = pd.concat([source, frame], ignore_index=True)
+            extended = market.annotate(source, market.get_specs_df(), spec_records)
+        market.publish_extended(extended, len(spec_records), revision, hashes)
 
 
 def sales_job(idx, kind, actor):
@@ -173,8 +189,9 @@ def sales_job(idx, kind, actor):
     message = "任务未完成"
     try:
         with db_conn() as c:
+            task = get_task_run_by_id(c, idx)
             months = list(TARGETS) if kind == "verify" else [next_month(c)]
-        cutoff = datetime.now(CST).strftime("%Y-%m")
+        cutoff = task["context"].get("sales_cutoff", datetime.now(CST).strftime("%Y-%m"))
         if months[0] >= cutoff:
             state = "已是最新"
             message = "已覆盖所有结束的月份，本月尚未结束。"
@@ -196,7 +213,7 @@ def sales_job(idx, kind, actor):
                 c.execute("BEGIN IMMEDIATE")
                 try:
                     ids[month] = add_snapshot(
-                        c, s, actor, verification=(kind == "verify")
+                        c, s, actor, verification=(kind == "verify"), task_id=idx
                     )
                 except (ValueError, TypeError, KeyError, IndexError) as e:
                     s = {
@@ -205,7 +222,7 @@ def sales_job(idx, kind, actor):
                         "unpublished": False,
                         "error": str(e)[:220],
                     }
-                    ids[month] = add_snapshot(c, s, actor)
+                    ids[month] = add_snapshot(c, s, actor, task_id=idx)
                 if kind != "verify" and s.get("complete"):
                     n = ingest_months(c)
                     if not n:
@@ -268,10 +285,12 @@ def execute(idx, kind, actor, sid=None, limit=8):
         if kind in ("full", "transfer"):
             from .services.history_service import run_full, transfer
 
-            result = (run_full if kind == "full" else transfer)(actor, progress)
-            outcomes.append(result)
-            if kind == "full" and result[0] in ("已完成", "部分失败"):
-                outcomes.append(transfer(actor, progress))
+            with db_conn() as c:
+                context = get_task_run_by_id(c, idx)["context"]
+            if kind == "full" and "release" not in context:
+                outcomes.append(run_full(actor, progress, task_id=idx, context=context))
+            if "release" in context:
+                outcomes.append(transfer(actor, progress, task_id=idx, release=context["release"]))
         if kind in ("both", "specs", "catalog", "sweep"):
             try:
                 progress("正在连接汽车之家")
@@ -282,6 +301,7 @@ def execute(idx, kind, actor, sid=None, limit=8):
                         sid,
                         None if kind == "sweep" else limit,
                         kind == "catalog",
+                        task_id=idx,
                     )
                 )
             except Exception as exc:
@@ -301,11 +321,15 @@ def execute(idx, kind, actor, sid=None, limit=8):
         )
     except Exception as exc:
         message = str(exc)[:400]
+    except BaseException as exc:
+        state = "中断"
+        message = f"任务执行中断：{type(exc).__name__}"
+        raise
     finally:
         try:
             err_detail = (
                 message
-                if ("失败" in state or state == "异常隔离")
+                if ("失败" in state or state in ("异常隔离", "中断"))
                 else None
             )
             with db_conn() as c:
@@ -322,43 +346,100 @@ def execute(idx, kind, actor, sid=None, limit=8):
             LOCK.release()
 
 
-def start(kind, actor, sid=None, limit=8):
-    if sid is not None and (
-        kind != "specs" or not re.fullmatch("[1-9][0-9]{0,6}", sid)
-    ):
-        raise HTTPException(400, "请指定有效车系编号")
-    if not 1 <= limit <= 50:
-        raise HTTPException(400, "每批限 1 到 50 个车系")
-    if kind not in (
-        "verify",
-        "next",
-        "both",
-        "specs",
-        "catalog",
-        "sweep",
-        "full",
-        "transfer",
-    ):
-        raise HTTPException(400, "任务类型错误")
+def _register(c, kind, actor, sid, limit, parent_task_id, schedule):
+    targets, completed, context = None, [], {}
+    if parent_task_id is not None:
+        parent = get_task_run_by_id(c, parent_task_id)
+        if (
+            not parent
+            or not (parent["can_retry"] or parent["can_resume"])
+            or parent["params"] != task_parameters(kind, sid, limit)
+        ):
+            raise HTTPException(409, "原任务状态或参数已变化，请刷新任务详情")
+        targets, completed, context = parent["targets"], parent["completed"], parent["context"]
+    else:
+        if kind in ("specs", "both", "sweep"):
+            sweep = kind == "sweep"
+            targets = sc.plan(
+                c, None if sweep else limit, sid,
+                datetime.now(CST) - timedelta(days=1) if sweep else None,
+            )
+        if kind in ("next", "both"):
+            context["sales_cutoff"] = datetime.now(CST).strftime("%Y-%m")
+        if kind == "transfer":
+            from .services.history_service import current
+
+            context["release"] = current().name
+        if schedule is not None:
+            context["schedule_version"] = schedule["schedule_version"]
+            context["scheduled_for"] = schedule["next_run"]
+
+    idx = create_task_run(
+        c, kind, actor, now(), sid=sid, limit=limit, parent_task_id=parent_task_id,
+        scheduled=schedule is not None, targets=targets, completed=completed, context=context,
+    )
+    if kind == "full" and parent_task_id is None:
+        save_context(c, idx, {"workspace": idx})
+    return idx
+
+
+def start(kind, actor, sid=None, limit=8, *, parent_task_id=None, schedule=None):
+    """取得执行锁，复核并登记任务，在线程启动且事务提交后移交执行权。"""
+    try:
+        task_parameters(kind, sid, limit)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    ready = Event()
     if not LOCK.acquire(False):
         raise HTTPException(409, "请等待当前任务完成")
+    accepted = False
+
+    def worker():
+        # 主线程仍持有短写事务时不访问外站，也不读取未提交的任务。
+        ready.wait()
+        if accepted:
+            execute(idx, kind, actor, sid, limit)
+
     try:
-        if kind in ("sweep", "full"):
-            sc.STOP_SWEEP.clear()
+        failure = None
         with db_conn() as c:
-            idx = create_task_run(c, kind, actor, now(), "运行中", "启动浏览器")
-        threading.Thread(
-            target=execute, args=(idx, kind, actor, sid, limit), daemon=True
-        ).start()
+            c.execute("BEGIN IMMEDIATE")
+            if schedule is not None and not schedule_due(c, schedule, time.time()):
+                return None
+            idx = _register(c, kind, actor, sid, limit, parent_task_id, schedule)
+            if kind in ("sweep", "full"):
+                sc.STOP_SWEEP.clear()
+            try:
+                threading.Thread(target=worker, daemon=True).start()
+                if schedule is not None:
+                    advance_started_schedule(c, schedule, time.time())
+            except BaseException as exc:
+                failure = exc
+                message = f"任务线程启动失败：{exc}"[:400]
+                finish_task_run(c, idx, "失败", message, now(), error_detail=message)
+                record_audit_log(
+                    actor_id=None, actor_username=actor, action=f"update_center.start.{kind}",
+                    target_type="ev_run", target_id=str(idx), result="failed", detail=message, conn=c,
+                )
+        if failure is not None:
+            raise failure
+        accepted = True
         return {"id": idx}
-    except Exception:
-        LOCK.release()
+    except HTTPException:
         raise
+    except Exception:
+        # 登记事务本身若失败，仍保留错误信息，不能靠同一事务写失败记录。
+        logging.exception("采集任务登记或启动失败，类型 %s，父任务 %s", kind, parent_task_id)
+        raise
+    finally:
+        ready.set()
+        if not accepted:
+            LOCK.release()
 
 
 def published_rows():
     if not market.is_using_teacher():
         raise HTTPException(409, "教师工作簿与交付版本不同")
     with db_conn() as c:
-        added = _published_additions(c)
+        added, _ = _published_additions(c)
     return list(baseline()) + added

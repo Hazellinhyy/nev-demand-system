@@ -111,11 +111,19 @@ def page_by_id(conn: Connection, idx: int) -> Row | None:
     return conn.execute("SELECT * FROM ah_pages WHERE id=?", (idx,)).fetchone()
 
 
-def add_page(conn: Connection, values: tuple, actor: str) -> int:
+def pages_for_task(conn: Connection, task_id: int) -> list[dict]:
+    rows = conn.execute(
+        "SELECT id,sid,name,ts,status,n,note,task_id FROM ah_pages WHERE task_id=? ORDER BY id DESC",
+        (task_id,),
+    )
+    return [dict(row) for row in rows]
+
+
+def add_page(conn: Connection, values: tuple, actor: str, task_id: int | None = None) -> int:
     cursor = conn.execute(
-        """INSERT INTO ah_pages(sid,name,ts,n,added,matched,issue,fingerprint,body,actor,status)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-        (*values, actor, "校验中"),
+        """INSERT INTO ah_pages(sid,name,ts,n,added,matched,issue,fingerprint,body,actor,status,task_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (*values, actor, "校验中", task_id),
     )
     return cursor.lastrowid
 
@@ -141,7 +149,7 @@ def pending_pages(conn: Connection) -> list[Row]:
 def latest_pages(conn: Connection) -> list[dict]:
     rows = conn.execute(
         """SELECT p.id,p.sid,p.name,p.ts,p.n,p.added,p.matched,p.issue,
-        p.actor,p.status,p.reviewer,p.reviewed,p.note,c.checked,c.problem FROM ah_pages p
+        p.actor,p.task_id,p.status,p.reviewer,p.reviewed,p.note,c.checked,c.problem FROM ah_pages p
         LEFT JOIN ah_catalog c ON c.sid=p.sid
         WHERE p.id IN (SELECT MAX(id) FROM ah_pages GROUP BY sid) ORDER BY p.id DESC"""
     )

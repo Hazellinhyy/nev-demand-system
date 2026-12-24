@@ -6,7 +6,7 @@ import csv
 import json
 import re
 from collections import defaultdict
-from datetime import datetime, date, timedelta
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
@@ -26,7 +26,7 @@ from ..repositories.task_repository import (
 )
 from ..repositories.user_repository import record_audit_log
 from ..update_center import LOCK
-from .market_service import view
+from .market_service import MarketSnapshot
 
 
 def _read(path: Path, digest: str) -> bytes:
@@ -135,7 +135,7 @@ def get_release(release_id: int | None = None) -> tuple[str, dict]:
     return _seed()
 
 
-def sync_release(user: dict) -> dict:
+def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
     """只接收项目核验包。和整月销量任务共用排他锁及运行记录。"""
 
     if not LOCK.acquire(blocking=False):
@@ -143,7 +143,8 @@ def sync_release(user: dict) -> dict:
     try:
         with db_conn() as c:
             run = create_task_run(
-                c, "research", user["username"], now(), message="校验五份原件与月报补证"
+                c, "research", user["username"], now(), message="校验五份原件与月报补证",
+                parent_task_id=parent_task_id,
             )
         try:
             books = builtin_books()
@@ -223,8 +224,8 @@ def validate_entries(obj: dict) -> None:
         raise ValueError("补证内容为空")
 
 
-def reconcile(book: dict, items: list[dict]) -> list[dict]:
-    source = view()
+def reconcile(book: dict, items: list[dict], snapshot: MarketSnapshot) -> list[dict]:
+    source = snapshot.sales
     sub = source.loc[
         source.vehicle.eq(book["vehicle"]) & source.maker.eq(book["maker"])
     ]
@@ -433,7 +434,7 @@ def _configurations(path: Path, digest: str) -> dict[str, list[dict]]:
     return index
 
 
-def vehicle_ranges(cutoff: str) -> list[dict]:
+def vehicle_ranges(cutoff: str, snapshot: MarketSnapshot) -> list[dict]:
     path = ROOT / "结果数据" / "汽车之家_全部已入库配置.csv"
     if not path.is_file():
         return []
@@ -443,7 +444,7 @@ def vehicle_ranges(cutoff: str) -> list[dict]:
     if cached_sha256(path) != expected:
         raise HTTPException(409, "配置文件摘要异常")
     configs = _configurations(path, expected)
-    frame = view()
+    frame = snapshot.sales
     data = frame.loc[frame.month.dt.strftime("%Y-%m") <= cutoff]
     output = []
     for car, maker in MAKERS.items():
@@ -471,10 +472,17 @@ def vehicle_ranges(cutoff: str) -> list[dict]:
 
 
 def fetch_release(
-    user: dict, domain: str, month: str, url: str, base_id: int | None = None
+    user: dict, domain: str, month: str, url: str, base_id: int | None = None,
+    *, parent_task_id: int | None = None,
 ) -> dict:
     """只创建候选版本。保留旧版本及失败任务参数，便于复核和重试。"""
-    from .research_collection import collect_month
+    from .research_collection import collect_month, validate_source
+
+    # 在写入可重试的来源前做白名单校验，拒绝带身份信息的地址。
+    try:
+        validate_source(domain, month, url)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
     if not LOCK.acquire(blocking=False):
         raise HTTPException(409, "有采集任务正在运行")
@@ -486,6 +494,7 @@ def fetch_release(
                 user["username"],
                 now(),
                 message=f"读取 {month} 月报",
+                parent_task_id=parent_task_id,
             )
             repo.add_source(c, run, domain, month, url, base_id)
         try:
@@ -533,4 +542,6 @@ def retry_collection(user: dict, task_id: int) -> dict:
     r = repo.read_source(task_id)
     if not r:
         raise HTTPException(404, "缺少历史采集参数")
-    return fetch_release(user, r["domain"], r["month"], r["url"], r["base_id"])
+    return fetch_release(
+        user, r["domain"], r["month"], r["url"], r["base_id"], parent_task_id=task_id
+    )

@@ -8,8 +8,10 @@ from backend.services import market_service as market
 
 
 def test_may_before_after_and_unchanged_history(client, register_login):
-    import csv, io
-    from backend.audit import teacher, history_rows
+    import csv
+    import io
+
+    from backend.audit import history_rows, teacher
     from backend.may_reconcile import certificate, repair_history
 
     rows, moves = certificate()
@@ -34,7 +36,7 @@ def test_may_before_after_and_unchanged_history(client, register_login):
     assert [r for r in csv.reader(io.StringIO(data)) if r[0] == "2026-05"] == [
         list(map(str, r)) for r in rows
     ]
-    for frame in [market.RAW_SALES, market.EXTENDED]:
+    for frame in [market.RAW_SALES, market.get_extended_sales()]:
         part = frame[frame.month.eq("2026-05")].sort_values("rank")
         assert list(zip(part.vehicle, part.maker, part.sales, part.price_range)) == [
             (r[2], r[4], r[3], r[5]) for r in rows
@@ -43,7 +45,8 @@ def test_may_before_after_and_unchanged_history(client, register_login):
 
 
 def test_may_detail_download_and_roles(client, register_login):
-    import csv, io
+    import csv
+    import io
 
     _, admin = register_login()
     _, viewer = register_login()
@@ -64,7 +67,7 @@ def test_may_detail_download_and_roles(client, register_login):
 
 def test_independent_may_visible_columns():
     from backend.audit import BUNDLE, load_json, teacher
-    from backend.may_reconcile import independent, EVIDENCE, certificate
+    from backend.may_reconcile import EVIDENCE, certificate, independent
 
     copy = load_json(EVIDENCE / "2026-05_独立复采.json")
     web = independent(copy)
@@ -81,7 +84,7 @@ def test_independent_may_visible_columns():
 
 def test_tie_cannot_hide_repeated_models():
     from backend.audit import BUNDLE, load_json, teacher
-    from backend.may_reconcile import same_allocation, prepare
+    from backend.may_reconcile import prepare, same_allocation
 
     rows = load_json(BUNDLE / "2026-05.json")["rows"]
     assert same_allocation(rows)
@@ -109,7 +112,7 @@ def test_prior_alias_query_and_new_month_kept_distinct():
 
 
 def test_future_ties_detected_without_manual_review():
-    from backend.audit import load_json, BUNDLE
+    from backend.audit import BUNDLE, load_json
     from backend.may_reconcile import boundary_duplicates
 
     snap = load_json(BUNDLE / "2026-09.json")

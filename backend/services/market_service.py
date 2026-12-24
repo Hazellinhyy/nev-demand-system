@@ -2,21 +2,27 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
+from hashlib import sha256
 from typing import Optional
 
 import pandas as pd
 from fastapi import HTTPException
 
-from ..core.files import file_sha256
 from ..audit import BASEHASH
 from ..core.config import DATA, ROOT, get_sales_file, get_specs_file
-from ..core.version_context import ACTIVE
-from ..energy import label, series_key as clean_name
+from ..core.files import cached_sha256
+from ..core.version_context import is_extended_version
+from ..energy import label
+from ..energy import series_key as clean_name
 from ..history_clean import baseline
 from ..may_reconcile import OLD_NAMES
 
 NEV_TYPES = {"纯电动", "插电式混合动力", "增程式", "氢燃料", "新能源（多种动力）"}
-UNRESOLVED = {"未匹配", "多种能源/待核验", "未注明"}
+KNOWN_ENERGY = NEV_TYPES | {
+    "汽油", "柴油", "油电混合", "汽油+48V轻混系统", "汽油+24V轻混系统",
+    "柴油+48V轻混系统", "汽油+CNG", "CNG", "甲醇混动", "汽油电驱", "氢燃料电池",
+}
 SALES_COLUMNS = [
     "month",
     "rank",
@@ -28,12 +34,17 @@ SALES_COLUMNS = [
 ]
 
 
-def _is_teacher_source() -> bool:
-    path = get_sales_file()
-    return path.is_file() and file_sha256(path) == BASEHASH
+# 原件与表在同一次加载时绑定。运行中若原文件被替换，已发布视图仍引用加载时的摘要。
+SALES_PATH, SPECS_PATH = get_sales_file(), get_specs_file()
+SALES_DIGEST, SPECS_DIGEST = cached_sha256(SALES_PATH), cached_sha256(SPECS_PATH)
+USING_TEACHER = SALES_DIGEST == BASEHASH
 
 
-USING_TEACHER = _is_teacher_source()
+def vehicle_code(value: object) -> str:
+    """同一表可能同时出现 Excel 数值编号、字符串编号和网页空编号。"""
+    raw = "" if pd.isna(value) else str(value).strip()
+    code = re.sub(r"^([0-9]+)\.0+$", r"\1", raw)
+    return "" if code in {"0", "-", "—"} else code
 
 
 def parse_price(value: object) -> Optional[float]:
@@ -53,28 +64,28 @@ def resolve_energy(items):
 
 
 def annotate(sales, specs, approved=()):
-    specs_file = get_specs_file()
     return label(
         sales,
         specs,
         approved,
         resolve_energy,
-        specs_file == DATA / "autohome_vehicle_specs.csv",
+        SPECS_PATH == DATA / "autohome_vehicle_specs.csv",
         link_aliases=USING_TEACHER,
     )
 
 
 def load_data():
-    sales_file = get_sales_file()
-    specs_file = get_specs_file()
+    sales_file, specs_file = SALES_PATH, SPECS_PATH
 
     if not sales_file.exists() or not specs_file.exists():
         raise RuntimeError(f"数据文件不存在：{sales_file} 或 {specs_file}")
+    if sales_file.resolve() == (DATA / "monthly_vehicle_sales.xlsx").resolve() and not USING_TEACHER:
+        raise RuntimeError("教师销量原件摘要不匹配")
     if specs_file == DATA / "autohome_vehicle_specs.csv":
         expected = json.loads(
             (ROOT / "evidence/full/facts.json").read_text(encoding="utf8")
         )["clean"]["sha256"]
-        if file_sha256(specs_file) != expected:
+        if SPECS_DIGEST != expected:
             raise RuntimeError("分析主表摘要不匹配，请检查清洗文件")
     if USING_TEACHER:
         sales = pd.DataFrame(baseline(), columns=SALES_COLUMNS)
@@ -93,17 +104,7 @@ def load_data():
                 "车型ID": "vehicle_id",
             }
         )
-        sales = sales[
-            [
-                "month",
-                "rank",
-                "vehicle",
-                "sales",
-                "maker",
-                "price_range",
-                "vehicle_id",
-            ]
-        ].copy()
+        sales = sales[SALES_COLUMNS].copy()
     sales["month"] = pd.to_datetime(
         sales["month"].astype(str), format="%Y-%m", errors="coerce"
     )
@@ -147,13 +148,93 @@ def load_data():
     sales = annotate(sales, specs)
     specs["price_numeric"] = specs["guide_price"].map(parse_price)
     specs["range_numeric"] = pd.to_numeric(specs["range_km"], errors="coerce")
+    if cached_sha256(sales_file) != SALES_DIGEST or cached_sha256(specs_file) != SPECS_DIGEST:
+        raise RuntimeError("加载期间原始文件发生变化，请重新启动")
     return sales, specs
 
 
 RAW_SALES, SPECS = load_data()
-EXTENDED = RAW_SALES
-APPROVED_SPEC_COUNT = 0
-SPEC_REV = ""
+
+
+@dataclass(frozen=True, eq=False)
+class MarketSnapshot:
+    """发布后只读。销量、动力依据和来源信息随同一个引用一起切换。"""
+
+    sales: pd.DataFrame
+    version_key: str
+    approved_specs: int
+    spec_revision: str
+    version_digest: str
+    spec_digest: str | None
+    published_snapshots: tuple[tuple[str, str], ...]
+    cutoff: pd.Timestamp
+    added_months: tuple[str, ...]
+
+    @property
+    def label(self) -> str:
+        tag = "自动更新版" if self.version_key == "extended" else "清洗主表"
+        if self.approved_specs:
+            tag += f" · 新增 {self.approved_specs} 款 · 参数版本 {self.spec_revision}"
+        if USING_TEACHER:
+            tag += " · 五月校正及历史核验 · 高值复核版"
+        if pd.isna(self.cutoff):
+            return tag + " · 暂无记录"
+        return f"{tag} · 截至 {self.cutoff:%Y-%m}"
+
+    def metadata(self) -> dict:
+        return {
+            "version": self.label,
+            "spec_revision": self.spec_revision,
+            "source_digest": SALES_DIGEST[:12],
+            "base_file_digest": SALES_DIGEST,
+            "specs_file_digest": SPECS_DIGEST,
+            "version_key": self.version_key,
+            "version_digest": self.version_digest,
+            "spec_digest": self.spec_digest,
+            "published_snapshots": dict(self.published_snapshots),
+        }
+
+
+def _snapshot(
+    sales: pd.DataFrame,
+    version: str,
+    count: int = 0,
+    spec_digest: str | None = None,
+    snapshots: tuple[tuple[str, str], ...] = (),
+) -> MarketSnapshot:
+    # 仅在发布时计算。原件、完整参数指纹和实际参与建模的销量及能源判定共同标识来源。
+    identity = [version, SALES_DIGEST, SPECS_DIGEST, count, spec_digest, snapshots]
+    digest = sha256(json.dumps(identity, separators=(",", ":")).encode())
+    content = sales.to_json(orient="split", index=False, date_format="iso", force_ascii=False)
+    digest.update(content.encode())
+    additions = sorted(set(sales.month.unique()) - set(RAW_SALES.month.unique()))
+    return MarketSnapshot(
+        sales=sales,
+        version_key=version,
+        approved_specs=count,
+        spec_revision=spec_digest[:10] if spec_digest else "baseline",
+        version_digest=digest.hexdigest(),
+        spec_digest=spec_digest,
+        published_snapshots=snapshots,
+        cutoff=sales.month.max(),
+        added_months=tuple(pd.Timestamp(m).strftime("%Y-%m") for m in additions),
+    )
+
+
+BASELINE = _snapshot(RAW_SALES, "baseline")
+EXTENDED = _snapshot(RAW_SALES, "extended")
+
+
+def publish_extended(
+    sales: pd.DataFrame, count: int, spec_digest: str | None,
+    snapshots: tuple[tuple[str, str], ...] = (),
+) -> None:
+    global EXTENDED
+    EXTENDED = _snapshot(sales, "extended", count, spec_digest, snapshots)
+
+
+def current_snapshot() -> MarketSnapshot:
+    return EXTENDED if is_extended_version() else BASELINE
 
 
 def get_raw_sales() -> pd.DataFrame:
@@ -161,7 +242,7 @@ def get_raw_sales() -> pd.DataFrame:
 
 
 def get_extended_sales() -> pd.DataFrame:
-    return EXTENDED
+    return EXTENDED.sales
 
 
 def get_specs_df() -> pd.DataFrame:
@@ -169,45 +250,36 @@ def get_specs_df() -> pd.DataFrame:
 
 
 def get_approved_spec_count() -> int:
-    return int(APPROVED_SPEC_COUNT)
-
-
-def get_spec_rev() -> str:
-    return str(SPEC_REV)
+    return EXTENDED.approved_specs
 
 
 def is_using_teacher() -> bool:
-    return bool(USING_TEACHER)
+    return USING_TEACHER
 
 
 def view() -> pd.DataFrame:
-    return get_extended_sales() if ACTIVE.get() == "extended" else get_raw_sales()
+    return current_snapshot().sales
 
 
-def query_name(name: str) -> str:
+def query_name(name: str, sales: pd.DataFrame) -> str:
     # 10 月“魏牌 高山”与“魏牌 高山新能源”同时存在。新月份有精确同名行时优先使用原名。
-    if is_using_teacher() and name in OLD_NAMES and not view().vehicle.eq(name).any():
+    if is_using_teacher() and name in OLD_NAMES and not sales.vehicle.eq(name).any():
         return OLD_NAMES[name]
     return name
 
 
 def data_label() -> str:
-    approved_count = get_approved_spec_count()
-    spec_rev = get_spec_rev()
-    tag = "自动更新版" if ACTIVE.get() == "extended" else "清洗主表"
-    if ACTIVE.get() == "extended" and approved_count:
-        tag += f" · 新增 {approved_count} 款 · 参数版本 {spec_rev}"
-    if is_using_teacher():
-        tag += " · 五月校正及历史核验 · 高值复核版"
-    return tag + " · 截至 " + view().month.max().strftime("%Y-%m")
+    return current_snapshot().label
 
 
 def month_text(series: pd.Series) -> list[str]:
     return series.dt.strftime("%Y-%m").tolist()
 
 
-def filtered_sales(energy_type: Optional[str] = None) -> pd.DataFrame:
-    sales_df = view()
+def filtered_sales(
+    energy_type: Optional[str] = None, snapshot: MarketSnapshot | None = None
+) -> pd.DataFrame:
+    sales_df = (snapshot or current_snapshot()).sales
     if not energy_type or energy_type == "全部能源类型":
         return sales_df
     if energy_type == "新能源汽车":
@@ -216,26 +288,23 @@ def filtered_sales(energy_type: Optional[str] = None) -> pd.DataFrame:
 
 
 def get_versions() -> dict:
-    raw_df = get_raw_sales()
-    ext_df = get_extended_sales()
+    extended = EXTENDED
     return {
-        "baseline": raw_df.month.max().strftime("%Y-%m"),
-        "extended": ext_df.month.max().strftime("%Y-%m"),
-        "approved_specs": get_approved_spec_count(),
-        "spec_revision": get_spec_rev(),
+        "baseline": BASELINE.cutoff.strftime("%Y-%m") if not BASELINE.sales.empty else None,
+        "extended": extended.cutoff.strftime("%Y-%m") if not extended.sales.empty else None,
+        "baseline_specs": len(SPECS),
+        "approved_specs": extended.approved_specs,
+        "spec_revision": extended.spec_revision,
     }
 
 
 def get_health() -> dict:
-    sales_df = view()
-    specs_df = get_specs_df()
-    approved_count = get_approved_spec_count()
+    snapshot = current_snapshot()
     return {
         "status": "ok",
-        "sales_rows": int(len(sales_df)),
-        "spec_rows": int(len(specs_df))
-        + (approved_count if ACTIVE.get() == "extended" else 0),
-        "months": int(sales_df.month.nunique()),
+        "sales_rows": int(len(snapshot.sales)),
+        "spec_rows": len(SPECS) + snapshot.approved_specs,
+        "months": int(snapshot.sales.month.nunique()),
     }
 
 
@@ -258,7 +327,8 @@ def get_filters() -> dict:
 
 
 def get_overview(energy_type: Optional[str] = None) -> dict:
-    d = filtered_sales(energy_type)
+    snapshot = current_snapshot()
+    d = filtered_sales(energy_type, snapshot)
     if d.empty:
         return {
             "total_sales": 0,
@@ -267,17 +337,15 @@ def get_overview(energy_type: Optional[str] = None) -> dict:
             "latest_month": None,
             "latest_sales": 0,
             "matched_rows": 0,
-            "match_rate": 0,
-            "energy_matched_ratio": 0,
+            "match_rate": None,
+            "energy_matched_ratio": None,
             "month_count": 0,
-            "version": data_label(),
-            "spec_revision": get_spec_rev(),
-            "source_digest": BASEHASH[:12],
+            **snapshot.metadata(),
         }
     latest = d.month.max()
     latest_sales = d[d.month.eq(latest)].sales.sum()
     match_rate = round(
-        float((~d.energy_type.isin(UNRESOLVED)).mean() * 100), 2
+        float(d.energy_type.isin(KNOWN_ENERGY).mean() * 100), 2
     )
     return {
         "total_sales": int(d.sales.sum()),
@@ -285,15 +353,13 @@ def get_overview(energy_type: Optional[str] = None) -> dict:
         "maker_count": int(d.maker.nunique()),
         "latest_month": latest.strftime("%Y-%m"),
         "latest_sales": int(latest_sales),
-        "matched_rows": int((~d.energy_type.isin(UNRESOLVED)).sum()),
+        "matched_rows": int(d.energy_type.isin(KNOWN_ENERGY).sum()),
         "match_rate": match_rate,
         "energy_matched_ratio": match_rate,
         "month_count": int(d.month.nunique()),
         "start_month": d.month.min().strftime("%Y-%m"),
         "end_month": latest.strftime("%Y-%m"),
-        "version": data_label(),
-        "spec_revision": get_spec_rev(),
-        "source_digest": BASEHASH[:12],
+        **snapshot.metadata(),
     }
 
 

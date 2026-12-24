@@ -6,7 +6,8 @@ from backend.services.quality_service import get_data_quality
 
 
 def test_group_ledger_roles_and_records(client, register_login):
-    import csv, io
+    import csv
+    import io
 
     _, a = register_login()
     _, v = register_login()
@@ -23,7 +24,7 @@ def test_group_ledger_roles_and_records(client, register_login):
 
 
 def test_history_monitored_scopes():
-    for mode, frame in [("baseline", market.RAW_SALES), ("extended", market.EXTENDED)]:
+    for mode, frame in [("baseline", market.RAW_SALES), ("extended", market.get_extended_sales())]:
         t = ACTIVE.set(mode)
         try:
             assert get_data_quality()["multi_rank_groups"] == 0
@@ -37,8 +38,10 @@ def test_history_monitored_scopes():
 
 
 def test_resolved_history_in_model_and_download(client, register_login):
+    import csv
+    import io
+
     from backend.history_clean import baseline
-    import io, csv
 
     _, a = register_login()
     data = client.get("/api/update-center/history.csv", headers=a)
@@ -53,7 +56,7 @@ def test_resolved_history_in_model_and_download(client, register_login):
     )
     assert sample == [
         row
-        for row, ok in zip(rows, market.EXTENDED.energy_type.isin(market.NEV_TYPES))
+        for row, ok in zip(rows, market.get_extended_sales().energy_type.isin(market.NEV_TYPES))
         if ok
     ]
     for month, car, n in [
@@ -65,13 +68,13 @@ def test_resolved_history_in_model_and_download(client, register_login):
         ("2026-09", "星瑞L PLUS", 296),
     ]:
         assert [int(r[3]) for r in rows if r[0] == month and r[2] == car] == [n]
-        df = market.EXTENDED
+        df = market.get_extended_sales()
         rec = df[df.month.eq(month) & df.vehicle.eq(car)]
         assert rec.sales.tolist() == [n] and "同销量组补齐" in rec.energy_note.iloc[0]
 
 
 def test_distinct_codes_not_summed():
-    df = market.EXTENDED
+    df = market.get_extended_sales()
     for month, car, other, u, v in [
         ("2023-03", "红旗H5", "127847", 4150, 5293),
         ("2020-08", "秦新能源", "126122", 3029, 1484),
@@ -84,8 +87,8 @@ def test_distinct_codes_not_summed():
 
 
 def test_wrong_snapshot_cannot_receive_old_repair():
+    from backend.audit import BUNDLE, load_json
     from backend.history_clean import clean_month
-    from backend.audit import load_json, BUNDLE
 
     rows = load_json(BUNDLE / "2026-09.json")["rows"]
     saved = [r[:] for r in rows]
@@ -106,9 +109,9 @@ def test_duplicate_inside_page_and_invalid_volumes():
 
 
 def test_rebuild_all_groups_from_frozen_evidence(tmp_path):
-    from scripts.audit.audit_groups import build
-    from backend.history_clean import PLAN_HASH, EVIDENCE
+    from backend.history_clean import EVIDENCE, PLAN_HASH
     from backend.oweidata import digest
+    from scripts.audit.audit_groups import build
 
     data = build(tmp_path)
     assert digest(data) == PLAN_HASH

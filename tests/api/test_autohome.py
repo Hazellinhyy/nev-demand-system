@@ -85,8 +85,10 @@ def test_autohome_permissions_and_input(client, register_login):
 
 
 def test_auto_export_same_header(client, register_login):
-    import csv, io
-    from backend.param_data import read_clean, HEAD
+    import csv
+    import io
+
+    from backend.param_data import HEAD, read_clean
 
     _, admin = register_login()
     d = client.get("/api/update-center/summary", headers=admin).json()["parameters"]
@@ -141,7 +143,8 @@ def test_combined_fetch_succeeds_when_ranking_empty(monkeypatch):
 
     calls = []
 
-    def mock_run(*args):
+    def mock_run(*args, task_id):
+        assert task_id == idx
         calls.append(args[2:])
         return "无变化", "汽车之家已读 4 个配置"
 

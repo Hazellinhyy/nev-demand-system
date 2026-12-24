@@ -86,7 +86,12 @@ def test_snapshot_is_bound_to_execution_and_replay_ignores_current_version(accou
     config = record["config"]
     assert config["train_start"] == comp["history_labels"][0]
     assert config["test_start"] == comp["history_labels"][-comp["test_months"]]
-    assert config["source_digest"] == comp["input_digest"]
+    assert config["source_digest"] == comp["source_digest"]
+    assert config["input_digest"] == comp["input_digest"]
+    assert config["source_digest"] != config["input_digest"]
+    assert len(config["input_digest"]) == len(config["version_digest"]) == 64
+    assert config["version_digest"] == comp["version_digest"]
+    assert config["source_digest"] == comp["base_file_digest"][:12]
     assert config["parameters"]["随机森林"]["random_state"] == 42
     assert config["libraries"]["numpy"] == np.__version__
     assert "snapshot_token" not in record["result"]["comparison"]
@@ -108,6 +113,7 @@ def test_snapshot_is_bound_to_execution_and_replay_ignores_current_version(accou
     child = client.get(f"{runs}/{second}", headers=shifted).json()
     assert child["parent_id"] == rid and second != rid
     assert child["config"]["source_digest"] == config["source_digest"]
+    assert child["config"]["input_digest"] == config["input_digest"]
     assert child["config"]["version_key"] == "baseline"
     assert child["metrics"]["forecast_raw"] == [5.25] * 3
     assert client.get(url, headers=h).json() == record

@@ -72,25 +72,18 @@ def get_active_autohome_specs(
 
 
 def save_snapshot(
-    conn: sqlite3.Connection, snapshot: dict, state: str, origin: str, created: str
+    conn: sqlite3.Connection,
+    snapshot: dict,
+    state: str,
+    origin: str,
+    created: str,
+    *,
+    task_id: int | None = None,
 ) -> int:
-    month = snapshot["month"]
-    body = json.dumps(snapshot, ensure_ascii=False)
-    if state == "暂无数据":
-        # 空榜仅更新非随包快照，任务日志仍按次记录。
-        old = conn.execute(
-            "SELECT id FROM ev_snapshots WHERE month=? AND state='暂无数据' AND origin!='随包实测'",
-            (month,),
-        ).fetchone()
-        if old:
-            conn.execute(
-                "UPDATE ev_snapshots SET body=?,origin=?,created=? WHERE id=?",
-                (body, origin, created, old[0]),
-            )
-            return old[0]
+    # 空榜也保留各次任务的原始抓取内容。列表展示时按月折叠，不能改写旧任务证据。
     cursor = conn.execute(
-        "INSERT INTO ev_snapshots(month,state,origin,created,body) VALUES(?,?,?,?,?)",
-        (month, state, origin, created, body),
+        "INSERT INTO ev_snapshots(month,state,origin,created,body,task_id) VALUES(?,?,?,?,?,?)",
+        (snapshot["month"], state, origin, created, json.dumps(snapshot, ensure_ascii=False), task_id),
     )
     return cursor.lastrowid
 
@@ -138,11 +131,11 @@ def snapshot_note(conn: sqlite3.Connection, idx: int) -> str:
     ).fetchone()[0]
 
 
-def recent_by_actor(conn: sqlite3.Connection, actor: str) -> list[sqlite3.Row]:
+def snapshots_for_task(conn: sqlite3.Connection, task_id: int) -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT id,month,state,origin,created,note,body FROM ev_snapshots "
-        "WHERE origin=? ORDER BY id DESC LIMIT 10",
-        (actor,),
+        "SELECT id,month,state,origin,created,note,body,task_id FROM ev_snapshots "
+        "WHERE task_id=? ORDER BY id DESC",
+        (task_id,),
     ).fetchall()
 
 
@@ -155,7 +148,11 @@ def quality_counts(conn: sqlite3.Connection) -> tuple[int, int, int, int]:
                COALESCE(SUM(issue), 0),
                (SELECT COUNT(*) FROM ah_active)
         FROM ah_pages
-        WHERE id IN (SELECT MAX(id) FROM ah_pages GROUP BY sid)
+        WHERE id IN (
+            SELECT MAX(id) FROM ah_pages
+            WHERE status IN ('已入库', '部分入库', '异常隔离', '仅对照')
+            GROUP BY sid
+        )
         """
     ).fetchone()
     return tuple(row)

@@ -4,16 +4,15 @@ from __future__ import annotations
 
 from fastapi import HTTPException
 
-from ..core.version_context import get_active_version
 from ..domain.research import (
     POWER,
-    battery_cutoffs,
     battery_conflict,
+    battery_cutoffs,
 )
 from ..repositories.research_repository import releases
 from ..schemas.research import Battery, Rolling
 from .experiment_service import evaluate_research
-from .market_service import data_label, get_spec_rev
+from .market_service import current_snapshot
 from .research_assets import (
     battery_months,
     books_for,
@@ -28,6 +27,7 @@ from .research_assets import (
 def research_overview(user: dict, release_id: int | None = None) -> dict:
     digest, pub = get_release(release_id)
     validate_entries(pub)
+    snapshot = current_snapshot()
     results = []
     for b in books_for(user):
         summary = {
@@ -44,7 +44,7 @@ def research_overview(user: dict, release_id: int | None = None) -> dict:
             )
         }
         if b["kind"] == "rolling":
-            checks = reconcile(b, pub["items"])
+            checks = reconcile(b, pub["items"], snapshot)
             summary.update(
                 vehicle=b["vehicle"],
                 maker=b["maker"],
@@ -75,7 +75,7 @@ def research_overview(user: dict, release_id: int | None = None) -> dict:
         results.append(summary)
     return dict(
         books=results,
-        version=data_label(),
+        version=snapshot.label,
         release_id=release_id,
         releases=releases(),
         supplement_count=len(pub["items"]),
@@ -94,22 +94,21 @@ def run_research(user: dict, kind: str, params: Rolling | Battery) -> dict:
         raise HTTPException(404, "档案不可用，请先检查模板类型和审核状态")
     digest, pub = get_release(params.release_id)
     validate_entries(pub)
+    snapshot = current_snapshot()
     common = dict(
         schema=1,
         book=book,
-        version=data_label(),
-        version_key=get_active_version(),
+        **snapshot.metadata(),
         supplement_hash=digest,
         release_id=params.release_id,
         checked=pub["checked"],
-        spec_revision=get_spec_rev(),
     )
     if kind == "rolling":
         inputs = dict(
             common,
             gate=params.gate,
             events=event_signals(book),
-            checks=reconcile(book, pub["items"]),
+            checks=reconcile(book, pub["items"], snapshot),
         )
     else:
         months = battery_months(book, pub["items"])
@@ -132,7 +131,7 @@ def run_research(user: dict, kind: str, params: Rolling | Battery) -> dict:
             horizon=params.horizon,
             method=params.method,
             change=params.change,
-            vehicles=vehicle_ranges(cutoff),
+            vehicles=vehicle_ranges(cutoff, snapshot),
         )
     result, rid = evaluate_research(user, kind, inputs, save=params.save)
     return {"id": rid, **result}

@@ -226,7 +226,7 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser()
+    p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, default=ROOT / "data/rechecks/history")
     p.add_argument("--months", nargs="*")
     p.add_argument("--redo", action="store_true")

@@ -13,6 +13,7 @@ from .teacher_schema import (
     BASE_DIR,
     EMPTY,
     HEAD,
+    ROOT,
     compact,
     dumpjson,
     gbrow,
@@ -89,7 +90,7 @@ def reconcile(old, web, history):
     return f, flags, kinds
 
 
-def rebuild(out=BASE_DIR):
+def rebuild(out=ROOT / "data/rechecks/full"):
     facts = json.loads((out / "facts.json").read_text(encoding="utf8"))
     checks = read(out / "checks.json.gz")
     arc = {

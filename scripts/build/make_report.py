@@ -1,6 +1,8 @@
 """读取已保存的公开页面快照，重建核验明细和单文件离线报告。"""
 
+import argparse
 import json
+from pathlib import Path
 
 from backend.audit import (
     BASEHASH,
@@ -21,17 +23,18 @@ from backend.audit import (
     teacher,
 )
 from backend.oweidata import save_json
+from scripts.paths import RECHECKS, add_report_dir, directory_url, report_path
 
 
-def build():
+def build(dest, report_dir=None):
     assert filehash(BOOK) == BASEHASH
-    dest = BUNDLE.parent
+    (dest / "live").mkdir(exist_ok=True, parents=True)
     live = {}
     for path in sorted(BUNDLE.glob("20??-??.json")):
         d = load_json(path)
         if d["complete"]:
             check_source(d, path.stem)
-            (BUNDLE / (path.stem + ".csv")).write_bytes(csv_data([FIELDS] + d["rows"]))
+            (dest / "live" / (path.stem + ".csv")).write_bytes(csv_data([FIELDS] + d["rows"]))
         live[path.stem] = d
     may, october = live["2026-05"], live["2026-10"]
     gate = acceptance(october, may)
@@ -91,10 +94,13 @@ def build():
     meta.update(
         detail=diff["details"],
         models=by_car,
-        experiment=load_json(dest / "benchmark.json"),
+        experiment=load_json(BUNDLE.parent / "benchmark.json"),
     )
     page = (ROOT / "docs/report_template.html").read_text(encoding="utf-8")
-    (ROOT / "01_实测报告.html").write_text(
+    target = report_path(report_dir or dest, "01_实测报告.html")
+    page = page.replace("/*ROOT*/", directory_url(target, ROOT))
+    page = page.replace("/*REPORTS*/", directory_url(target, ROOT / "reports"))
+    target.write_text(
         page.replace(
             "/*DATA*/null", json.dumps(meta, ensure_ascii=False).replace("<", "\\u003c")
         ),
@@ -104,4 +110,8 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=RECHECKS / "report")
+    add_report_dir(parser)
+    args = parser.parse_args()
+    build(args.output, args.report_dir)

@@ -2,13 +2,14 @@
 
 import argparse, calendar, json, base64
 from pathlib import Path
+from scripts.paths import add_report_dir, report_path
 from collections import Counter
 from backend.high_sales import DIR, rerank
 from backend.audit import csv_data, load_json, ROOT
 from backend.oweidata import digest, save_json
 from backend.history_clean import check_unique
-from audit_groups import original
-from capture_high import manifest, require
+from scripts.audit.audit_groups import original
+from scripts.capture.capture_high import manifest, require
 
 CARS = {
     "江南TT": ("众泰汽车", "126005"),
@@ -43,7 +44,7 @@ COLS = [
 ]
 
 
-def build(out):
+def build(out, report_dir=None):
     source = load_json(DIR / "sources.json")
     p = source["pages"]
     require(
@@ -460,10 +461,14 @@ def build(out):
             page = page.replace(
                 "/*" + tag + "*/", base64.b64encode((out / f).read_bytes()).decode()
             )
-        (out / "历史销量_45条高值核验.html").write_text(page, encoding="utf8")
+        report_path(report_dir or out, "历史销量_45条高值核验.html").write_text(
+            page, encoding="utf8"
+        )
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, default=ROOT / "data/rechecks/high-audit")
-    build(p.parse_args().output)
+    add_report_dir(p)
+    args = p.parse_args()
+    build(args.output, args.report_dir)

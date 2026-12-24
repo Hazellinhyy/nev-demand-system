@@ -1,9 +1,12 @@
 """用项目内原始文件重建五月的差异清单、修订表和可离线查看的逐行证据。"""
 
+import argparse
 import base64
+from pathlib import Path
 import json
 from collections import Counter
 from openpyxl import load_workbook
+from scripts.paths import RECHECKS, add_report_dir, report_path
 from backend.audit import (
     BOOK,
     BUNDLE,
@@ -205,12 +208,13 @@ def make_csv(rows):
     return csv_data([head, *data])
 
 
-def build():
+def build(out, report_dir=None):
+    out.mkdir(parents=True, exist_ok=True)
     rows, revised = records()
     report = make_csv(rows)
     release = csv_data([FIELDS, *revised])
-    (EVIDENCE / "五月84条逐行核验.csv").write_bytes(report)
-    (EVIDENCE / "2026-05_修订.csv").write_bytes(release)
+    (out / "五月84条逐行核验.csv").write_bytes(report)
+    (out / "2026-05_修订.csv").write_bytes(release)
     data = dict(
         rows=rows,
         downloads=[base64.b64encode(d).decode("ascii") for d in (report, release)],
@@ -222,11 +226,15 @@ def build():
             "<", r"\u003c"
         ),
     )
-    (ROOT / (TITLE + ".html")).write_text(page, encoding="utf8")
+    report_path(report_dir or out, TITLE + ".html").write_text(page, encoding="utf8")
     print(
         "原始一致 525，价格 61，名称 14，并列调序 8，重复与缺项 1。修订后同排名七列相同 541。"
     )
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=RECHECKS / "may")
+    add_report_dir(parser)
+    args = parser.parse_args()
+    build(args.output, args.report_dir)

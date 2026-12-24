@@ -3,6 +3,7 @@
 import argparse, csv, json, base64
 from collections import Counter, defaultdict
 from pathlib import Path
+from scripts.paths import add_report_dir, report_path
 from backend.audit import (
     ROOT,
     BASEHASH,
@@ -17,7 +18,7 @@ from backend.audit import (
 from backend import oweidata as ow
 from backend.may_reconcile import repair_history, ALIASES
 from backend.history_clean import EVIDENCE as E, execute
-from capture_history import targets, CATEGORIES, INPUT
+from scripts.capture.capture_history import targets, CATEGORIES, INPUT
 
 
 def require(ok, why):
@@ -88,7 +89,7 @@ def name(s, maker):
     }.get((s, maker), s)
 
 
-def build(out):
+def build(out, report_dir=None):
     tasks = targets()
     archive = verified(E / "archive.json")
     sources = archive["months"]
@@ -414,11 +415,15 @@ def build(out):
                 base64.b64encode((out / "53组核验明细.csv").read_bytes()).decode(),
             )
         )
-        (out / "历史销量_53组逐月核验.html").write_text(page, encoding="utf8")
+        report_path(report_dir or out, "历史销量_53组逐月核验.html").write_text(
+            page, encoding="utf8"
+        )
     return value
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, default=ROOT / "data/rechecks/groups")
-    build(p.parse_args().output)
+    add_report_dir(p)
+    args = p.parse_args()
+    build(args.output, args.report_dir)

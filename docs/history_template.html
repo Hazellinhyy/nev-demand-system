@@ -31,7 +31,7 @@ details{padding:18px 24px;font-size:14px}summary{font-size:16px;font-weight:600}
 <li>“0 组”指清洗后同月同厂同显示名重复检查结果。原始报价缺失、能源无法判断以及历史来源可能存在偏差，均无法用去重检查排除。</li></ul></details>
 <details><summary>公开来源与复核文件</summary>
 <p><a href="https://www.oweidata.com/carall">鸥维总榜</a> 及自主、合资、轿车、SUV、新能源分榜。2026 年只采集核验所需页面。历史销量按 <a href="https://github.com/Blue-CatBlues/powerBi-car-analysis">分车型历史表</a>、<a href="https://github.com/vannissiuu/car-sales-tracker">车型月档 CSV</a> 和 <a href="https://github.com/midaug/car-sales">懂车帝月档存档</a> 复核。额外核对太平洋汽车的 <a href="https://www.pcauto.com.cn/jxwd/4729/47291464.html">奕泽 IZOA</a> 和 <a href="https://m.pcauto.com.cn/x/5105/51055908.html">红旗 H5</a>。</p>
-<p>完整项目的 evidence/history_check 目录收录网页快照、年月、摘要、档案行号与变更记录。执行 python audit_groups.py 可在本地重算本报告。数据来自公开页面或存档，未确认原表具体生成方式。</p></details>
+<p>完整项目的 evidence/history_check 目录收录网页快照、年月、摘要、档案行号与变更记录。执行 python -m scripts.audit.audit_groups 可在本地重算本报告。数据来自公开页面或存档，未确认原表具体生成方式。</p></details>
 <footer>本页可以离线阅读、筛选和导出。打开外部来源时需要联网。所有销量单位均为辆。</footer>
 </main><script>
 const data=/*ROWS*/, monthly=/*MONTHS*/, $=id=>document.getElementById(id);

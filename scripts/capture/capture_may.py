@@ -1,5 +1,6 @@
 """重新读取鸥维 5 月榜。对浏览器渲染的六个可见字段做独立复核，保留原始文本。"""
 
+import argparse
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from backend import oweidata as ow
@@ -58,6 +59,10 @@ def capture(folder, month="2026-05"):
 
 
 if __name__ == "__main__":
-    out = ROOT / "data" / "rechecks" / ("may_" + ow.now().replace(":", "-"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output", type=Path, default=ROOT / "data/rechecks" / ("may_" + ow.now().replace(":", "-"))
+    )
+    out = parser.parse_args().output
     for m in ["2026-05", "2026-04"]:
         capture(out, m)

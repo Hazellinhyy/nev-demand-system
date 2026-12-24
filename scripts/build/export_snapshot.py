@@ -1,14 +1,23 @@
 """将随包网页提取物导入空数据库后导出。不会读取或写入用户正在运行的数据库。"""
 
+import argparse
+import collections
+import csv
+import hashlib
+import io
+import json
 from pathlib import Path
-import argparse, csv, hashlib, io, json, os, tempfile, collections
 
-ROOT = Path(__file__).resolve().parent
+from backend.core.database import db_conn
+from scripts.paths import RECHECKS, ROOT, directory_url
+from scripts.snapshot import isolated_snapshot
 
 
 def generate(out):
-    from backend import main as m
-    from backend import spec_center as sc, update_center as uc
+    from backend.services import market_service as m
+    from backend.services.quality_service import get_data_quality
+    from backend import spec_center as sc
+    from backend.services.update_service import history_csv
     from backend.teacher_schema import HEAD, compact, writer
     from backend.audit import FIELDS
     from backend.history_clean import notes
@@ -43,25 +52,25 @@ def generate(out):
 
     verify_and_save(
         "车型月销量_2015-01至2026-10.csv",
-        uc.history_export(user={}).body,
+        history_csv(),
         "utf-8-sig",
         FIELDS,
         71717,
     )
     verify_and_save(
         "新能源预测样本_七列.csv",
-        uc.nev_history_export(user={}).body,
+        history_csv(nev_only=True),
         "utf-8-sig",
         FIELDS,
         17014,
     )
     verify_and_save(
-        "汽车之家_全部已入库配置.csv", sc.export(user={}).body, "gb18030", HEAD, 23064
+        "汽车之家_全部已入库配置.csv", sc.export_specs(), "gb18030", HEAD, 23064
     )
     (out / "校验摘要.json").write_text(
         json.dumps(files, ensure_ascii=False, indent=2), encoding="utf8"
     )
-    with m.db_conn() as c:
+    with db_conn() as c:
         info = sc.summary(c)
         with writer(out / "在售配置异常.csv") as fp:
             w = csv.writer(fp)
@@ -75,8 +84,7 @@ def generate(out):
                 w.writerow(
                     [r["name"], r["sid"], r["issue"], r["note"], r["ts"], pg["url"]]
                 )
-    m.ACTIVE.set("extended")
-    quality = m.data_quality()
+    quality = get_data_quality()
     assert quality["sales_rows"] == 71717 and quality["energy_matched_rows"] == 48161
     d = m.filtered_sales("新能源汽车")
     assert (
@@ -151,7 +159,8 @@ def generate(out):
     target = out.parent / "打开即看.html"
     target.write_text(
         template.replace("/*SNAPSHOT*/", compact(entries).replace("<", r"\u003c"))
-        .replace("/*FILES*/", out.name)
+        .replace("/*ROOT*/", directory_url(target, ROOT))
+        .replace("/*FILES*/", directory_url(target, out).rstrip("/"))
         .replace("/*ALIASES*/", compact(aliases)),
         encoding="utf8",
     )
@@ -159,11 +168,10 @@ def generate(out):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--output", type=Path, default=ROOT / "data/rechecks/snapshot/结果数据"
+        "--output", type=Path, default=RECHECKS / "snapshot/结果数据"
     )
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as folder:
-        os.environ["NEV_DB_FILE"] = str(Path(folder) / "snapshot.db")
+    with isolated_snapshot("extended"):
         generate(args.output.resolve())

@@ -6,14 +6,15 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from scripts.paths import RECHECKS
 from backend.teacher_schema import archive_directory, compact_archive
 from backend.vault_reader import VAULT_REF, create_index
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("data/rechecks/archive"))
+    parser.add_argument("--output", type=Path, default=RECHECKS / "archive")
     opts = parser.parse_args()
     with zipfile.ZipFile(opts.archive) as z:
         if z.comment.decode("ascii") != VAULT_REF:

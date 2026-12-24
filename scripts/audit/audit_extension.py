@@ -4,20 +4,22 @@ import argparse
 import csv
 import io
 import json
-import os
-import tempfile
 from collections import Counter
 from pathlib import Path
 
+from backend.core.database import db_conn
+from backend.core.version_context import ACTIVE
+from scripts.paths import RECHECKS
+from scripts.snapshot import isolated_snapshot
 
-def experiment(tmp, out, full=True):
-    os.environ["NEV_DB_FILE"] = str(Path(tmp) / "trial.db")
-    from backend import main as m
+
+def experiment(out):
+    from backend.services import market_service as m
+    from backend.services.quality_service import get_data_quality
     from backend import spec_center as sc
     from backend.teacher_schema import dumpjson, writer
 
     out.mkdir(parents=True, exist_ok=True)
-    user = {"username": "隔离验收"}
     examples = [
         "星愿",
         "小米SU7",
@@ -32,10 +34,10 @@ def experiment(tmp, out, full=True):
     multirank = []
 
     def check(stage, mode):
-        token = m.ACTIVE.set(mode)
+        token = ACTIVE.set(mode)
         try:
             d = m.view()
-            data = m.data_quality()
+            data = get_data_quality()
             e = m.filtered_sales("新能源汽车")
             cutoff = d.month.max()
             current = d[d.month.eq(cutoff)]
@@ -43,7 +45,7 @@ def experiment(tmp, out, full=True):
             multi = d[d.duplicated(cols, keep=False)]
             if stage in ("清洗基线", "自动更新版"):
                 for key, part in multi.groupby(cols):
-                    if stage == "自动更新版" and key[2] <= m.RAW_SALES.month.max():
+                    if stage == "自动更新版" and key[2] <= m.get_raw_sales().month.max():
                         continue
                     multirank.append(
                         [
@@ -101,10 +103,10 @@ def experiment(tmp, out, full=True):
                 examples=series,
             )
         finally:
-            m.ACTIVE.reset(token)
+            ACTIVE.reset(token)
 
     results = {"清洗基线": check("清洗基线", "baseline")}
-    with m.db_conn() as c:
+    with db_conn() as c:
         stats = sc.summary(c)
         assert not c.execute(
             "select 1 from ev_snapshots where state='待审核'"
@@ -112,14 +114,14 @@ def experiment(tmp, out, full=True):
     counts = dict(applied=stats["active"], skipped=stats["issues"])
     results["自动更新版"] = check("自动更新版", "extended")
     assert results["清洗基线"] == check("复核", "baseline")
-    assert len(m.RAW_SALES) == 68641 and len(m.EXTENDED) == 71717
+    assert len(m.get_raw_sales()) == 68641 and len(m.get_extended_sales()) == 71717
     count = 0
     for row in csv.reader(
-        io.StringIO(sc.export(user=user).body.decode("gb18030"), newline="")
+        io.StringIO(sc.export_specs().decode("gb18030"), newline="")
     ):
         assert len(row) == 1689
         count += 1
-    assert count - 1 == len(m.SPECS) + m.APPROVED_SPEC_COUNT
+    assert count - 1 == len(m.get_specs_df()) + m.get_approved_spec_count()
     for f, head, rows in [
         (
             "示例车系逐月判定.csv",
@@ -156,12 +158,12 @@ def experiment(tmp, out, full=True):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path(__file__).resolve().parent / "data/rechecks/extension",
+        default=RECHECKS / "extension",
     )
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as tmp:
-        experiment(tmp, args.output)
+    with isolated_snapshot():
+        experiment(args.output)

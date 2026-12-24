@@ -6,7 +6,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 from backend.audit import ROOT
 from backend.oweidata import digest
-from capture_history import targets
+from scripts.capture.capture_history import targets
 
 BLUE = "eacac939fe85fd8913755ff4cc61f2e0b77f6187"
 VAN = "0281fddd7f0a8c17d79c5fe4cbba8711881dfcd6"

@@ -1,5 +1,6 @@
 """复核主表摘要、字段、编号及初始在售样本。"""
 
+import argparse
 import csv
 from collections import Counter
 
@@ -17,6 +18,7 @@ from backend.param_data import (
 from backend.teacher_schema import BASE_DIR
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__).parse_args()
     facts = load_json(BASE_DIR / "facts.json")["clean"]
     assert filehash(CSV) == filehash(BASE_DIR / CLEAN) == facts["sha256"]
     rows = read_clean()

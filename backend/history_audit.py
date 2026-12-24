@@ -17,6 +17,7 @@ from .teacher_schema import (
     HEAD,
     INDEX,
     ORIGINAL_SHA,
+    ROOT,
     compact,
     convert,
     dumpjson,
@@ -33,7 +34,7 @@ CODES = "EDLRBU"
 KEYCOLS = [INDEX[h] for h in KEYS]
 
 
-def package(src, out=BASE_DIR):
+def package(src, out=ROOT / "data/rechecks/full"):
     """压缩网页提取物。保留所有目录项、配置页矩阵、异常及摘要。"""
     out.mkdir(exist_ok=True, parents=True)
     if (src / "catalogue.json").is_file():
@@ -83,7 +84,11 @@ def full_name(v, idx):
 
 
 def audit(
-    src=BASE_DIR, out=BASE_DIR, progress=print, include_sample=True, reference=None
+    src=BASE_DIR,
+    out=ROOT / "data/rechecks/full",
+    progress=print,
+    include_sample=True,
+    reference=None,
 ):
     out.mkdir(parents=True, exist_ok=True)
     from .param_data import CSV

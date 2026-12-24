@@ -1,5 +1,6 @@
 """单文件报告只展示核验结论及清洗后的字段。"""
 
+import argparse
 import base64
 import csv
 import gzip
@@ -10,10 +11,11 @@ from .clean_specs import CLEAN
 from .full_catalog import read
 from .teacher_schema import BASE_DIR, HEAD, ROOT, compact
 
+REPORT_DIR = ROOT / "reports"
 REPORT = "00_全目录与历史年款核验.html"
 
 
-def report(data=BASE_DIR, target=ROOT / REPORT):
+def report(data=BASE_DIR, target=ROOT / "data/rechecks/full" / REPORT):
     chunks = []
     buf = []
 
@@ -40,8 +42,11 @@ def report(data=BASE_DIR, target=ROOT / REPORT):
         "<", r"\u003c"
     )
     template = Path(__file__).with_name("full_template.html").read_text(encoding="utf8")
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(template.replace("/*DATA*/", content), encoding="utf8")
 
 
 if __name__ == "__main__":
-    report()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=ROOT / "data/rechecks/full")
+    report(target=parser.parse_args().output / REPORT)

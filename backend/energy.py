@@ -1,11 +1,13 @@
 """依据车系、厂商、动力和可用月份作保守判定，日期缺失不能用年款倒推。"""
 
+import argparse
 import csv
 import re
 from collections import defaultdict
 from functools import lru_cache
+from pathlib import Path
 
-from .teacher_schema import BASE_DIR, EMPTY, jsonlines, key, safe, writer, year_series
+from .teacher_schema import BASE_DIR, ROOT, EMPTY, jsonlines, key, safe, writer, year_series
 
 
 def stamp(s):
@@ -19,7 +21,8 @@ def series_key(s):
     return key(year_series(str(s))[0])
 
 
-def compile_archive(out=BASE_DIR):
+def compile_archive(out=ROOT / "data/rechecks/energy"):
+    out.mkdir(exist_ok=True, parents=True)
     earliest = {}
     for path in ("archive_all.jsonl.gz", "archive.jsonl.gz"):
         for row in jsonlines(BASE_DIR / path):
@@ -197,4 +200,6 @@ def label(frame, specs, approved, resolve, with_archive=True, link_aliases=False
 
 
 if __name__ == "__main__":
-    compile_archive()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=ROOT / "data/rechecks/energy")
+    compile_archive(parser.parse_args().output)

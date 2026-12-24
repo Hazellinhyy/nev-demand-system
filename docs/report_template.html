@@ -13,7 +13,7 @@ input,button,select{background:#fff;border:1px solid #cdd9e2;padding:9px 14px;co
 .bar{display:block;background:#169687;height:8px;border-radius:8px}.flex2{display:grid;grid-template-columns:1.1fr 1fr;gap:24px}.val{color:#06776c;font-weight:bold}
 @media(max-width:860px){main{padding:12px}.cards{grid-template-columns:1fr 1fr;gap:8px}section,header{padding:17px}h1{font-size:24px}.cards article{padding:12px}.cards b{font-size:22px}.flex2{display:block}}
 @media print{body{background:white;font-size:12px}section,header,.cards article{break-inside:avoid;padding:12px;border:1px solid #bbb;color:black}header p,header small{color:#333}nav,.row{display:none}table{font-size:10px}td,th{white-space:normal;padding:3px}main{padding:0}.wrap{overflow:visible}#details{break-before:page}}
-</style><body><main><nav style="margin:0 0 14px"><a href="00_全目录与历史年款核验.html">查看第二张表 · 汽车之家参数核验 →</a></nav>
+</style><body><main><nav style="margin:0 0 14px"><a href="/*REPORTS*/00_全目录与历史年款核验.html">查看第二张表 · 汽车之家参数核验 →</a></nav>
 <header><small>新能源汽车市场需求预测系统　 /　 数据核验　 2026.12.22</small>
 <h1>车系月销量能否接续教师原表？</h1>
 <p>公开榜单完整采集了 10 月 629 条、5 月 609 条。5 月各排名销量完全相同，部分车型、厂商和价格存在差异。原始对比保留原值。两个分析版本均应用历史核验和五月校正。</p></header>
@@ -27,7 +27,7 @@ input,button,select{background:#fff;border:1px solid #cdd9e2;padding:9px 14px;co
 <p>Playwright 在无登录、无 API Key 的 Chromium 会话中，选择<a href="https://www.oweidata.com/carall" target="_blank" rel="noopener">鸥维所有车型销量排行榜</a>的年份、月份，逐页使用 GO 控件并校验当前页、行内年月、起止排名、页数与总条数。以下数字覆盖榜单内全部动力类型。销量合计按原排名相加。</p>
 <div class="wrap"><table><thead><tr><th>月份</th><th>页数</th><th>排名记录</th><th>销量合计（辆）</th><th>相对规模</th><th>用途</th><th>原始快照</th></tr></thead><tbody id="months"></tbody></table></div>
 <p class="muted" id="coverage"></p>
-<nav><a href="evidence/increment.csv">查看原始增量 CSV</a><a href="evidence/pages.csv">逐页采集记录</a><a href="evidence/screenshots/oct.webp">10 月截图</a><a href="evidence/screenshots/may.webp">5 月截图</a><a href="evidence/screenshots/source.webp">网站来源说明</a></nav>
+<nav><a href="/*ROOT*/evidence/increment.csv">查看原始增量 CSV</a><a href="/*ROOT*/evidence/pages.csv">逐页采集记录</a><a href="/*ROOT*/evidence/screenshots/oct.webp">10 月截图</a><a href="/*ROOT*/evidence/screenshots/may.webp">5 月截图</a><a href="/*ROOT*/evidence/screenshots/source.webp">网站来源说明</a></nav>
 </section>
 <section><h2>02　同一销量下的区别</h2>
 <div class="flex2"><div>
@@ -38,7 +38,7 @@ input,button,select{background:#fff;border:1px solid #cdd9e2;padding:9px 14px;co
 <p>第 2 名 Model Y 的售价上限由原表的 31.35 万元变为网页的 36.90 万元。两边销量均为 28,911 辆。</p>
 </div></div>
 <p class="alert">原表第 600、603 名都是大众ID.7 VIZZION，各 1 辆。网页中该车仅有一条，另有比亚迪e2 一条，销量也为 1 辆。修订后两款车各 1 辆。14 组名称采用网页标记，其余按同销量组对齐。修订后 541 行七列相同，另有 68 行保留历史报价。</p>
-<nav><a href="2026年5月销量_84条差异核验.html">84 行判定与修订后去向</a><a href="evidence/comparison_rank.csv">609 行逐排名对比</a><a href="evidence/comparison_model.csv">按车型匹配与两侧未匹配清单</a><a href="evidence/history.csv">137 个月的内部核查</a></nav></section>
+<nav><a href="/*REPORTS*/2026年5月销量_84条差异核验.html">84 行判定与修订后去向</a><a href="/*ROOT*/evidence/comparison_rank.csv">609 行逐排名对比</a><a href="/*ROOT*/evidence/comparison_model.csv">按车型匹配与两侧未匹配清单</a><a href="/*ROOT*/evidence/history.csv">137 个月的内部核查</a></nav></section>
 <section id="details"><h2>03　原始差异明细查询</h2>
 <div class="row"><select id="mode" aria-label="明细类型"><option value="diff">按排名 · 仅看差异</option><option value="all">按排名 · 全部</option><option value="open">按车型 · 两侧未配对</option><option value="moved">按车型 · 同销量调序</option></select><input id="search" placeholder="输入车型、厂商或排名"><span id="hits"></span></div>
 <div class="wrap"><table><thead><tr><th>原排名</th><th>网页排名</th><th>原车型 / 厂商</th><th>网页车型 / 厂商</th><th>原表 / 网页销量</th><th>售价区间（万元）</th><th>核对结果</th></tr></thead><tbody id="rows"></tbody></table></div>
@@ -49,15 +49,15 @@ input,button,select{background:#fff;border:1px solid #cdd9e2;padding:9px 14px;co
 <div class="wrap"><table><thead><tr><th>模型</th><th>留出 MAE</th><th>留出 RMSE</th><th>留出 MAPE</th><th>样本外 RMSE</th><th>状态</th></tr></thead><tbody id="models"></tbody></table></div>
 <p id="result"></p>
 <div class="wrap"><table><thead><tr><th>月份</th><th>预测销量</th><th>网页销量</th><th>预测 − 网页</th><th>绝对误差</th></tr></thead><tbody id="actual"></tbody></table></div>
-<p class="muted">误差单位为辆，MAPE 为百分比。留出期使用未取整预测评估，样本外使用系统导出的整数预测。本次固定实验中，网页数据只作独立检验。结果为事后回测，不能据此推断全国需求或未来准确率。</p>
-<nav><a href="evidence/benchmark.json">查看模型输出和版本</a><a href="evidence/summary.json">查看销量及清洗参数摘要</a></nav>
+<p class="muted">误差单位为辆，MAPE 为百分比。留出期使用未取整预测评估，样本外使用系统导出的整数预测。此处展示随包保存的历史实验，网页数据只作独立检验。不同运行环境可能影响拟合收敛和模型排序。结果为事后回测，不能据此推断全国需求或未来准确率。</p>
+<nav><a href="/*ROOT*/evidence/benchmark.json">查看模型输出和版本</a><a href="/*ROOT*/evidence/summary.json">查看销量及清洗参数摘要</a></nav>
 </section>
 <section><h2>05　数据边界</h2>
-<p>另核验 36 个月的 53 组记录。42 组补齐同销量车型，11 组按两种编号分列。鸥维直接可读 5 个月，另 31 个月采用公开存档等资料。<a href="历史销量_53组逐月核验.html">查看处理依据</a></p>
-<p>2015 至 2016 年的 45 条销量高值已修正 37 条、剔除 8 条。同车其余 77 条中，修正 40 条、剔除 3 条、34 条一致。另查江南 TT 21 条，修正 9 条，12 条相符。缺失销量未补零。<a href="历史销量_45条高值核验.html">查看逐车来源和修订依据</a></p>
+<p>另核验 36 个月的 53 组记录。42 组补齐同销量车型，11 组按两种编号分列。鸥维直接可读 5 个月，另 31 个月采用公开存档等资料。<a href="/*REPORTS*/历史销量_53组逐月核验.html">查看处理依据</a></p>
+<p>2015 至 2016 年的 45 条销量高值已修正 37 条、剔除 8 条。同车其余 77 条中，修正 40 条、剔除 3 条、34 条一致。另查江南 TT 21 条，修正 9 条，12 条相符。缺失销量未补零。<a href="/*REPORTS*/历史销量_45条高值核验.html">查看逐车来源和修订依据</a></p>
 <p>教师工作簿包含 2015 年 1 月至 2026 年 5 月的 137 张月表，逐行核对均与汇总表相符。68,678 行中有 26 行缺失车型，另有 11 行销量异常且缺乏可靠月值，建模保留 68,641 行。车型清洗主表有 9,851 条配置，按车系、厂商和月份关联后有 45,681 行销量可以归类，覆盖率 66.55%。无法匹配的记录不推定为新能源。</p>
 <p>鸥维是本次网页数据的直接发布方。网站列示的上游机构不足以证明教师原表的具体来源，也无法据此判断采用零售、批发或上牌口径。教师销量工作簿保持不变，网页增量通过程序校验后直接写入自动更新版。</p>
-<nav><a href="data/raw/monthly_vehicle_sales.xlsx">教师原始工作簿</a><a href="data/raw/autohome_vehicle_specs.csv">汽车之家清洗主表</a><a href="START_HERE_CN.txt">系统启动说明</a></nav></section>
+<nav><a href="/*ROOT*/data/raw/monthly_vehicle_sales.xlsx">教师原始工作簿</a><a href="/*ROOT*/data/raw/autohome_vehicle_specs.csv">汽车之家清洗主表</a><a href="/*ROOT*/START_HERE_CN.txt">系统启动说明</a></nav></section>
 </main>
 <script>
 const d=/*DATA*/null;
@@ -72,7 +72,7 @@ for(let s of d.months){
  const tr=row('months',[s.month,s.pages,s.complete?s.count+' / '+s.total:'未取得完整榜单',s.complete?f(s.sales):'—','',!s.complete?'未纳入':s.month==='2026-05'?'重叠核验':'校验入库','']);
  if(s.complete)tr.cells[4].innerHTML='<i class="bar" style="width:'+Math.round(s.sales/Math.max(...d.months.map(v=>v.sales))*100)+'%"></i>';
  tr.cells[6].textContent='';
- for(const ext of s.complete?['csv','json']:['json']){let a=document.createElement('a');a.href='evidence/live/'+s.month+'.'+ext;a.textContent=ext.toUpperCase()+'　';tr.cells[6].append(a)}
+ for(const ext of s.complete?['csv','json']:['json']){let a=document.createElement('a');a.href='/*ROOT*/evidence/live/'+s.month+'.'+ext;a.textContent=ext.toUpperCase()+'　';tr.cells[6].append(a)}
 }
 $('coverage').textContent='共校验 '+d.pageTotal+' 页，5 月之后完整采集 '+f(d.newRows)+' 条增量。'+d.months.filter(x=>!x.complete).map(s=>s.month+' 的网页显示 0 条记录，无法判定全国实际销量。该月未入库。').join('');
 let page=0;

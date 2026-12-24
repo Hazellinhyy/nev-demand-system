@@ -1,17 +1,24 @@
 """复现实验。只用教师历史拟合，网页销量始终在训练外按月评价。"""
 
+import argparse
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 import numpy as np
 
-from backend import main
 from backend.audit import BUNDLE, check_source, load_json
+from backend.domain.forecasting import _metrics
 from backend.history_clean import clean_month
 from backend.oweidata import save_json
+from scripts.paths import RECHECKS
+from scripts.snapshot import isolated_snapshot
 
 
-def run():
-    obj = main.compare_models("Model Y", 5, "新能源汽车")
+def run(out):
+    from backend.services.experiment_service import run_compare_models
+
+    out.mkdir(parents=True, exist_ok=True)
+    obj = run_compare_models("Model Y", 5, "新能源汽车")
     assert obj["history_labels"][-1] == "2026-05"
     # 评估数据严禁送回模型选择或再拟合
     holdout = []
@@ -29,7 +36,7 @@ def run():
     obj["external_observations"] = holdout
     for model in obj["results"]:
         if model["forecast"]:
-            model["external"] = main._metrics(
+            model["external"] = _metrics(
                 np.array(holdout, float), np.array(model["forecast"], float)
             )
     obj["libraries"] = {}
@@ -46,7 +53,7 @@ def run():
             obj["libraries"][package] = version(package)
         except PackageNotFoundError:
             pass
-    save_json(BUNDLE.parent / "benchmark.json", obj)
+    save_json(out / "benchmark.json", obj)
     print(obj["best_by_rmse"], holdout)
     print(
         [
@@ -57,4 +64,8 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=RECHECKS / "benchmark")
+    args = parser.parse_args()
+    with isolated_snapshot():
+        run(args.output)

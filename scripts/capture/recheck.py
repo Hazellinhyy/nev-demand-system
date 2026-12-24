@@ -1,10 +1,12 @@
-"""从应用目录运行 python recheck.py ，结果仅写入 data/rechecks。"""
+"""重新采集鸥维月榜，核验 10 月及 5 月数据。"""
 
+import argparse
 import sys
 from datetime import datetime
 from pathlib import Path
 
 from backend.audit import acceptance, compare, comparison_csv, csv_data, stats
+from scripts.paths import RECHECKS
 from backend.oweidata import CST, FIELDS, TARGETS, collect, save_json
 
 
@@ -43,10 +45,9 @@ def run(folder):
 
 
 if __name__ == "__main__":
-    verdict = run(
-        Path(__file__).resolve().parent
-        / "data"
-        / "rechecks"
-        / datetime.now(CST).strftime("%Y%m%d-%H%M%S")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output", type=Path, default=RECHECKS / datetime.now(CST).strftime("%Y%m%d-%H%M%S")
     )
+    verdict = run(parser.parse_args().output)
     sys.exit(0 if verdict["exact_pass"] else (2 if verdict["passed"] else 1))

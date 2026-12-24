@@ -28,25 +28,34 @@ python3 start.py --profile demo
 
 - 在[演示首页](http://127.0.0.1:8002/)或 [Vue 入口](http://127.0.0.1:8002/web/)查看市场与数据质量。新库首位注册用户为管理员，后续用户默认为查看者。管理员可在「用户与权限」分配分析员角色。
 - 进入「多模型对比」或「教师数据与需求预测」保存实验，在「报告中心」按编号导出和重跑。管理员可在「任务与运行监控」查看快照与配置更新计划。
-- 同一服务还提供[旧版页面](http://127.0.0.1:8002/legacy)和[接口文档](http://127.0.0.1:8002/docs)。另开终端运行 `python3 start.py health --profile demo` 查看状态，运行 `python3 start.py stop --profile demo` 正常停服。
+- 同一服务还提供[接口文档](http://127.0.0.1:8002/docs)。另开终端运行 `python3 start.py health --profile demo` 查看状态，运行 `python3 start.py stop --profile demo` 正常停服。
 - 日常使用可省略 `--profile demo`，默认访问 [8000 端口](http://127.0.0.1:8000/)。macOS 双击 `run_mac.command`，Windows 双击 `run_windows.bat`，Linux 执行 `bash run_mac_linux.sh`。检查、备份与停服须使用同一环境。
 - 离线查阅请在本机双击[打开即看.html](打开即看.html)。五份[专题报告](reports/)与[结果数据](结果数据/)是随包快照，后续数据请从系统导出。
+
+启动时检查 `web/dist/index.html`、Vite 构建清单、入口和各页面的脚本与样式。遇到资源缺失或为空，优先重新取得相同版本的完整交付包。开发者可在 `web/` 下依次运行 `npm ci` 和 `npm run build`，然后返回根目录重新检查并启动。打包时包含 `web/dist/.vite/manifest.json`。
 
 ## 开发与测试
 
 激活虚拟环境，macOS 和 Linux 运行 `source .venv/bin/activate`，Windows 命令提示符运行 `.venv\Scripts\activate.bat`。前端重建需要 Node.js 20.19+ 或 22.12+ 和 npm。浏览器测试默认使用本机 Chrome，也可按[前端说明](web/README.md)指定 Chromium 或 Edge。
 
 ```sh
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements-dev.txt -r requirements-optional.txt
+python -m pip check
+python -m playwright install chromium
+python -m ruff check backend scripts tests web/tests start.py
+python -m ruff format --check backend scripts tests web/tests start.py
 python -m compileall -q backend
 python -m pytest --collect-only -q
 python -m pytest -q
 cd web
 npm ci
+npm run lint
+npm run format:check
 npm run build
 cd ..
-python web/tests/browser_vue.py
-python web/tests/browser_research.py
+python web/tests/browser_vue.py --channel chromium
+python web/tests/browser_research.py --channel chromium
+python web/tests/browser_concurrency.py --channel chromium
 ```
 
 ## 文档

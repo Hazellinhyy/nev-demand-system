@@ -20,16 +20,15 @@
 
 | 浏览器入口 | 页面或资源 | 权限 |
 |---|---|---|
-| `/` | 应用启动时存在 `web/dist/index.html` 则优先返回 Vue 首页，否则返回旧版首页 | 公开 |
-| `/legacy`、`/static/{path}` | 旧版首页和 `frontend/` 下静态资源 | 公开 |
-| `/web/`、`/web/{path}` | 已构建的 Vue 首页及资源。构建完成后需重新启动未挂载该目录的服务 | 公开 |
+| `/` | 与 `/web/` 共用同一份 Vue 首页，入口响应禁用直接缓存复用 | 公开 |
+| `/web/`、`/web/{path}` | Vue 首页与构建产物，缺失的资源返回 404 | 公开 |
 | `/docs`、`/docs/oauth2-redirect`、`/redoc`、`/openapi.json` | FastAPI 交互文档、授权跳转、参考文档、接口描述 | 公开 |
 | `#/`、`#/analysis`、`#/quality` | 市场总览、市场分析、数据质量。`#/overview` 重定向到首页 | 公开 |
 | `#/reports`、`#/reports?id={run_id}` | 报告中心、按实验编号打开详情、算法目录 | 登录 |
 | `#/forecast`、`#/compare`、`#/research`、`#/datasets` | 销量预测、多模型对比、教师数据与需求预测、数据资产 | 分析 |
 | `#/updates`、`#/history`、`#/users` | 任务与运行监控、历史年款核验、用户与权限 | 管理 |
 
-Vue 的 `#` 片段由浏览器解析。旧版对比页 `/legacy#compare` 可跳转到 `/web/#/reports?id=123`，页面再请求 `GET /api/forecast-runs/123`。页面权限由 `web/src/router/index.ts` 控制，后端每次请求独立校验。
+Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#/reports?id=123`，页面再请求 `GET /api/forecast-runs/123`。页面权限由 `web/src/router/index.ts` 控制，后端每次请求独立校验。
 
 ## 市场与数据质量
 
@@ -101,8 +100,8 @@ Vue 的 `#` 片段由浏览器解析。旧版对比页 `/legacy#compare` 可跳�
 |---|---|---|---|---|---|
 | `GET` | `/api/update-center/summary` | 管理 | 无 | `config, parameters, gate, source, items, jobs, next_capture, policy, busy, current, versions`，兼容新字段 `snapshots, runs, october, may, autohome` | 任务与运行监控、历史年款核验 |
 | `GET` | `/api/update-center/system-status` | 管理 | 无 | `api_health, sqlite_connected, schema_version, disk_free_bytes, backup_count, latest_backup, busy, scheduler, active_data_version, recent_tasks, recent_errors` | 任务与运行监控 |
-| `GET` | `/api/update-center/tasks/{task_id}` | 管理 | 任务编号 | `task, related_snapshots, retry_attempts_logged, retry_logs, supported_actions` | 任务与运行监控、历史年款核验 |
-| `POST` | `/api/update-center/tasks/{task_id}/retry` | 管理 | 历史任务编号 | `id, kind, retried_from`。创建新任务，原任务运行中返回 `409` | 任务与运行监控、历史年款核验 |
+| `GET` | `/api/update-center/tasks/{task_id}` | 管理 | 任务编号 | `task, related_snapshots, related_spec_pages, retry_attempts_logged, retry_logs, supported_actions` | 任务与运行监控、历史年款核验 |
+| `POST` | `/api/update-center/tasks/{task_id}/retry` | 管理 | 历史任务编号 | `id, kind, retried_from`。沿用原参数并新建关联任务，原任务运行中或缺少关键重放依据时返回 `409` | 任务与运行监控、历史年款核验 |
 | `POST` | `/api/update-center/run/{kind}` | 管理 | `kind` 取 `verify, next, both, specs, catalog, sweep, full, transfer` 之一。可选 `sid` 仅供 `specs`，`limit=8`，范围 1–50 | `id`，已有运行任务时返回 `409` | 任务与运行监控、历史年款核验 |
 | `POST` | `/api/update-center/stop-sweep` | 管理 | 无 | `message`。请求在当前页面完成后停止，无可停止的批次时返回 `409` | 任务与运行监控、历史年款核验 |
 | `PATCH` | `/api/update-center/schedule` | 管理 | JSON `enabled` 布尔值、`hours` 整数，范围 24–8760 | `enabled, hours, next_run_iso` | 任务与运行监控 |

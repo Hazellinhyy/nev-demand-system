@@ -1,4 +1,4 @@
-"""研究页只读浏览、服务端计算及冻结输入重跑。"""
+"""研究档案概览、月度证据对齐及实验输入冻结。"""
 
 from __future__ import annotations
 
@@ -7,14 +7,12 @@ from fastapi import HTTPException
 from ..core.version_context import get_active_version
 from ..domain.research import (
     POWER,
-    rolling_analysis,
-    battery_analysis,
     battery_cutoffs,
     battery_conflict,
 )
 from ..repositories.research_repository import releases
 from ..schemas.research import Battery, Rolling
-from .experiment_service import save_research_snapshot
+from .experiment_service import evaluate_research
 from .market_service import data_label, get_spec_rev
 from .research_assets import (
     battery_months,
@@ -87,34 +85,6 @@ def research_overview(user: dict, release_id: int | None = None) -> dict:
     )
 
 
-def _evaluate(kind: str, inputs: dict) -> dict:
-    analysis = rolling_analysis if kind == "rolling" else battery_analysis
-    try:
-        result = analysis(inputs)
-    except (ValueError, ArithmeticError) as ex:
-        raise HTTPException(422, "研究输入校验失败。" + str(ex)[:200]) from ex
-    return dict(
-        result,
-        inputs=inputs,
-        version=inputs["version"],
-        version_key=inputs["version_key"],
-        spec_revision=inputs["spec_revision"],
-    )
-
-
-def _save(user: dict, kind: str, result: dict, parent_id: int | None = None) -> int:
-    return save_research_snapshot(
-        user, kind, result["vehicle"] + " · " + result["algorithm"], result, parent_id
-    )
-
-
-def rerun_research_snapshot(user: dict, kind: str, result: dict, parent_id: int) -> int:
-    inputs = result.get("inputs")
-    if not inputs or inputs.get("schema") != 1:
-        raise HTTPException(409, "原始研究输入不完整，无法重跑")
-    return _save(user, kind, _evaluate(kind, inputs), parent_id)
-
-
 def run_research(user: dict, kind: str, params: Rolling | Battery) -> dict:
     book = next(
         (b for b in books_for(user) if b["key"] == params.book and b["kind"] == kind),
@@ -164,6 +134,5 @@ def run_research(user: dict, kind: str, params: Rolling | Battery) -> dict:
             change=params.change,
             vehicles=vehicle_ranges(cutoff),
         )
-    result = _evaluate(kind, inputs)
-    rid = _save(user, kind, result) if params.save else None
-    return {"id": rid, **{k: v for k, v in result.items() if k != "inputs"}}
+    result, rid = evaluate_research(user, kind, inputs, save=params.save)
+    return {"id": rid, **result}

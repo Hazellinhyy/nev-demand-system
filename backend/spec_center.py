@@ -1,18 +1,16 @@
 """参数更新、自动校验与合并导出。历史对照只读，只有符合要求的在售配置可更新。"""
 
+import hashlib
 import json
 import threading
 from collections import Counter
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-from fastapi import Depends, HTTPException
-from fastapi.responses import Response
+from fastapi import HTTPException
 
 from . import autohome as ah
-from . import main as m
-from .api.dependencies import require_admin
-from .app import app as api
+from .core.database import db_conn
 from .oweidata import CST, digest, now
 from .param_data import (
     HEAD,
@@ -24,15 +22,16 @@ from .param_data import (
     load_fixture,
     project,
 )
+from .repositories import spec_repository as specs
+from .repositories.snapshot_repository import (
+    get_active_autohome_specs as active,
+    latest_sales_rows,
+)
+from .services import market_service as market
+from .teacher_schema import BASE_DIR, compact, jsonlines
 
-ROOT = "/api/update-center/autohome"
-ADMIN = Depends(require_admin)
 LIMIT = 8
 STOP_SWEEP = threading.Event()
-
-
-def encode(v):
-    return json.dumps(v, ensure_ascii=False, separators=(",", ":"))
 
 
 def shape(data):
@@ -49,7 +48,7 @@ def shape(data):
         counts["主表同款"],
         counts["字段缺失"] + counts["身份冲突"] + counts["主表重名"],
         digest(sorted([i["fingerprint"] for i in items])),
-        encode(data),
+        compact(data),
     )
 
 
@@ -62,15 +61,8 @@ def index_catalogue(c, parts):
     catalog = catalog_map(parts)
     if not catalog:
         raise ValueError("目录为空，不替换上次记录")
-    c.executemany(
-        """INSERT INTO ah_catalog(sid,name,brand,maker,price) VALUES(?,?,?,?,?)
-        ON CONFLICT(sid) DO UPDATE SET name=excluded.name,brand=excluded.brand,
-        maker=excluded.maker,price=excluded.price""",
-        catalog.values(),
-    )
-    c.execute(
-        "UPDATE ah_meta SET synced=?", (max(d["at"] for d in parts if d["rows"]),)
-    )
+    synced = max(d["at"] for d in parts if d["rows"])
+    specs.upsert_catalog(c, catalog.values(), synced)
     return len(catalog)
 
 
@@ -99,9 +91,7 @@ def accept_page(c, idx, pg):
                 code + " " + (status if status != "新增候选" else "身份重复")
             )
             continue
-        conflict = c.execute(
-            "SELECT * FROM ah_active WHERE specid=? OR identity=?", (code, ident)
-        ).fetchall()
+        conflict = specs.matching_specs(c, code, ident)
         if any(
             z["specid"] != code
             or z["sid"] != rec["series_id"]
@@ -114,10 +104,7 @@ def accept_page(c, idx, pg):
         ):
             problems.append(code + " 已有记录身份不符")
             continue
-        c.execute(
-            """INSERT INTO ah_active VALUES(?,?,?,?,?) ON CONFLICT(specid) DO UPDATE SET record=excluded.record,ref=excluded.ref""",
-            (code, rec["series_id"], ident, encode(rec), idx),
-        )
+        specs.save_spec(c, code, rec["series_id"], ident, compact(rec), idx)
         applied += 1
     status = (
         ("部分入库" if applied else "异常隔离")
@@ -127,51 +114,28 @@ def accept_page(c, idx, pg):
     note = f"入库 {applied}，主表同款 {same}，异常 {len(problems)}" + (
         "。" + "、".join(problems) if problems else ""
     )
-    c.execute(
-        "UPDATE ah_pages SET status=?,added=?,issue=?,matched=?,reviewer='系统自动校验',reviewed=?,note=? WHERE id=?",
-        (status, applied, len(problems), same, now(), note, idx),
-    )
+    specs.review_page(c, idx, status, applied, len(problems), same, now(), note)
     return applied
 
 
 def stage(c, values, actor):
     sid, name, ts, count, new, same, issue, checksum, body = values
-    last = c.execute(
-        "SELECT ts,fingerprint FROM ah_pages WHERE sid=? ORDER BY id DESC LIMIT 1",
-        (sid,),
-    ).fetchone()
+    last = specs.latest_page(c, sid)
     if last and last["ts"] > ts:
         return 0
-    c.execute("UPDATE ah_catalog SET checked=?,problem=NULL WHERE sid=?", (ts, sid))
+    specs.mark_checked(c, sid, ts)
     if last and last["fingerprint"] == checksum:
         return 0
     page = json.loads(body)
     if page["series_id"] != sid or page["name"] != name:
         raise ValueError("快照车系不符")
-    idx = c.execute(
-        """INSERT INTO ah_pages(sid,name,ts,n,added,matched,issue,fingerprint,body,actor,status)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-        (*values, actor, "校验中"),
-    ).lastrowid
+    idx = specs.add_page(c, values, actor)
     accept_page(c, idx, page)
     return 1
 
 
 def initialize(c):
-    c.executescript("""
-      CREATE TABLE IF NOT EXISTS ah_catalog(sid TEXT PRIMARY KEY,name TEXT,brand TEXT,maker TEXT,price TEXT,checked TEXT,problem TEXT);
-      CREATE TABLE IF NOT EXISTS ah_pages(id INTEGER PRIMARY KEY,sid TEXT,name TEXT,ts TEXT,n INTEGER,added INTEGER,
-        matched INTEGER,issue INTEGER,fingerprint TEXT,body TEXT,actor TEXT,status TEXT,reviewer TEXT,reviewed TEXT,note TEXT);
-      CREATE INDEX IF NOT EXISTS ah_page_idx ON ah_pages(sid,id);
-      CREATE TABLE IF NOT EXISTS ah_active(specid TEXT PRIMARY KEY,sid TEXT,identity TEXT UNIQUE,record TEXT,ref INTEGER);
-      CREATE TABLE IF NOT EXISTS ah_meta(id INTEGER PRIMARY KEY,synced TEXT,seeded INTEGER);
-      INSERT OR IGNORE INTO ah_meta VALUES(1,'',0);
-    """)
-    seed = c.execute("SELECT seeded FROM ah_meta").fetchone()[0]
-    if seed < 2:
-        from .teacher_schema import BASE_DIR, jsonlines
-        import hashlib
-
+    if specs.seed_version(c) < 2:
         data = BASE_DIR / "在售配置快照.jsonl.gz"
         if (
             hashlib.sha256(data.read_bytes()).hexdigest()
@@ -190,64 +154,25 @@ def initialize(c):
                 values = prior
             else:
                 values = shape(pg)
-            c.execute(
-                "INSERT OR IGNORE INTO ah_catalog(sid,name,brand,maker,price) VALUES(?,?,?,?,?)",
-                (sid, values[1], "", "", ""),
-            )
+            specs.ensure_catalog_entry(c, sid, values[1])
             stage(c, values, "随包实测")
         for values in daily.values():
             stage(c, values, "随包实测")
-        for row in c.execute(
-            "SELECT id,body FROM ah_pages WHERE status='待审核' AND id IN (SELECT MAX(id) FROM ah_pages GROUP BY sid)"
-        ).fetchall():
+        for row in specs.pending_pages(c):
             accept_page(c, row[0], json.loads(row[1]))
-        for item in load_fixture("ui_check")["failed"]:
-            c.execute(
-                "UPDATE ah_catalog SET checked=?,problem=? WHERE sid=? AND checked IS NULL",
-                (item["checked"], item["problem"], item["sid"]),
-            )
-        c.execute("UPDATE ah_meta SET seeded=2")
-
-
-def active(c):
-    return [
-        json.loads(r[0])
-        for r in c.execute("SELECT record FROM ah_active ORDER BY specid")
-    ]
-
-
-def latest(c):
-    return [
-        dict(r)
-        for r in c.execute("""SELECT p.id,p.sid,p.name,p.ts,p.n,p.added,p.matched,p.issue,
-           p.actor,p.status,p.reviewer,p.reviewed,p.note,c.checked,c.problem FROM ah_pages p
-           LEFT JOIN ah_catalog c ON c.sid=p.sid
-           WHERE p.id IN (SELECT MAX(id) FROM ah_pages GROUP BY sid) ORDER BY p.id DESC""")
-    ]
+        specs.finish_seed(c, load_fixture("ui_check")["failed"])
 
 
 def summary(c):
-    entries = latest(c)
-    total, candidates = c.execute(
-        "SELECT COUNT(*),SUM(price LIKE '%万%') FROM ah_catalog"
-    ).fetchone()
+    entries = specs.latest_pages(c)
     return dict(
+        **specs.catalog_stats(c),
         items=entries,
-        catalog=total,
-        priced=candidates,
         columns=len(HEAD),
-        active=c.execute("SELECT COUNT(*) FROM ah_active").fetchone()[0],
-        last_catalog=c.execute("SELECT synced FROM ah_meta").fetchone()[0],
         rows=sum(x["n"] for x in entries),
         sweep_count=len(plan(c, None, None, datetime.now(CST) - timedelta(days=1))),
         issues=sum(x["issue"] for x in entries),
         checked=len(entries),
-        errors=[
-            dict(x)
-            for x in c.execute(
-                "SELECT sid,name,problem,checked FROM ah_catalog WHERE problem IS NOT NULL ORDER BY checked DESC LIMIT 12"
-            )
-        ],
     )
 
 
@@ -255,13 +180,10 @@ def plan(c, limit, sid, skip_since=None):
     if sid:
         return [str(sid)]
     # 优先处理最新榜单中的车型，再覆盖教师表，最后覆盖其余有公开指导价的车系。
-    rank = c.execute(
-        "SELECT body FROM ev_snapshots WHERE state IN ('已入库','已审核') ORDER BY month DESC,id DESC LIMIT 1"
-    ).fetchone()
-    ranking = {key(r[2]): r[1] for r in json.loads(rank[0])["rows"]} if rank else {}
-    old = {key(v) for v in m.SPECS.base_name}
+    ranking = {key(r[2]): r[1] for r in latest_sales_rows(c)}
+    old = {key(v) for v in market.SPECS.base_name}
     pool = []
-    for r in c.execute("SELECT * FROM ah_catalog"):
+    for r in specs.catalog_entries(c):
         name = key(r["name"])
         if "万" not in r["price"] and name not in ranking:
             continue
@@ -283,8 +205,8 @@ def plan(c, limit, sid, skip_since=None):
 
 
 def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False):
-    with m.db_conn() as c:
-        last = c.execute("SELECT synced FROM ah_meta").fetchone()[0]
+    with db_conn() as c:
+        last = specs.last_sync(c)
     with ah.session() as page:
         if catalog_only or (
             not sid
@@ -295,7 +217,7 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False):
             )
             if len(parts) != 26 or any(not p["rows"] for p in parts):
                 raise RuntimeError("目录未能完整读取，保留上次目录。可指定车系重试。")
-            with m.db_conn() as c:
+            with db_conn() as c:
                 total = index_catalogue(c, parts)
             if catalog_only:
                 return (
@@ -303,7 +225,7 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False):
                     f"汽车之家目录已同步 {total} 个车系编号，参数需逐批核验。",
                 )
         sweep = limit is None
-        with m.db_conn() as c:
+        with db_conn() as c:
             targets = plan(
                 c, limit, sid, datetime.now(CST) - timedelta(days=1) if sweep else None
             )
@@ -330,17 +252,14 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False):
                 if str(capture["series_id"]) != str(target):
                     raise ValueError("返回车系与请求不符")
                 values = shape(capture)
-                with m.db_conn() as c:
+                with db_conn() as c:
                     changed += stage(c, values, actor)
                 quantity += len(capture["specs"])
                 consecutive = 0
             except Exception as exc:
                 last_error = str(exc).partition("\n")[0][:140]
-                with m.db_conn() as c:
-                    c.execute(
-                        "UPDATE ah_catalog SET checked=?,problem=? WHERE sid=?",
-                        (now(), last_error, target),
-                    )
+                with db_conn() as c:
+                    specs.mark_checked(c, target, now(), last_error)
                 failed += 1
                 consecutive += 1
                 if isinstance(exc, ah.Restricted) or consecutive >= 3:
@@ -361,40 +280,24 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False):
     return state, message
 
 
-@api.get(ROOT + "/search")
-def find(q: str = "", user=ADMIN):
-    with m.db_conn() as c:
-        expr = "%" + q.strip()[:60] + "%"
-        return [
-            dict(r)
-            for r in c.execute(
-                """SELECT sid,name,brand,maker,price FROM ah_catalog
-                 WHERE name LIKE ? OR sid=? OR brand LIKE ? ORDER BY (sid=?) DESC,(name=?) DESC,(price!='') DESC,sid DESC LIMIT 40""",
-                (expr, q, expr, q, q),
-            )
-        ]
+def search_catalog(q: str):
+    with db_conn() as c:
+        return specs.search_catalog(c, q)
 
 
 def page_for(c, idx):
-    row = c.execute("SELECT * FROM ah_pages WHERE id=?", (idx,)).fetchone()
+    row = specs.page_by_id(c, idx)
     if row is None:
         raise HTTPException(404, "配置快照不存在")
     return row, json.loads(row["body"])
 
 
-@api.get(ROOT + "/summary")
-def autohome_summary_paged(
-    q: str = "",
-    status: str = "",
-    page: int = 1,
-    size: int = 12,
-    user=ADMIN,
-):
+def paged_summary(q: str, status: str, page: int, size: int):
     page = max(1, int(page))
     size = max(1, min(100, int(size)))
-    with m.db_conn() as c:
-        s = summary(c)
-    all_items = s.get("items", [])
+    with db_conn() as c:
+        all_items = specs.latest_pages(c)
+        approved = specs.active_count(c)
     q_clean = q.strip().lower()
     filtered = [
         x
@@ -420,14 +323,13 @@ def autohome_summary_paged(
         "page": page,
         "size": size,
         "filtered": len(filtered),
-        "approved_specs": s.get("active", 0),
+        "approved_specs": approved,
         "items": page_items,
     }
 
 
-@api.get(ROOT + "/pages/{idx}")
-def show(idx: int, user=ADMIN):
-    with m.db_conn() as c:
+def page_detail(idx: int):
+    with db_conn() as c:
         row, pg = page_for(c, idx)
     items = [{**r, "result": compare_row(r)} for r in project(pg)]
     return dict(
@@ -448,32 +350,15 @@ def show(idx: int, user=ADMIN):
     )
 
 
-@api.get(ROOT + "/export")
-def export(
-    scope: str = "validated",
-    idx: int = 0,
-    page_id: int = 0,
-    user=ADMIN,
-):
-    target_idx = idx or page_id
-    with m.db_conn() as c:
+def export_specs(scope: str = "validated", idx: int = 0) -> bytes:
+    with db_conn() as c:
         if scope == "page":
-            _, pg = page_for(c, target_idx)
+            _, pg = page_for(c, idx)
             rows = list(project(pg))
         elif scope in ("approved", "validated"):
             rows = active(c)
         elif scope == "captured":
-            rows = [
-                i
-                for r in c.execute(
-                    "SELECT body FROM ah_pages WHERE id IN (SELECT MAX(id) FROM ah_pages GROUP BY sid) ORDER BY id"
-                )
-                for i in project(json.loads(r[0]))
-            ]
+            rows = [item for pg in specs.iter_latest_bodies(c) for item in project(pg)]
         else:
             raise HTTPException(400, "未知导出范围")
-    return Response(
-        compatible(rows, scope in ("approved", "validated")),
-        media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="autohome_{scope}.csv"'},
-    )
+    return compatible(rows, scope in ("approved", "validated"))

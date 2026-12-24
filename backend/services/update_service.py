@@ -3,43 +3,48 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
-import sys
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
+from .. import spec_center as sc
+from .. import update_center as uc
+from ..audit import compare, comparison_csv, csv_data, match_models, stats
 from ..core.config import get_db_file
 from ..core.database import db_conn
 from ..db.migrator import DEFAULT_BACKUP_ROOT, get_migration_status
-from ..oweidata import CST, SITE
+from ..history_clean import EVIDENCE as HISTORY_CHECK
+from ..may_reconcile import EVIDENCE
+from ..oweidata import CST, FIELDS, SITE
+from ..repositories.snapshot_repository import (
+    get_snapshot_body,
+    get_verification_pair,
+    list_snapshot_records,
+    recent_by_actor,
+)
 from ..repositories.task_repository import (
     get_recent_task_errors,
     get_task_run_by_id,
+    has_running_sweep,
     list_recent_task_runs,
 )
 from ..repositories.user_repository import record_audit_log
-from .market_service import data_label, get_specs_df, get_versions
+from . import market_service as market
 from .scheduler_service import get_schedule_summary
 
 
-def _uc():
-    return sys.modules.get("backend.update_center")
-
-
 def get_update_center_summary() -> Dict[str, Any]:
-    from .. import spec_center as sc
-    uc = _uc()
     with db_conn() as c:
-        cfg = get_schedule_summary(c)
         jobs = list_recent_task_runs(c, limit=30)
-        items = uc.records(c)
+        cfg = get_schedule_summary(c, jobs)
+        items = list_snapshot_records(c, stats)
         gate = uc.verdict(c)
         params_summary = sc.summary(c)
         next_cap = uc.next_month(c)
-        oct_snap, may_snap = uc.pair(c)
+        oct_snap, may_snap = get_verification_pair(c)
 
-    specs_df = get_specs_df()
+    specs_df = market.get_specs_df()
     # 同时提供原有字段 (items, jobs, gate, parameters) 与前端扩展别名 (snapshots, runs, october, may, autohome)
     oct_info = (
         {
@@ -94,7 +99,7 @@ def get_update_center_summary() -> Dict[str, Any]:
         policy="自动校验入库",
         busy=uc.LOCK.locked(),
         current=datetime.now(CST).strftime("%Y-%m"),
-        versions=get_versions(),
+        versions=market.get_versions(),
     )
 
 
@@ -110,10 +115,7 @@ def get_task_detail(task_id: int) -> Dict[str, Any]:
         related_snapshots: List[Dict[str, Any]] = []
         retry_logs: List[Dict[str, Any]] = []
 
-        for r in c.execute(
-            "SELECT id, month, state, origin, created, note, body FROM ev_snapshots WHERE origin=? ORDER BY id DESC LIMIT 10",
-            (actor,),
-        ).fetchall():
+        for r in recent_by_actor(c, actor):
             created = str(r["created"] or "")
             if started and created and not (started <= created <= finished):
                 continue
@@ -152,7 +154,6 @@ def get_task_detail(task_id: int) -> Dict[str, Any]:
 
 
 def retry_or_resume_task(task_id: int, user: dict) -> Dict[str, Any]:
-    uc = _uc()
     with db_conn() as c:
         task = get_task_run_by_id(c, task_id)
     if not task:
@@ -185,7 +186,6 @@ def retry_or_resume_task(task_id: int, user: dict) -> Dict[str, Any]:
 
 
 def get_system_runtime_status() -> Dict[str, Any]:
-    uc = _uc()
     db_file = get_db_file()
     sqlite_ok = False
     sqlite_ver = sqlite3.sqlite_version
@@ -197,8 +197,8 @@ def get_system_runtime_status() -> Dict[str, Any]:
         with db_conn() as c:
             c.execute("SELECT 1").fetchone()
             sqlite_ok = True
-            sched_info = get_schedule_summary(c)
             recent_tasks = list_recent_task_runs(c, limit=10)
+            sched_info = get_schedule_summary(c, recent_tasks)
             recent_errors = get_recent_task_errors(c, limit=10)
     except Exception:
         sqlite_ok = False
@@ -226,10 +226,95 @@ def get_system_runtime_status() -> Dict[str, Any]:
         "disk_free_bytes": disk_free,
         "backup_count": len(backups),
         "latest_backup": latest_backup,
-        "busy": bool(uc.LOCK.locked()) if uc else False,
+        "busy": uc.LOCK.locked(),
         "scheduler": sched_info,
-        "active_data_version": data_label(),
-        "versions": get_versions(),
+        "active_data_version": market.data_label(),
+        "versions": market.get_versions(),
         "recent_tasks": recent_tasks,
         "recent_errors": recent_errors,
     }
+
+
+def run_task(kind: str, sid: str | None, limit: int, user: dict) -> dict:
+    result = uc.start(kind, user["username"], sid, limit)
+    record_audit_log(
+        actor_id=user["id"],
+        actor_username=user["username"],
+        action=f"update_center.run.{kind}",
+        target_type="ev_run",
+        target_id=str(result.get("id", "")),
+        result="running",
+        detail=f"触发数据更新任务 kind={kind}, sid={sid}, limit={limit}",
+    )
+    return result
+
+
+def stop_sweep(user: dict) -> dict:
+    with db_conn() as c:
+        if not has_running_sweep(c):
+            raise HTTPException(409, "没有进行中的目录补采")
+    sc.STOP_SWEEP.set()
+    record_audit_log(
+        actor_id=user["id"],
+        actor_username=user["username"],
+        action="update_center.stop_sweep",
+        target_type="ev_run",
+        target_id="sweep",
+        result="stopping",
+        detail="请求停止当前目录补采任务",
+    )
+    return {"message": "当前页面处理完即停止，保留已完成记录"}
+
+
+def comparison_file(mode: str) -> tuple[bytes, str]:
+    with db_conn() as c:
+        _, may = get_verification_pair(c)
+    if not may:
+        raise HTTPException(409, "暂无五月样本")
+    if mode == "release":
+        return (EVIDENCE / "五月84条逐行核验.csv").read_bytes(), "may_review.csv"
+    if mode == "model":
+        header = ["原表" + k for k in FIELDS] + ["网页" + k for k in FIELDS] + ["匹配状态"]
+        return csv_data([header] + match_models(may["rows"])), "may_by_model.csv"
+    return comparison_csv(compare(may["rows"])), "may_by_rank.csv"
+
+
+def snapshot_export(idx: int, fmt: str) -> dict | tuple[bytes, str]:
+    with db_conn() as c:
+        data = get_snapshot_body(c, idx)
+    if data is None:
+        raise HTTPException(404, "快照不存在")
+    if fmt == "json":
+        return data
+    return csv_data([FIELDS] + data["rows"]), data["month"] + ".csv"
+
+
+def history_csv(nev_only: bool = False) -> bytes:
+    current = market.get_extended_sales()
+    rows = uc.published_rows()
+    if not nev_only:
+        return csv_data([FIELDS] + rows)
+    keys = list(zip(current.month.dt.strftime("%Y-%m"), current["rank"]))
+    if len(keys) != len(rows) or any(
+        tuple(row[:2]) != key or row[3] != vol
+        for row, key, vol in zip(rows, keys, current.sales)
+    ):
+        raise HTTPException(409, "数据版本正在切换，请稍后重新导出")
+    selected = [
+        row for row, ok in zip(rows, current.energy_type.isin(market.NEV_TYPES)) if ok
+    ]
+    return csv_data([FIELDS] + selected)
+
+
+_REVIEW_FILES = {
+    "groups": HISTORY_CHECK / "53组核验明细.csv",
+    "high": HISTORY_CHECK.parent / "high_sales" / "45条高值核验.csv",
+    "six": HISTORY_CHECK.parent / "high_sales" / "六车型逐月核验.csv",
+    "audited": HISTORY_CHECK.parent / "high_sales" / "全部销量复核明细.csv",
+}
+
+
+def review_csv(name: str) -> bytes:
+    if not market.is_using_teacher():
+        raise HTTPException(409, "需要原始工作簿")
+    return _REVIEW_FILES[name].read_bytes()

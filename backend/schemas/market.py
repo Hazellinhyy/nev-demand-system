@@ -92,7 +92,7 @@ class DataQualityResponse(BaseModel):
     energy_match_rate: float
     energy_types: dict[str, int]
     warnings: list[str]
-    # 阶段 7 新增客观质量、版本对比与溯源指标（兼容旧版前端字段）
+    # 客观质量、版本对比与溯源指标（兼容旧版前端字段）
     month_range: Optional[List[str]] = None
     month_count: Optional[int] = None
     unique_vehicles: Optional[int] = None

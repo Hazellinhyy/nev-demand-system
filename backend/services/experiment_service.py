@@ -4,7 +4,6 @@ import hashlib
 import hmac
 import json
 import secrets
-import sys
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -19,10 +18,10 @@ from pydantic import ValidationError
 from ..core.config import get_sales_file
 from ..core.database import db_conn
 from ..core.version_context import get_active_version
+from ..domain import forecasting
 from ..domain.forecasting import ALGORITHM_NAMES
-from ..domain.forecasting import _metrics as _domain_metrics
-from ..domain.forecasting import _predict_named as _domain_predict_named
 from ..domain.forecasting.registry import compare_parameters
+from ..domain.research import battery_analysis, rolling_analysis
 from ..repositories.experiment_repository import (
     get_experiment_run_by_id,
     insert_experiment_run,
@@ -96,7 +95,7 @@ def _capture_inputs(vehicle: str, horizon: int, energy_type: Optional[str]) -> d
     }
     # 提示含当前日历月，样本摘要只对业务输入负责。
     stable = {k: v for k, v in inputs.items() if k != "date_note"}
-    inputs["input_digest"] = hashlib.sha256(_json_bytes(stable)).hexdigest()
+    inputs["input_digest"] = snapshot_digest(stable)
     return inputs
 
 
@@ -109,16 +108,13 @@ def _evaluate(inputs: dict) -> dict:
             400, inputs["date_note"] + "历史数据不足，至少需要22个连续月份记录才能进行统一算法对比"
         )
     train, actual = values[:-test_size], values[-test_size:]
-    main_mod = sys.modules.get("backend.main")
-    predict_fn = getattr(main_mod, "_predict_named", _domain_predict_named)
-    metrics_fn = getattr(main_mod, "_metrics", _domain_metrics)
     results = []
     for name in ALGORITHM_NAMES:
         try:
             issues = []
-            pred = predict_fn(train, test_size, name, issues)
-            metrics = metrics_fn(actual, pred)
-            future = [] if inputs["stale"] else predict_fn(values, inputs["horizon"], name, issues)
+            pred = forecasting._predict_named(train, test_size, name, issues)
+            metrics = forecasting._metrics(actual, pred)
+            future = [] if inputs["stale"] else forecasting._predict_named(values, inputs["horizon"], name, issues)
             results.append(
                 {
                     "algorithm": name,
@@ -316,6 +312,30 @@ def save_experiment_run(payload: dict, user: dict) -> dict:
     return {"id": rid, "saved": True}
 
 
+def evaluate_research(
+    user: dict, kind: str, inputs: dict, *, save: bool, parent_id: int | None = None
+) -> tuple[dict, int | None]:
+    """新实验和重跑均从冻结输入计算，不读取当前档案或市场版本。"""
+    analysis = rolling_analysis if kind == "rolling" else battery_analysis
+    try:
+        result = analysis(inputs)
+    except (ValueError, ArithmeticError) as ex:
+        raise HTTPException(422, "研究输入校验失败。" + str(ex)[:200]) from ex
+    result = dict(
+        result,
+        version=inputs["version"],
+        version_key=inputs["version_key"],
+        spec_revision=inputs["spec_revision"],
+    )
+    rid = None
+    if save:
+        title = result["vehicle"] + " · " + result["algorithm"]
+        rid = save_research_snapshot(
+            user, kind, title, {**result, "inputs": inputs}, parent_id
+        )
+    return result, rid
+
+
 def save_research_snapshot(
     user: dict, kind: str, title: str, result: dict, parent_id: int | None = None
 ) -> int:
@@ -324,7 +344,7 @@ def save_research_snapshot(
         raise ValueError("研究实验类型或结果无效")
     research = jsonable_encoder(result)
     inputs = research.get("inputs") or research
-    digest = hashlib.sha256(_json_bytes(inputs)).hexdigest()
+    digest = snapshot_digest(inputs)
     config = {
         "snapshot_schema": 1,
         "kind": kind,
@@ -391,9 +411,12 @@ def rerun_experiment(run_id: int, user: dict) -> dict:
         }
         rid = _store_comparison(user, _evaluate(inputs), run_id)
     else:
-        from .research_service import rerun_research_snapshot
-
-        rid = rerun_research_snapshot(user, run["kind"], source, run_id)
+        inputs = source.get("inputs")
+        if not inputs or inputs.get("schema") != 1:
+            raise HTTPException(409, "原始研究输入不完整，无法重跑")
+        _, rid = evaluate_research(
+            user, run["kind"], inputs, save=True, parent_id=run_id
+        )
     return {"id": rid, "saved": True}
 
 

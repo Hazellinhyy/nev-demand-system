@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import sys
 import threading
 import time
 from datetime import datetime
@@ -9,18 +8,20 @@ from typing import Any, Dict
 
 from fastapi import HTTPException
 
+from .. import spec_center, update_center
 from ..core.database import db_conn
 from ..oweidata import CST
 from ..repositories.task_repository import (
+    claim_due_schedule,
     get_scheduler_config,
     list_recent_task_runs,
     update_scheduler_config,
 )
 from ..repositories.user_repository import record_audit_log
 
-
-def _uc():
-    return sys.modules.get("backend.update_center")
+_lifecycle = threading.Lock()
+_halt = threading.Event()
+_worker: threading.Thread | None = None
 
 
 def update_schedule(payload: dict, user: dict) -> Dict[str, Any]:
@@ -48,7 +49,7 @@ def update_schedule(payload: dict, user: dict) -> Dict[str, Any]:
     return {"enabled": enabled, "hours": hours, "next_run_iso": next_iso}
 
 
-def get_schedule_summary(conn) -> Dict[str, Any]:
+def get_schedule_summary(conn, recent_runs: list[dict] | None = None) -> Dict[str, Any]:
     cfg = get_scheduler_config(conn)
     enabled = bool(cfg.get("enabled"))
     next_run_raw = cfg.get("next_run") or 0
@@ -59,7 +60,8 @@ def get_schedule_summary(conn) -> Dict[str, Any]:
         if enabled and float(next_run_raw) > 0
         else None
     )
-    recent_runs = list_recent_task_runs(conn, limit=1)
+    if recent_runs is None:
+        recent_runs = list_recent_task_runs(conn, limit=1)
     latest_run = recent_runs[0] if recent_runs else None
     return {
         **cfg,
@@ -72,47 +74,40 @@ def get_schedule_summary(conn) -> Dict[str, Any]:
 
 
 def run_scheduler_tick() -> None:
-    uc = _uc()
-    lock = getattr(uc, "LOCK")
-    start_fn = getattr(uc, "start")
+    if update_center.LOCK.locked():
+        return
     with db_conn() as c:
-        cfg = c.execute("SELECT * FROM ev_config").fetchone()
-        if not cfg["enabled"] or cfg["next_run"] > time.time() or lock.locked():
+        if not claim_due_schedule(c, time.time()):
             return
-        c.execute(
-            "UPDATE ev_config SET next_run=?",
-            (time.time() + cfg["hours"] * 3600,),
-        )
-    start_fn("both", "定时任务")
+    update_center.start("both", "定时任务")
 
 
 def scheduler_loop() -> None:
-    uc = _uc()
-    halt_event = getattr(uc, "HALT")
-    while not halt_event.is_set():
+    while not _halt.is_set():
         try:
-            tick_fn = getattr(uc, "tick", run_scheduler_tick)
-            tick_fn()
+            run_scheduler_tick()
         except Exception:
             logging.exception("定时检查未完成")
-        halt_event.wait(60)
+        _halt.wait(60)
 
 
 def start_scheduler_worker() -> None:
-    uc = _uc()
-    if uc is None:
-        return
-    uc.HALT.clear()
-    uc.WORKER = threading.Thread(target=scheduler_loop, daemon=True)
-    uc.WORKER.start()
+    """同一进程内的重复启动只维护一个调度线程。"""
+    global _worker
+    with _lifecycle:
+        if _worker is not None and _worker.is_alive():
+            return
+        _halt.clear()
+        _worker = threading.Thread(target=scheduler_loop, name="nev-scheduler", daemon=True)
+        _worker.start()
 
 
 def stop_scheduler_worker() -> None:
-    from .. import spec_center as sc
-    uc = _uc()
-    if uc is None:
-        return
-    uc.HALT.set()
-    sc.STOP_SWEEP.set()
-    if uc.WORKER:
-        uc.WORKER.join(timeout=2)
+    global _worker
+    with _lifecycle:
+        _halt.set()
+        spec_center.STOP_SWEEP.set()
+        if _worker is not None:
+            _worker.join(timeout=2)
+            if not _worker.is_alive():
+                _worker = None

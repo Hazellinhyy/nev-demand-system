@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import sys
 from typing import Optional
 
 import pandas as pd
 from fastapi import HTTPException
 
 from ..audit import BASEHASH
+from ..domain import forecasting
 from ..domain.forecasting import (
     compute_time_scope,
     extract_last_contiguous_series,
-    fit_forecast as _domain_fit_forecast,
 )
 from .market_service import (
     data_label,
@@ -20,13 +19,6 @@ from .market_service import (
     query_name,
     view,
 )
-
-
-def _resolve_fit_forecast():
-    main_mod = sys.modules.get("backend.main")
-    if main_mod is not None and hasattr(main_mod, "fit_forecast"):
-        return getattr(main_mod, "fit_forecast")
-    return _domain_fit_forecast
 
 
 def _series_for_vehicle(vehicle: str, energy_type: Optional[str]) -> pd.Series:
@@ -82,8 +74,7 @@ def get_forecast(
         raise HTTPException(
             400, "该车型历史月份少于8个月，暂不适合进行可靠预测"
         )
-    fit_fn = _resolve_fit_forecast()
-    forecast_values, model_name, metrics = fit_fn(values, horizon)
+    forecast_values, model_name, metrics = forecasting.fit_forecast(values, horizon)
     future_idx = pd.date_range(
         series.index.max() + pd.offsets.MonthBegin(1),
         periods=horizon,

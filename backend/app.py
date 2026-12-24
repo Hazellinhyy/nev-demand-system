@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
-from typing import Optional
+from threading import Lock
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
@@ -11,10 +11,14 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from .api.routers import ROUTERS
 from .core.config import FRONTEND, ROOT
 from .core.version_context import version_scope_middleware
+from .services import scheduler_service
+from .update_center import init_update_db
 
-_app_instance: Optional[FastAPI] = None
+_lifecycle_lock = Lock()
+_active_apps = 0
 _request_log = logging.getLogger("nev.requests")
 
 
@@ -38,13 +42,20 @@ async def _request_id(request: Request, call_next: RequestResponseEndpoint) -> R
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from . import update_center as _update_center
-
-    _update_center.start_scheduler()
+    """单进程内共享同一份销量视图和调度器，最后一个实例退出时才停止任务。"""
+    global _active_apps
+    with _lifecycle_lock:
+        if not _active_apps:
+            init_update_db()
+            scheduler_service.start_scheduler_worker()
+        _active_apps += 1
     try:
         yield
     finally:
-        _update_center.stop_scheduler()
+        with _lifecycle_lock:
+            _active_apps -= 1
+            if not _active_apps:
+                scheduler_service.stop_scheduler_worker()
 
 
 def _build_base_app() -> FastAPI:
@@ -69,7 +80,7 @@ def _build_base_app() -> FastAPI:
             return FileResponse(
                 dist / "index.html", headers={"Cache-Control": "no-cache"}
             )
-        return legacy()
+        return FileResponse(FRONTEND / "index.html")
 
     @application.get("/legacy", include_in_schema=False)
     def legacy() -> FileResponse:
@@ -78,20 +89,9 @@ def _build_base_app() -> FastAPI:
     return application
 
 
-def get_app() -> FastAPI:
-    """获取全局唯一的 FastAPI 实例（供各路由模块挂载，避免循环导入）。"""
-    global _app_instance
-    if _app_instance is None:
-        _app_instance = _build_base_app()
-    return _app_instance
-
-
 def create_app() -> FastAPI:
-    """应用工厂：初始化全局 FastAPI 实例并确保所有业务路由与数据库初始化完成。"""
-    application = get_app()
-    from . import main as _main  # noqa: F401
-
+    """每个实例仅装配一次路由。数据库与后台线程在 ASGI 启动时初始化。"""
+    application = _build_base_app()
+    for router in ROUTERS:
+        application.include_router(router)
     return application
-
-
-app = get_app()

@@ -1,52 +1,99 @@
-from __future__ import annotations
+"""管理员更新任务、调度及销量快照下载。"""
 
-from typing import Optional
+from fastapi import APIRouter, Depends
+from fastapi.responses import Response
 
-from fastapi import APIRouter, Body, Depends
-
-from ...schemas.tasks import (
-    SystemStatusResponse,
-    TaskDetailResponse,
-)
+from ...schemas.tasks import SystemStatusResponse, TaskDetailResponse
+from ...services import update_service as service
 from ...services.scheduler_service import update_schedule
-from ...services.update_service import (
-    get_system_runtime_status,
-    get_task_detail,
-    get_update_center_summary,
-    retry_or_resume_task,
-)
 from ..dependencies import require_admin
 
-router = APIRouter(tags=["update_center"])
+router = APIRouter(prefix="/api/update-center")
 ADMIN = Depends(require_admin)
 
 
-@router.get(
-    "/api/update-center/tasks/{task_id}", response_model=TaskDetailResponse
-)
+@router.get("/tasks/{task_id}", response_model=TaskDetailResponse, tags=["update_center"])
 def task_detail_endpoint(task_id: int, user=ADMIN):
-    return get_task_detail(task_id)
+    return service.get_task_detail(task_id)
 
 
-@router.post("/api/update-center/tasks/{task_id}/retry")
+@router.post("/tasks/{task_id}/retry", tags=["update_center"])
 def retry_task_endpoint(task_id: int, user=ADMIN):
-    return retry_or_resume_task(task_id, user)
+    return service.retry_or_resume_task(task_id, user)
 
 
-@router.get(
-    "/api/update-center/system-status", response_model=SystemStatusResponse
-)
+@router.get("/system-status", response_model=SystemStatusResponse, tags=["update_center"])
 def system_status_endpoint(user=ADMIN):
-    return get_system_runtime_status()
+    return service.get_system_runtime_status()
 
 
-__all__ = [
-    "get_system_runtime_status",
-    "get_task_detail",
-    "get_update_center_summary",
-    "retry_or_resume_task",
-    "router",
-    "system_status_endpoint",
-    "task_detail_endpoint",
-    "update_schedule",
-]
+@router.get("/summary")
+def summary(user=ADMIN):
+    return service.get_update_center_summary()
+
+
+@router.post("/run/{kind}")
+def run(kind: str, sid: str | None = None, limit: int = 8, user=ADMIN):
+    return service.run_task(kind, sid, limit, user)
+
+
+@router.post("/stop-sweep")
+def stop_sweep(user=ADMIN):
+    return service.stop_sweep(user)
+
+
+@router.patch("/schedule")
+def schedule(payload: dict, user=ADMIN):
+    return update_schedule(payload, user)
+
+
+def _download(body: bytes, name: str) -> Response:
+    return Response(
+        body,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.get("/compare.csv")
+def diff_export(mode: str = "rank", user=ADMIN):
+    return _download(*service.comparison_file(mode))
+
+
+@router.get("/snapshots/{idx}")
+def export(idx: int, fmt: str = "csv", user=ADMIN):
+    data = service.snapshot_export(idx, fmt)
+    if fmt == "json":
+        return data
+    return _download(*data)
+
+
+@router.get("/history.csv")
+def history_export(user=ADMIN):
+    return _download(service.history_csv(), "validated_history.csv")
+
+
+@router.get("/nev-history.csv")
+def nev_history_export(user=ADMIN):
+    """保留七列与全榜位置。依据当前自动更新版实际入模候选筛选，禁止跨版本混读。"""
+    return _download(service.history_csv(nev_only=True), "nev_history.csv")
+
+
+@router.get("/historical-groups.csv")
+def groups_export(user=ADMIN):
+    return _download(service.review_csv("groups"), "historical_groups.csv")
+
+
+@router.get("/high-sales.csv")
+def high_export(user=ADMIN):
+    return _download(service.review_csv("high"), "high_sales.csv")
+
+
+@router.get("/six-models.csv")
+def six_export(user=ADMIN):
+    return _download(service.review_csv("six"), "six_models.csv")
+
+
+@router.get("/audited-sales.csv")
+def audited_sales_export(user=ADMIN):
+    return _download(service.review_csv("audited"), "audited_sales.csv")

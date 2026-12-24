@@ -3,68 +3,29 @@
 import json
 import re
 import threading
-import time
 from datetime import datetime
 
 import pandas as pd
-from fastapi import Depends, HTTPException
-from fastapi.responses import Response
+from fastapi import HTTPException
 
-from . import main as m
 from . import spec_center as sc
-from .api.dependencies import require_admin
-from .app import app
-from .audit import (
-    BASEHASH,
-    BUNDLE,
-    acceptance,
-    check_source,
-    compare,
-    comparison_csv,
-    csv_data,
-    filehash,
-    load_json,
-    match_models,
-    stats,
-)
-from .core.config import SALES_FILE
+from .audit import BUNDLE, acceptance, check_source, load_json, match_models
 from .core.database import db_conn
 from .db.migrator import run_migrations
-from .history_clean import (
-    baseline,
-    clean_month,
-    check_unique,
-    EVIDENCE as HISTORY_CHECK,
-)
-from .may_reconcile import (
-    same_allocation,
-    boundary_duplicates,
-    EVIDENCE,
-)
-from .oweidata import CST, FIELDS, SITE, TARGETS, collect, now
-from .repositories.snapshot_repository import (
-    get_snapshot_body,
-    get_verification_pair,
-    list_snapshot_records,
-)
+from .history_clean import baseline, check_unique, clean_month
+from .may_reconcile import boundary_duplicates, same_allocation
+from .oweidata import CST, TARGETS, collect, digest, now
+from .repositories import snapshot_repository as snapshots
 from .repositories.task_repository import (
     create_task_run,
     finish_task_run,
     get_scheduler_config,
-    list_recent_task_runs,
+    interrupt_unfinished_runs,
     update_task_progress,
 )
+from .services import market_service as market
 
-ADMIN = Depends(require_admin)
-ROOT = "/api/update-center"
 LOCK = threading.Lock()
-HALT = threading.Event()
-WORKER = None
-BASE_MATCH = filehash(SALES_FILE) == BASEHASH
-
-
-def dump(data):
-    return json.dumps(data, ensure_ascii=False)
 
 
 def add_snapshot(c, s, origin, verification=False):
@@ -73,59 +34,33 @@ def add_snapshot(c, s, origin, verification=False):
     if s.get("complete"):
         check_source(s, month)
         state = "对照样本" if month == "2026-05" or verification else "待校验"
-    if state == "暂无数据":
-        # 重复查到空榜只更新状态，保留每次任务日志，避免出现大量重复的空快照。
-        old = c.execute(
-            "SELECT id FROM ev_snapshots WHERE month=? AND state='暂无数据' AND origin!='随包实测'",
-            (month,),
-        ).fetchone()
-        if old:
-            c.execute(
-                "UPDATE ev_snapshots SET body=?,origin=?,created=? WHERE id=?",
-                (dump(s), origin, now(), old[0]),
-            )
-            return old[0]
-    return c.execute(
-        "INSERT INTO ev_snapshots(month,state,origin,created,body) VALUES(?,?,?,?,?)",
-        (month, state, origin, now(), dump(s)),
-    ).lastrowid
+    return snapshots.save_snapshot(c, s, state, origin, now())
 
 
 def init_update_db():
-    with m.db_conn() as c:
+    """升级表结构，分别在独立事务中装载销量和在售配置。"""
+    with db_conn() as c:
         run_migrations(c)
-        c.execute(
-            "UPDATE ev_runs SET state='中断',message='上次运行未完成',finished=?,result_summary='上次运行未完成' WHERE state='运行中'",
-            (now(),),
-        )
-        if not c.execute("SELECT imported FROM ev_config").fetchone()[0]:
+        interrupt_unfinished_runs(c, now())
+        if not get_scheduler_config(c)["imported"]:
             ids = {}
             for path in sorted(BUNDLE.glob("20??-??.json")):
                 s = load_json(path)
                 if s["month"] != path.stem:
                     raise RuntimeError("快照月份和文件名不一致")
                 ids[path.stem] = add_snapshot(c, s, "随包实测")
-            c.execute(
-                "UPDATE ev_config SET imported=1,october=?,may=?",
-                (ids.get("2026-10"), ids.get("2026-05")),
+            snapshots.set_verification_pair(
+                c, ids.get("2026-10"), ids.get("2026-05"), imported=True
             )
-        c.execute("UPDATE ev_snapshots SET state='已入库' WHERE state='已审核'")
-        c.execute("UPDATE ev_snapshots SET state='待校验' WHERE state='待审核'")
+        snapshots.normalize_legacy_states(c)
         ingest_months(c)
+    with db_conn() as c:
         sc.initialize(c)
     reload_view()
 
 
-def snapshot(c, idx):
-    return get_snapshot_body(c, idx)
-
-
-def pair(c):
-    return get_verification_pair(c)
-
-
 def verdict(c):
-    oct_data, may = pair(c)
+    oct_data, may = snapshots.get_verification_pair(c)
     result = acceptance(oct_data, may)
     result["model_equal"] = (
         sum(d[-1] in ("原排名相同", "同销量调序") for d in match_models(may["rows"]))
@@ -137,7 +72,7 @@ def verdict(c):
     try:
         for snap, month in zip((oct_data, may), TARGETS):
             check_source(snap, month)
-        result["allocation_pass"] = BASE_MATCH and same_allocation(may["rows"])
+        result["allocation_pass"] = market.is_using_teacher() and same_allocation(may["rows"])
         result["sales_pass"] = (
             result["allocation_pass"]
             and result["sales_equal"] == 609
@@ -145,7 +80,7 @@ def verdict(c):
         )
     except (ValueError, KeyError):
         pass
-    if not BASE_MATCH:
+    if not market.is_using_teacher():
         result.update(
             exact_pass=False, passed=False, reason="基线文件已更换，需重新校准"
         )
@@ -157,9 +92,7 @@ def advance(month):
 
 
 def next_month(c):
-    ready = {
-        r[0] for r in c.execute("SELECT month FROM ev_snapshots WHERE state='已入库'")
-    }
+    ready = snapshots.published_months(c)
     month = "2026-06"
     while month in ready:
         month = advance(month)
@@ -167,9 +100,7 @@ def next_month(c):
 
 
 def ingest_months(c):
-    rows = c.execute(
-        "SELECT id,month,body,origin FROM ev_snapshots WHERE state='待校验' ORDER BY month,id DESC"
-    ).fetchall()
+    rows = snapshots.list_pending_snapshots(c)
     if not rows:
         return 0
     valid = verdict(c)["sales_pass"]
@@ -206,97 +137,42 @@ def ingest_months(c):
             )
         except (ValueError, TypeError, KeyError, IndexError) as e:
             note = str(e)[:180]
-        c.execute(
-            "UPDATE ev_snapshots SET state=?,reviewer='系统自动校验',reviewed=?,note=? WHERE id=?",
-            (state, now(), note, r["id"]),
-        )
+        snapshots.review_snapshot(c, r["id"], state, now(), note)
     return total
 
 
-def reload_view():
+def _published_additions(c):
     additions = []
-    with m.db_conn() as c:
-        for r in c.execute(
-            "SELECT month,body FROM ev_snapshots WHERE state='已入库' ORDER BY month"
-        ):
-            s = json.loads(r[1])
-            check_source(s, r[0])
-            additions.extend(clean_month(s["rows"]))
+    for month, snap in snapshots.list_published_snapshots(c):
+        check_source(snap, month)
+        additions.extend(clean_month(snap["rows"]))
+    return additions
+
+
+def reload_view():
+    with db_conn() as c:
+        additions = _published_additions(c)
         spec_records = sc.active(c)
-    m.APPROVED_SPEC_COUNT = len(spec_records)
-    m.SPEC_REV = sc.digest([r["fingerprint"] for r in spec_records])[:10]
-    if (not additions and not spec_records) or not BASE_MATCH:
-        m.EXTENDED = m.RAW_SALES
-        return
-    frame = pd.DataFrame(additions, columns=m.SALES_COLUMNS)
-    frame["month"] = pd.to_datetime(frame.month, format="%Y-%m")
-    source = m.RAW_SALES[m.SALES_COLUMNS]
-    if additions:
-        source = pd.concat([source, frame], ignore_index=True)
-    m.EXTENDED = m.annotate(source, m.SPECS, spec_records)
-
-
-def records(c):
-    return list_snapshot_records(c, stats)
-
-
-@app.get(ROOT + "/summary")
-def summary(user=ADMIN):
-    from .services.update_service import get_update_center_summary
-
-    return get_update_center_summary()
-
-
-def download(body, name):
-    return Response(
-        body,
-        media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="' + name + '"'},
-    )
-
-
-@app.get(ROOT + "/compare.csv")
-def diff_export(mode: str = "rank", user=ADMIN):
-    with m.db_conn() as c:
-        _, may = pair(c)
-    if not may:
-        raise HTTPException(409, "暂无五月样本")
-    if mode == "release":
-        return download(
-            (EVIDENCE / "五月84条逐行核验.csv").read_bytes(), "may_review.csv"
-        )
-    if mode == "model":
-        records = match_models(may["rows"])
-        return download(
-            csv_data(
-                [
-                    ["原表" + k for k in FIELDS]
-                    + ["网页" + k for k in FIELDS]
-                    + ["匹配状态"]
-                ]
-                + records
-            ),
-            "may_by_model.csv",
-        )
-    return download(comparison_csv(compare(may["rows"])), "may_by_rank.csv")
-
-
-@app.get(ROOT + "/snapshots/{idx}")
-def export(idx: int, fmt: str = "csv", user=ADMIN):
-    with m.db_conn() as c:
-        data = snapshot(c, idx)
-    if data is None:
-        raise HTTPException(404, "快照不存在")
-    if fmt == "json":
-        return data
-    return download(csv_data([FIELDS] + data["rows"]), data["month"] + ".csv")
+    revision = digest([r["fingerprint"] for r in spec_records])[:10]
+    extended = market.get_raw_sales()
+    if (additions or spec_records) and market.is_using_teacher():
+        source = extended[market.SALES_COLUMNS]
+        if additions:
+            frame = pd.DataFrame(additions, columns=market.SALES_COLUMNS)
+            frame["month"] = pd.to_datetime(frame.month, format="%Y-%m")
+            source = pd.concat([source, frame], ignore_index=True)
+        extended = market.annotate(source, market.get_specs_df(), spec_records)
+    # 标注成功才发布新版本，失败时沿用上一份完整视图及其元数据。
+    market.EXTENDED = extended
+    market.APPROVED_SPEC_COUNT = len(spec_records)
+    market.SPEC_REV = revision
 
 
 def sales_job(idx, kind, actor):
     state = "失败"
     message = "任务未完成"
     try:
-        with m.db_conn() as c:
+        with db_conn() as c:
             months = list(TARGETS) if kind == "verify" else [next_month(c)]
         cutoff = datetime.now(CST).strftime("%Y-%m")
         if months[0] >= cutoff:
@@ -309,14 +185,14 @@ def sales_job(idx, kind, actor):
 
             def update(s):
                 step_text = f"{s['month']} · {s['step']} · {len(s['rows'])} 条"
-                with m.db_conn() as db:
+                with db_conn() as db:
                     update_task_progress(db, idx, step_text, s["step"])
 
             update({"month": month, "step": "正在查询网页", "rows": []})
             s = collect(month, update)
             if s.get("month") != month:
                 raise ValueError("返回月份与请求不符")
-            with m.db_conn() as c:
+            with db_conn() as c:
                 c.execute("BEGIN IMMEDIATE")
                 try:
                     ids[month] = add_snapshot(
@@ -333,9 +209,7 @@ def sales_job(idx, kind, actor):
                 if kind != "verify" and s.get("complete"):
                     n = ingest_months(c)
                     if not n:
-                        reason = c.execute(
-                            "SELECT note FROM ev_snapshots WHERE id=?", (ids[month],)
-                        ).fetchone()[0]
+                        reason = snapshots.snapshot_note(c, ids[month])
                         return "异常隔离", f"{month} 未入库，{reason}"
             if kind != "verify" and s.get("complete"):
                 reload_view()
@@ -352,16 +226,13 @@ def sales_job(idx, kind, actor):
                 )
             new_count += len(s["rows"])
             if kind == "next":
-                with m.db_conn() as c:
+                with db_conn() as c:
                     following = next_month(c)
                 if following < cutoff and following > month:
                     months.append(following)
-        with m.db_conn() as c:
+        with db_conn() as c:
             if kind == "verify":
-                c.execute(
-                    "UPDATE ev_config SET october=?,may=?",
-                    (ids["2026-10"], ids["2026-05"]),
-                )
+                snapshots.set_verification_pair(c, ids["2026-10"], ids["2026-05"])
                 g = verdict(c)
                 state = "严格一致" if g["exact_pass"] else "存在差异"
                 if not g["allocation_pass"]:
@@ -388,14 +259,14 @@ def execute(idx, kind, actor, sid=None, limit=8):
 
     def progress(msg):
         full_msg = " ".join([v for _, v in outcomes] + [msg])
-        with m.db_conn() as db:
+        with db_conn() as db:
             update_task_progress(db, idx, full_msg, msg)
 
     try:
         if kind in ("both", "next", "verify"):
             outcomes.append(sales_job(idx, "next" if kind == "both" else kind, actor))
         if kind in ("full", "transfer"):
-            from .full_api import run_full, transfer
+            from .services.history_service import run_full, transfer
 
             result = (run_full if kind == "full" else transfer)(actor, progress)
             outcomes.append(result)
@@ -437,7 +308,7 @@ def execute(idx, kind, actor, sid=None, limit=8):
                 if ("失败" in state or state == "异常隔离")
                 else None
             )
-            with m.db_conn() as c:
+            with db_conn() as c:
                 finish_task_run(
                     c,
                     idx,
@@ -472,10 +343,10 @@ def start(kind, actor, sid=None, limit=8):
     if not LOCK.acquire(False):
         raise HTTPException(409, "请等待当前任务完成")
     try:
-        with m.db_conn() as c:
-            idx = create_task_run(c, kind, actor, now(), "运行中", "启动浏览器")
-        if kind == "sweep" or kind == "full":
+        if kind in ("sweep", "full"):
             sc.STOP_SWEEP.clear()
+        with db_conn() as c:
+            idx = create_task_run(c, kind, actor, now(), "运行中", "启动浏览器")
         threading.Thread(
             target=execute, args=(idx, kind, actor, sid, limit), daemon=True
         ).start()
@@ -485,150 +356,9 @@ def start(kind, actor, sid=None, limit=8):
         raise
 
 
-@app.post(ROOT + "/run/{kind}")
-def run(kind: str, sid: str | None = None, limit: int = 8, user=ADMIN):
-    res = start(kind, user["username"], sid, limit)
-    from .repositories.user_repository import record_audit_log
-
-    record_audit_log(
-        actor_id=user["id"],
-        actor_username=user["username"],
-        action=f"update_center.run.{kind}",
-        target_type="ev_run",
-        target_id=str(res.get("id", "")),
-        result="running",
-        detail=f"触发数据更新任务 kind={kind}, sid={sid}, limit={limit}",
-    )
-    return res
-
-
-@app.post(ROOT + "/stop-sweep")
-def stop_sweep(user=ADMIN):
-    with m.db_conn() as c:
-        if not c.execute(
-            "SELECT 1 FROM ev_runs WHERE state='运行中' AND kind in ('sweep','full')"
-        ).fetchone():
-            raise HTTPException(409, "没有进行中的目录补采")
-    sc.STOP_SWEEP.set()
-    from .repositories.user_repository import record_audit_log
-
-    record_audit_log(
-        actor_id=user["id"],
-        actor_username=user["username"],
-        action="update_center.stop_sweep",
-        target_type="ev_run",
-        target_id="sweep",
-        result="stopping",
-        detail="请求停止当前目录补采任务",
-    )
-    return {"message": "当前页面处理完即停止，保留已完成记录"}
-
-
-@app.patch(ROOT + "/schedule")
-def schedule(payload: dict, user=ADMIN):
-    from .services.scheduler_service import update_schedule
-
-    return update_schedule(payload, user)
-
-
-def tick():
-    from .services.scheduler_service import run_scheduler_tick
-
-    run_scheduler_tick()
-
-
-def scheduler():
-    from .services.scheduler_service import scheduler_loop
-
-    scheduler_loop()
-
-
-def start_scheduler():
-    from .services.scheduler_service import start_scheduler_worker
-
-    start_scheduler_worker()
-
-
-def stop_scheduler():
-    from .services.scheduler_service import stop_scheduler_worker
-
-    stop_scheduler_worker()
-
-
-init_update_db()
-
-
 def published_rows():
-
-    if not BASE_MATCH:
+    if not market.is_using_teacher():
         raise HTTPException(409, "教师工作簿与交付版本不同")
-    with m.db_conn() as c:
-        added = []
-        for month, body in c.execute(
-            "SELECT month,body FROM ev_snapshots WHERE state='已入库' ORDER BY month"
-        ):
-            snap = json.loads(body)
-            check_source(snap, month)
-            added.extend(clean_month(snap["rows"]))
+    with db_conn() as c:
+        added = _published_additions(c)
     return list(baseline()) + added
-
-
-@app.get(ROOT + "/history.csv")
-def history_export(user=ADMIN):
-    return download(csv_data([FIELDS] + published_rows()), "validated_history.csv")
-
-
-@app.get(ROOT + "/nev-history.csv")
-def nev_history_export(user=ADMIN):
-    """保留七列与全榜位置。依据当前自动更新版实际入模候选筛选，禁止跨版本混读。"""
-    current = m.EXTENDED
-    keys = list(zip(current.month.dt.strftime("%Y-%m"), current["rank"]))
-    original = published_rows()
-    if len(keys) != len(original) or any(
-        tuple(row[:2]) != key or row[3] != vol
-        for row, key, vol in zip(original, keys, current.sales)
-    ):
-        raise HTTPException(409, "数据版本正在切换，请稍后重新导出")
-    selected = [
-        r for r, ok in zip(original, current.energy_type.isin(m.NEV_TYPES)) if ok
-    ]
-    return download(csv_data([FIELDS] + selected), "nev_history.csv")
-
-
-@app.get(ROOT + "/historical-groups.csv")
-def groups_export(user=ADMIN):
-    if not BASE_MATCH:
-        raise HTTPException(409, "需要原始工作簿")
-    return download(
-        (HISTORY_CHECK / "53组核验明细.csv").read_bytes(), "historical_groups.csv"
-    )
-
-
-@app.get(ROOT + "/high-sales.csv")
-def high_export(user=ADMIN):
-    if not BASE_MATCH:
-        raise HTTPException(409, "需要原始工作簿")
-    return download(
-        (HISTORY_CHECK.parent / "high_sales" / "45条高值核验.csv").read_bytes(),
-        "high_sales.csv",
-    )
-
-
-@app.get(ROOT + "/six-models.csv")
-def six_export(user=ADMIN):
-    if not BASE_MATCH:
-        raise HTTPException(409, "需要原始工作簿")
-    return download(
-        (HISTORY_CHECK.parent / "high_sales" / "六车型逐月核验.csv").read_bytes(),
-        "six_models.csv",
-    )
-
-
-@app.get(ROOT + "/audited-sales.csv")
-def audited_sales_export(user=ADMIN):
-    if not BASE_MATCH:
-        raise HTTPException(409, "需要原始工作簿")
-    return download(
-        (HISTORY_CHECK.parent / "high_sales" / "全部销量复核明细.csv").read_bytes(),
-        "audited_sales.csv",
-    )

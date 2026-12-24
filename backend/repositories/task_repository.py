@@ -57,21 +57,6 @@ TASK_KIND_META: Dict[str, Dict[str, str]] = {
 }
 
 
-def ensure_task_columns(conn: sqlite3.Connection) -> None:
-    """幂等确保 ev_runs 表包含 progress_step、result_summary、error_detail 字段。"""
-    cols = {
-        str(r[1]) for r in conn.execute("PRAGMA table_info(ev_runs)").fetchall()
-    }
-    if not cols:
-        return
-    if "progress_step" not in cols:
-        conn.execute("ALTER TABLE ev_runs ADD COLUMN progress_step TEXT")
-    if "result_summary" not in cols:
-        conn.execute("ALTER TABLE ev_runs ADD COLUMN result_summary TEXT")
-    if "error_detail" not in cols:
-        conn.execute("ALTER TABLE ev_runs ADD COLUMN error_detail TEXT")
-
-
 def enrich_task_row(row_dict: Dict[str, object]) -> Dict[str, object]:
     """补充任务类型中文名称、来源站点、影响范围、重试/续跑能力说明，绝不伪造百分比。"""
     kind = str(row_dict.get("kind") or "next")
@@ -123,7 +108,6 @@ def create_task_run(
     state: str = "运行中",
     message: str = "启动浏览器",
 ) -> int:
-    ensure_task_columns(conn)
     cur = conn.execute(
         """
         INSERT INTO ev_runs(kind, actor, started, state, message, progress_step)
@@ -140,7 +124,6 @@ def update_task_progress(
     message: str,
     progress_step: Optional[str] = None,
 ) -> None:
-    ensure_task_columns(conn)
     step = progress_step if progress_step is not None else message
     conn.execute(
         "UPDATE ev_runs SET message=?, progress_step=? WHERE id=?",
@@ -157,7 +140,6 @@ def finish_task_run(
     result_summary: Optional[str] = None,
     error_detail: Optional[str] = None,
 ) -> None:
-    ensure_task_columns(conn)
     summary_text = result_summary if result_summary is not None else message
     conn.execute(
         """
@@ -172,7 +154,6 @@ def finish_task_run(
 def list_recent_task_runs(
     conn: sqlite3.Connection, limit: int = 30
 ) -> List[Dict[str, object]]:
-    ensure_task_columns(conn)
     rows = conn.execute(
         "SELECT * FROM ev_runs ORDER BY id DESC LIMIT ?", (int(limit),)
     ).fetchall()
@@ -182,7 +163,6 @@ def list_recent_task_runs(
 def get_task_run_by_id(
     conn: sqlite3.Connection, run_id: int
 ) -> Optional[Dict[str, object]]:
-    ensure_task_columns(conn)
     row = conn.execute(
         "SELECT * FROM ev_runs WHERE id=?", (int(run_id),)
     ).fetchone()
@@ -192,7 +172,6 @@ def get_task_run_by_id(
 def get_recent_task_errors(
     conn: sqlite3.Connection, limit: int = 10
 ) -> List[Dict[str, object]]:
-    ensure_task_columns(conn)
     rows = conn.execute(
         """
         SELECT * FROM ev_runs
@@ -217,3 +196,25 @@ def update_scheduler_config(
         "UPDATE ev_config SET enabled=?, hours=?, next_run=?",
         (enabled, hours, next_run),
     )
+
+
+def interrupt_unfinished_runs(conn: sqlite3.Connection, finished: str) -> None:
+    conn.execute(
+        "UPDATE ev_runs SET state='中断',message='上次运行未完成',finished=?,"
+        "result_summary='上次运行未完成' WHERE state='运行中'",
+        (finished,),
+    )
+
+
+def has_running_sweep(conn: sqlite3.Connection) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM ev_runs WHERE state='运行中' AND kind in ('sweep','full')"
+    ).fetchone() is not None
+
+
+def claim_due_schedule(conn: sqlite3.Connection, now: float) -> bool:
+    """在同一条语句里检查到期时间并推进周期，防止覆盖用户并发修改。"""
+    return conn.execute(
+        "UPDATE ev_config SET next_run=? + hours * 3600 WHERE enabled AND next_run<=?",
+        (now, now),
+    ).rowcount > 0

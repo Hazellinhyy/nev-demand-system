@@ -6,29 +6,23 @@ import re
 import shutil
 import time
 
-from fastapi import Depends, HTTPException
-from fastapi.responses import FileResponse
-
-from . import autohome as ah
-from . import spec_center as sc
-from .api.dependencies import require_admin
-from .app import app
-from .brand_index import fetch_brands
-from .clean_specs import CLEAN, rebuild
-from .core.config import UPDATES_DIR, get_specs_file
-from .core.database import db_conn
-from .full_catalog import read, walk
-from .full_report import REPORT, report
-from .history_audit import audit, crosswalk, package, pages
-from .oweidata import digest
-from .param_data import catalog_map, key
-from .read_configs import renderer, replay
-from .teacher_schema import BASE_DIR, ROOT, dumpjson, year_series
-from .year_capture import alternatives, collect_config, directory, plan
+from .. import autohome as ah
+from .. import spec_center as sc
+from ..brand_index import fetch_brands
+from ..clean_specs import CLEAN, rebuild
+from ..core.config import UPDATES_DIR
+from ..core.database import db_conn
+from ..full_catalog import read, walk
+from ..full_report import REPORT, REPORT_DIR, report
+from ..repositories.spec_repository import ensure_catalog_entry, latest_page
+from ..history_audit import audit, crosswalk, package, pages
+from ..oweidata import digest
+from ..param_data import catalog_map, key
+from ..read_configs import renderer, replay
+from ..teacher_schema import BASE_DIR, dumpjson, year_series
+from ..year_capture import alternatives, collect_config, directory, plan
 
 STORE = UPDATES_DIR / "full"
-ROUTE = "/api/update-center/history"
-ADMIN = Depends(require_admin)
 FILES = [
     "质量异常.csv",
     "能源证据.csv",
@@ -63,8 +57,7 @@ def current():
     return BASE_DIR
 
 
-@app.get(ROUTE)
-def overview(user=ADMIN):
+def history_overview():
     root = current()
     data = json.loads((root / "facts.json").read_text(encoding="utf8"))
     baseline = json.loads((BASE_DIR / "facts.json").read_text(encoding="utf8"))["clean"]
@@ -77,43 +70,25 @@ def overview(user=ADMIN):
     )
 
 
-@app.get(ROUTE + "/clean")
-def clean_download(user=ADMIN):
-    return FileResponse(
-        get_specs_file(), filename=CLEAN, media_type="application/octet-stream"
-    )
-
-
-@app.get(ROUTE + "/file/{idx}")
-def download(idx: int, user=ADMIN):
+def download_path(idx: int):
+    """索引只在受控清单内解析。随包证据与更新后的核验数据分别取自各自的目录。"""
     root = current()
     if idx == -1:
-        return FileResponse(
-            (ROOT if root == BASE_DIR else root) / REPORT, filename=REPORT
-        )
+        return (REPORT_DIR if root == BASE_DIR else root) / REPORT
     if idx == len(FILES) and root != BASE_DIR:
-        return FileResponse(root / CLEAN, filename=CLEAN)
+        return root / CLEAN
     if not 0 <= idx < len(FILES):
-        raise HTTPException(404, "核验文件不存在")
+        raise IndexError("核验文件不存在")
     filename = FILES[idx]
-    return FileResponse(
-        (
-            BASE_DIR
-            if filename.startswith("历史")
-            or filename
-            in (
-                "能源证据.csv",
-                "示例车系逐月判定.csv",
-                "多排名月清单.csv",
-                "分阶段覆盖率.json",
-                "联网复验摘要.json",
-            )
-            else root
-        )
-        / filename,
-        media_type="application/octet-stream",
-        filename=filename,
-    )
+    if filename.startswith("历史") or filename in (
+        "能源证据.csv",
+        "示例车系逐月判定.csv",
+        "多排名月清单.csv",
+        "分阶段覆盖率.json",
+        "联网复验摘要.json",
+    ):
+        return BASE_DIR / filename
+    return root / filename
 
 
 def quality_gate(f, meta, previous):
@@ -382,19 +357,13 @@ def transfer(actor, progress):
     total = added = 0
     with db_conn() as c:
         for pg in active_pages(root):
-            last = c.execute(
-                "SELECT ts FROM ah_pages WHERE sid=? ORDER BY id DESC LIMIT 1",
-                (pg["series_id"],),
-            ).fetchone()
-            if last and last[0] >= pg["observed"]:
+            last = latest_page(c, pg["series_id"])
+            if last and last["ts"] >= pg["observed"]:
                 continue
             values = sc.shape(pg)
             if not values[4]:
                 continue
-            c.execute(
-                "INSERT OR IGNORE INTO ah_catalog(sid,name,brand,maker,price) VALUES(?,?,?,?,?)",
-                (pg["series_id"], pg["name"], "", "", ""),
-            )
+            ensure_catalog_entry(c, pg["series_id"], pg["name"])
             added += sc.stage(c, values, actor)
             total += 1
     return (

@@ -3,14 +3,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sys
 from typing import Optional
 
 import pandas as pd
 from fastapi import HTTPException
 
 from ..audit import BASEHASH, filehash
-from ..core.config import DATA, ROOT, SALES_FILE, SPECS_FILE
+from ..core.config import DATA, ROOT, get_sales_file, get_specs_file
 from ..core.version_context import ACTIVE
 from ..energy import label, series_key as clean_name
 from ..history_clean import baseline
@@ -28,15 +27,13 @@ SALES_COLUMNS = [
     "vehicle_id",
 ]
 
-USING_TEACHER = SALES_FILE.exists() and filehash(SALES_FILE) == BASEHASH
+
+def _is_teacher_source() -> bool:
+    path = get_sales_file()
+    return path.is_file() and filehash(path) == BASEHASH
 
 
-def _main_attr(name: str, default):
-    """优先读取 backend.main 上的同名状态属性，兼容 update_center 与 pytest monkeypatch。"""
-    main_mod = sys.modules.get("backend.main")
-    if main_mod is not None and hasattr(main_mod, name):
-        return getattr(main_mod, name)
-    return default
+USING_TEACHER = _is_teacher_source()
 
 
 def parse_price(value: object) -> Optional[float]:
@@ -56,22 +53,20 @@ def resolve_energy(items):
 
 
 def annotate(sales, specs, approved=()):
-    specs_file = _main_attr("SPECS_FILE", SPECS_FILE)
-    using_teacher = _main_attr("USING_TEACHER", USING_TEACHER)
+    specs_file = get_specs_file()
     return label(
         sales,
         specs,
         approved,
         resolve_energy,
         specs_file == DATA / "autohome_vehicle_specs.csv",
-        link_aliases=using_teacher,
+        link_aliases=USING_TEACHER,
     )
 
 
 def load_data():
-    sales_file = _main_attr("SALES_FILE", SALES_FILE)
-    specs_file = _main_attr("SPECS_FILE", SPECS_FILE)
-    using_teacher = _main_attr("USING_TEACHER", USING_TEACHER)
+    sales_file = get_sales_file()
+    specs_file = get_specs_file()
 
     if not sales_file.exists() or not specs_file.exists():
         raise RuntimeError(f"数据文件不存在：{sales_file} 或 {specs_file}")
@@ -81,7 +76,7 @@ def load_data():
         )["clean"]["sha256"]
         if hashlib.sha256(specs_file.read_bytes()).hexdigest() != expected:
             raise RuntimeError("分析主表摘要不匹配，请检查清洗文件")
-    if using_teacher:
+    if USING_TEACHER:
         sales = pd.DataFrame(baseline(), columns=SALES_COLUMNS)
     else:
         sales = pd.read_excel(
@@ -162,27 +157,27 @@ SPEC_REV = ""
 
 
 def get_raw_sales() -> pd.DataFrame:
-    return _main_attr("RAW_SALES", RAW_SALES)
+    return RAW_SALES
 
 
 def get_extended_sales() -> pd.DataFrame:
-    return _main_attr("EXTENDED", EXTENDED)
+    return EXTENDED
 
 
 def get_specs_df() -> pd.DataFrame:
-    return _main_attr("SPECS", SPECS)
+    return SPECS
 
 
 def get_approved_spec_count() -> int:
-    return int(_main_attr("APPROVED_SPEC_COUNT", APPROVED_SPEC_COUNT))
+    return int(APPROVED_SPEC_COUNT)
 
 
 def get_spec_rev() -> str:
-    return str(_main_attr("SPEC_REV", SPEC_REV))
+    return str(SPEC_REV)
 
 
 def is_using_teacher() -> bool:
-    return bool(_main_attr("USING_TEACHER", USING_TEACHER))
+    return bool(USING_TEACHER)
 
 
 def view() -> pd.DataFrame:

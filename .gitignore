@@ -18,3 +18,6 @@ data/runtime/
 *.db-wal
 web/node_modules/
 web/*.tsbuildinfo
+
+/.vscode/settings.json
+/data/system.db-journal

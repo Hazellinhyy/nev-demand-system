@@ -277,3 +277,73 @@ def test_environment_check_port_and_single_instance(tmp_path, monkeypatch):
             operations._check()
     assert not operations._check()
     assert not db.exists()
+
+
+def test_task_link_backup_and_drill(source, tmp_path):
+    with closing(sqlite3.connect(source["db_path"])) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("INSERT INTO ev_runs(id, kind, state) VALUES(11,'both','失败')")
+        db.execute("INSERT INTO ev_runs(id, kind, state, parent_task_id) VALUES(12,'both','完成',11)")
+        db.execute("INSERT INTO ev_snapshots(month, task_id, body) VALUES('2026-11',12,'{}')")
+        db.execute("INSERT INTO ah_pages(sid, task_id) VALUES('123',12)")
+    bundle = Path(migrator.create_backup_bundle(**source)["bundle_dir"])
+    meta = migrator.verify_backup_bundle(bundle)
+    assert meta["task_links"] == {"ev_runs":1,"ev_snapshots":1,"ah_pages":1}
+    target = tmp_path / "isolated" / "system.db"
+    migrator.restore_backup_bundle(bundle, target)
+    with closing(sqlite3.connect(target)) as db:
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert db.execute(
+            "SELECT r.parent_task_id,r.id,s.month,p.sid FROM ev_runs r "
+            "JOIN ev_snapshots s ON r.id=s.task_id JOIN ah_pages p ON r.id=p.task_id"
+        ).fetchall() == [(11,12,"2026-11","123")]
+    assert migrator.run_migrations(target) == []
+    _manifest(bundle,lambda m:m["task_links"].update(ev_runs=0))
+    with pytest.raises(ValueError,match="任务关联"):
+        migrator.verify_backup_bundle(bundle)
+
+
+def test_orphan_task_snapshot_cannot_be_backed_up(source):
+    with closing(sqlite3.connect(source["db_path"])) as db, db:
+        db.execute("PRAGMA foreign_keys=OFF")
+        db.execute("INSERT INTO ev_snapshots(month, task_id) VALUES('2026-11',999)")
+    with pytest.raises(ValueError, match="无效的任务关联"):
+        migrator.create_backup_bundle(**source)
+
+
+def test_upgrade_0005_rollback_and_restore(tmp_path, monkeypatch):
+    folder = tmp_path / "migrations"
+    folder.mkdir()
+    db = tmp_path / "original.db"
+    for sql in migrator.MIGRATIONS_DIR.glob("000[1-5]_*.sql"):
+        shutil.copyfile(sql, folder / sql.name)
+    with monkeypatch.context() as old:
+        old.setattr(migrator, "MIGRATIONS_DIR", folder)
+        assert len(migrator.run_migrations(db)) == 5
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("INSERT INTO ev_runs(id,kind,actor,started,state) VALUES(1,'specs','test','t','失败')")
+            conn.execute("INSERT INTO ev_snapshots(origin,created,body) VALUES('test','t','old')")
+            conn.execute("INSERT INTO ah_pages(actor,ts,body) VALUES('test','t','old')")
+        old_backup = migrator.create_backup_bundle(
+            db_path=db, upload_dir=tmp_path/"uploads", updates_dir=tmp_path/"updates",
+            backup_root=tmp_path/"backups",research_dir=operations.cfg.RESEARCH_DIR)
+        bundle = Path(old_backup["bundle_dir"])
+        _manifest(bundle, lambda m:m.pop("task_links"))
+        migrator.verify_backup_bundle(bundle)
+        (folder / "0006_invalid.sql").write_text(
+            "ALTER TABLE ev_runs ADD COLUMN params_json TEXT; INSERT INTO missing VALUES(1);"
+        )
+        with pytest.raises(sqlite3.OperationalError,match="missing"):
+            migrator.run_migrations(db)
+        with closing(sqlite3.connect(db)) as conn:
+            assert "params_json" not in {row[1] for row in conn.execute("PRAGMA table_info(ev_runs)")}
+            assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone() == (5,)
+    restored = tmp_path / "restored/system.db"
+    migrator.restore_backup_bundle(bundle, restored)
+    assert migrator.run_migrations(restored) == ["0006_task_provenance.sql"]
+    assert migrator.run_migrations(restored) == []
+    with closing(sqlite3.connect(restored)) as conn:
+        assert conn.execute("SELECT kind,params_json FROM ev_runs").fetchall() == [("specs",None)]
+        for table in ("ah_pages","ev_snapshots"):
+            assert conn.execute(f"SELECT body,task_id FROM {table}").fetchall() == [("old",None)]
+            assert f"{table}_task" in {r[1] for r in conn.execute(f"PRAGMA index_list({table})")}

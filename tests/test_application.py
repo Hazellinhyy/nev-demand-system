@@ -110,11 +110,11 @@ def test_upgrade_0004_copy_to_research_schema(tmp_path, monkeypatch):
         )
     target = tmp_path / "upgrade.db"
     shutil.copyfile(source, target)
-    assert migrator.run_migrations(target) == ["0005_research.sql"]
+    assert migrator.run_migrations(target) == ["0005_research.sql", "0006_task_provenance.sql"]
     assert migrator.run_migrations(target) == []
     with closing(sqlite3.connect(target)) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
-        assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone() == (5,)
+        assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone() == (6,)
         assert conn.execute("SELECT COUNT(*) FROM research_releases").fetchone() == (0,)
         assert conn.execute(
             "SELECT username,role,vehicle,horizon,result_json FROM users u "

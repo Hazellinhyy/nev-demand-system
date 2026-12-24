@@ -19,24 +19,6 @@ from ..core.config import BACKUP_DIR, RESEARCH_DIR, UPDATES_DIR, get_db_file, ge
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 DEFAULT_BACKUP_ROOT = BACKUP_DIR
 
-CORE_TABLES = (
-    "users",
-    "sessions",
-    "datasets",
-    "forecast_runs",
-    "ev_snapshots",
-    "ev_runs",
-    "ev_config",
-    "ah_catalog",
-    "ah_pages",
-    "ah_active",
-    "ah_meta",
-    "audit_logs",
-    "schema_migrations",
-    "research_releases",
-    "research_sources",
-)
-
 _ALTER_ADD_COL_RE = re.compile(
     r"^ALTER\s+TABLE\s+([A-Za-z0-9_]+)\s+ADD\s+(?:COLUMN\s+)?([A-Za-z0-9_]+)\b",
     re.IGNORECASE,
@@ -82,7 +64,7 @@ def _execute_statement_idempotently(conn: sqlite3.Connection, stmt: str) -> None
 
 
 def _ensure_legacy_columns_and_roles(conn: sqlite3.Connection) -> None:
-    """兼容从任意历史阶段升级的旧库字段与角色名称。"""
+    """升级早期数据库的用户和实验字段。"""
     user_cols = _table_columns(conn, "users")
     if user_cols and "is_active" not in user_cols:
         conn.execute(
@@ -226,6 +208,18 @@ def _inventory(directory: Path, key: str) -> list[dict]:
     return items
 
 
+def _task_links(conn: sqlite3.Connection) -> dict[str, int]:
+    """旧版备份没有关联列。新库按实际外键核验，避免误把未关联历史算入任务。"""
+    links = {}
+    for table, field in (("ev_runs", "parent_task_id"), ("ev_snapshots", "task_id"), ("ah_pages", "task_id")):
+        if field not in _table_columns(conn, table):
+            continue
+        if conn.execute(f"PRAGMA foreign_key_check({table})").fetchone():
+            raise ValueError(f"{table} 存在无效的任务关联")
+        links[table] = conn.execute(f"SELECT COUNT({field}) FROM {table}").fetchone()[0]
+    return links
+
+
 def _verify_database(path: Path, manifest: dict) -> dict:
     """只读打开独立副本，核查物理完整性、表行数、数据库引用的上传文件。"""
     if path.is_symlink() or not path.is_file() or not path.stat().st_size:
@@ -238,6 +232,9 @@ def _verify_database(path: Path, manifest: dict) -> dict:
         counts = collect_table_counts(conn)
         if not counts or counts != manifest["table_counts"]:
             raise ValueError("备份数据库表或记录数不一致")
+        links = _task_links(conn)
+        if "task_links" in manifest and manifest["task_links"] != links:
+            raise ValueError("任务关联清单不一致")
         _verify_archived_inputs(conn, counts)
         cols = _table_columns(conn, "datasets")
         if "stored_name" in cols:
@@ -373,6 +370,7 @@ def create_backup_bundle(
             with closing(sqlite3.connect(snapshot)) as target:
                 source.backup(target)
                 counts = collect_table_counts(target)
+                links = _task_links(target)
         manifest = {
             "format_version": 2,
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -383,6 +381,7 @@ def create_backup_bundle(
             "db_sha256": file_sha256(snapshot),
             "db_size_bytes": snapshot.stat().st_size,
             "table_counts": counts,
+            "task_links": links,
         }
         for kind, folder in folders.items():
             manifest[kind] = _inventory(folder, "name" if kind == "uploads" else "rel_path")

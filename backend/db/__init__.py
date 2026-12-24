@@ -1,5 +1,4 @@
 from .migrator import (
-    CORE_TABLES,
     DEFAULT_BACKUP_ROOT,
     MIGRATIONS_DIR,
     collect_table_counts,
@@ -11,7 +10,6 @@ from .migrator import (
 )
 
 __all__ = [
-    "CORE_TABLES",
     "DEFAULT_BACKUP_ROOT",
     "MIGRATIONS_DIR",
     "collect_table_counts",

@@ -11,6 +11,7 @@
 | `0003` | `0003_add_dataset_digest.sql` | 为 `datasets` 表补齐 `sha256`、`source_type`、`columns_json`、`reviewed_by`、`reviewed_at` |
 | `0004` | `0004_add_version_and_task_metadata.sql` | 为 `forecast_runs` 补齐 `data_version`、`spec_revision`、`config_json`，为 `ev_runs` 补齐 `progress_step`、`result_summary`、`error_detail` |
 | `0005` | `0005_research.sql` | `research_releases` 保存独立补证批次，`research_sources` 保存补采任务原参数，增加上传者与摘要的联合索引 |
+| `0006` | `0006_task_provenance.sql` | 保存任务来源、参数、目标、进度、父任务与计划版本。销量快照和配置页分别按 `task_id` 关联 `ev_runs`，未确认归属的历史行保留 NULL |
 
 ## 维护规则
 

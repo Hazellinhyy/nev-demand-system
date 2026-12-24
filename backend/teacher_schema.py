@@ -5,15 +5,53 @@ import gzip
 import html
 import json
 import re
+import unicodedata
 from collections import Counter
 from functools import lru_cache
-from pathlib import Path
 
-from .param_data import EMPTY, HEAD, key, normalized, safe
+from .core.config import ROOT, get_specs_file
 
-ROOT = Path(__file__).resolve().parents[1]
 BASE_DIR = ROOT / "evidence/full"
 ORIGINAL_SHA = "371cc4a048b0aa6d8a0b92b5f9a5ffd311b15cb8e5ccfb2f43418a85010476f1"
+
+EMPTY = {"", "-", "—", "暂无", "暂无报价", "暂无数据", "--"}
+
+
+def key(v):
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(v))).casefold()
+
+
+def read_clean():
+    with get_specs_file().open(encoding="gb18030", newline="") as f:
+        yield from csv.reader(f)
+
+
+HEAD = next(read_clean())
+
+
+if len(HEAD) != 1689 or len(set(HEAD)) != len(HEAD):
+    raise RuntimeError("参数表需要与教师 1689 列原件一致")
+
+
+def normalized(k, v):
+    s = str(v).strip()
+    if k == "上市时间":
+        m = re.fullmatch(r"(20\d\d)[./-](\d{1,2})(?:[./-]\d{1,2})?", s)
+        if m:
+            return f"{m[1]}.{int(m[2]):02d}"
+    return re.sub(r"\s*去选装\s*$", "", s)
+
+
+def safe(v):
+    # 网页来源单元格不作为表格公式执行。
+    return (
+        "'" + v
+        if v.lstrip().startswith(("=", "+", "@", "-"))
+        and v != "-"
+        and not re.fullmatch(r"-\d+(\.\d+)?", v)
+        else v
+    )
+
 
 INDEX = {h: i for i, h in enumerate(HEAD)}
 KCOUNT = Counter(key(h) for h in HEAD)
@@ -102,120 +140,25 @@ def year_series(name):
     )
 
 
-def ranking_month(m):
-    return abs((int(m[:4]) - 2024) * 12 + int(m[4:]) - 9), m
-
-
-def compact_archive(c, out):
-    """先按唯一名称+编号筛候选，同一身份固定选择距离 2024-09 最近的月份，无参数相似度择优。"""
-    from .param_data import originals
-    from .vault_reader import VAULT_REF, file_rows
-
-    target = originals()
-    out.mkdir(exist_ok=True, parents=True)
-    months = [json.loads(r[0]) for r in c.execute("select info from months order by m")]
-    chosen = {}
-    all_codes = set()
-    series = set()
-    valid_names = set()
-    for m, path, fid, j, code, clean, n, price in c.execute(
-        """select f.m,f.path,l.f,l.pos,l.code,l.clean,l.name,l.price from lookup l join file f on f.id=l.f"""
-    ):
-        all_codes.add(code)
-        series.add(key(year_series(n)[0]))
-        valid_names.add(clean)
-        if clean not in target:
-            continue
-        priority = (ranking_month(m), path, j)
-        pair = (clean, code)
-        if pair not in chosen or chosen[pair][0] > priority:
-            chosen[pair] = (priority, m, path, fid, j, code)
-    get = lru_cache(maxsize=96)(lambda i: file_rows(c, i))
-    with gzip.open(
-        out / "archive.jsonl.gz", "wt", encoding="utf8", compresslevel=6
-    ) as o:
-        for rank, m, path, fid, j, code in sorted(
-            chosen.values(), key=lambda a: (a[3], a[4])
+def consistency(f):
+    """冲突时不猜测。组合尺寸与分项无法相符时，删除组合字段并报告。"""
+    issues = []
+    if 15 in f:
+        dims = re.fullmatch(r"(\d+)[x×*](\d+)[x×*](\d+)", key(f[15]))
+        if dims and any(
+            i in f and f[i].strip().isdigit() and f[i].strip() != dims[i - 20]
+            for i in (21, 22, 23)
         ):
-            rows = get(fid)
-            fields, extra = convert(rows[1:], j)
-            if not fields.get(0):
-                continue
-            o.write(
-                compact(
-                    dict(
-                        code=code,
-                        month=m,
-                        filename=path,
-                        col=j + 1,
-                        fields=fields,
-                        extra=extra,
-                    )
-                )
-                + "\n"
-            )
-    with writer(out / "历史包月度清单.csv") as f:
-        w = csv.writer(f)
-        w.writerow(
-            [
-                "月份",
-                "声明文件数",
-                "已读文件",
-                "空文件",
-                "列宽异常",
-                "配置列",
-                "剔除车系不符",
-                "缺名称",
-                "缺编号",
-                "保留列数",
-                "不同名称",
-                "命中教师行数（按名称）",
-                "文件SHA256",
-            ]
-        )
-        for v in months:
-            w.writerow(v.values())
-    with writer(out / "历史包身份异常.csv") as f:
-        w = csv.writer(f)
-        w.writerow(["月份", "文件名", "配置编号", "文件内车型名"])
-        for row in c.execute("select * from mismatch order by m,filename,code"):
-            w.writerow([safe(x) for x in row])
-    dumpjson(
-        out / "archive.json",
-        dict(
-            ref=VAULT_REF,
-            months=months,
-            names=len(valid_names),
-            codes=len(all_codes),
-            series=len(series),
-            target_candidates=len(chosen),
-            features=[r[0] for r in c.execute("SELECT k FROM feature order by k")],
-        ),
-    )
-
-
-def archive_directory(c, out):
-    """另存全部有效编号最近一次可读参数，保留年月及源列，不用于判断教师匹配。"""
-    from .vault_reader import file_rows
-
-    get = lru_cache(maxsize=32)(lambda i: file_rows(c, i))
-    latest = {}
-    for m, path, fid, j, code in c.execute(
-        "select f.m,f.path,l.f,l.pos,l.code from lookup l join file f on f.id=l.f"
-    ):
-        candidate = (m, path, fid, j)
-        if code not in latest or candidate > latest[code]:
-            latest[code] = candidate
-    with gzip.open(
-        out / "archive_all.jsonl.gz", "wt", encoding="utf8", compresslevel=4
-    ) as o:
-        for code, (m, path, fid, j) in sorted(latest.items(), key=lambda a: a[1]):
-            fields, extra = convert(get(fid)[1:], j)
-            if not fields.get(0):
-                continue
-            o.write(
-                compact(
-                    dict(code=code, month=m, filename=path, col=j + 1, fields=fields)
-                )
-                + "\n"
-            )
+            f.pop(15)
+            issues.append((15, "长宽高不一致，撤下组合值并保留分项供核对"))
+    for i in (11, 16, 17, 19, 20, 21, 22, 23, 24):
+        if i in f and re.fullmatch(r"-?\d+(?:\.\d+)?", f[i]) and float(f[i]) <= 0:
+            f.pop(i)
+            issues.append((i, "物理量非正，留空"))
+    if all(str(f.get(i, "")).isdigit() for i in (21, 24)) and int(f[24]) >= int(f[21]):
+        f.pop(24)
+        issues.append((24, "轴距不小于车长，留空"))
+    if all(str(f.get(i, "")).isdigit() for i in (19, 20)) and int(f[19]) > int(f[20]):
+        f.pop(20)
+        issues.append((20, "满载质量小于整备质量，留空"))
+    return issues

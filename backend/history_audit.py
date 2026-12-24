@@ -8,6 +8,7 @@ import shutil
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 
+from .core.config import get_specs_file
 from .full_catalog import read
 from .oweidata import digest, now
 from .param_data import KEYS, catalog_map, key, load_fixture, project, read_clean
@@ -91,7 +92,6 @@ def audit(
     reference=None,
 ):
     out.mkdir(parents=True, exist_ok=True)
-    from .param_data import CSV
 
     def read_reference():
         if reference is None:
@@ -100,7 +100,7 @@ def audit(
             with reference.open(encoding="gb18030", newline="") as f:
                 yield from csv.reader(f)
 
-    baseline = hashlib.sha256((reference or CSV).read_bytes()).hexdigest()
+    baseline = hashlib.sha256((reference or get_specs_file()).read_bytes()).hexdigest()
 
     if reference is not None and baseline != ORIGINAL_SHA:
         raise ValueError("核验输入与原始摘要不一致")

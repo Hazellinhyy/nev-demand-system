@@ -3,18 +3,15 @@
 import csv
 import io
 import json
-import os
 import re
-import unicodedata
 from collections import Counter, defaultdict
 from functools import lru_cache
-from pathlib import Path
 
 from .autohome import verify
+from .core.config import ROOT as BASE
 from .oweidata import digest
+from .teacher_schema import EMPTY, HEAD, INDEX, consistency, convert, key, normalized, read_clean, safe
 
-BASE = Path(__file__).resolve().parents[1]
-CSV = Path(os.getenv("SPECS_FILE", BASE / "data/raw/autohome_vehicle_specs.csv"))
 FOLDER = BASE / "evidence/autohome"
 KEYS = [
     "厂商",
@@ -25,23 +22,6 @@ KEYS = [
     "长*宽*高(mm)",
     "轴距(mm)",
 ]
-EMPTY = {"", "-", "—", "暂无", "暂无报价", "暂无数据", "--"}
-
-
-def key(v):
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(v))).casefold()
-
-
-def read_clean():
-    with CSV.open(encoding="gb18030", newline="") as f:
-        yield from csv.reader(f)
-
-
-HEAD = next(read_clean())
-
-
-if len(HEAD) != 1689 or len(set(HEAD)) != len(HEAD):
-    raise RuntimeError("参数表需要与教师 1689 列原件一致")
 HSET = set(HEAD) - {"车型", "经销商报价"}
 LABEL_COUNT = Counter(key(k) for k in HSET)
 LABELS = {key(k): k for k in HSET if LABEL_COUNT[key(k)] == 1}
@@ -59,26 +39,6 @@ def originals():
     return dict(index)
 
 
-def normalized(k, v):
-    s = str(v).strip()
-    if k == "上市时间":
-        m = re.fullmatch(r"(20\d\d)[./-](\d{1,2})(?:[./-]\d{1,2})?", s)
-        if m:
-            return f"{m[1]}.{int(m[2]):02d}"
-    return re.sub(r"\s*去选装\s*$", "", s)
-
-
-def safe(v):
-    # 网页来源单元格不作为表格公式执行。
-    return (
-        "'" + v
-        if v.lstrip().startswith(("=", "+", "@", "-"))
-        and v != "-"
-        and not re.fullmatch(r"-\d+(\.\d+)?", v)
-        else v
-    )
-
-
 def project(page):
     verify(page)
     rows = page["values"]
@@ -89,8 +49,6 @@ def project(page):
         fields = {"车型": page["name"] + " " + trim}
         extra = {}
         if page.get("catalog_source") == "public_series":
-            from .teacher_schema import convert
-
             mapped, extra = convert(rows, j)
             fields.update(
                 {HEAD[i]: v for i, v in mapped.items() if i and HEAD[i] != "经销商报价"}
@@ -113,9 +71,6 @@ def project(page):
                     continue
             if v:
                 fields[name] = v
-        from .clean_specs import consistency
-        from .teacher_schema import INDEX
-
         clean = {INDEX[k]: str(v) for k, v in fields.items() if v not in EMPTY}
         for i, why in consistency(clean):
             fields.pop(HEAD[i], None)

@@ -4,7 +4,6 @@ import csv
 import gzip
 import hashlib
 import json
-import re
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 
@@ -15,6 +14,7 @@ from .teacher_schema import (
     HEAD,
     ROOT,
     compact,
+    consistency,
     dumpjson,
     gbrow,
     jsonlines,
@@ -29,30 +29,6 @@ CLEAN = "汽车之家_清洗主表.csv"
 
 def agree(i, a, b):
     return a not in EMPTY and b not in EMPTY and valuekey(i, a) == valuekey(i, b)
-
-
-def consistency(f):
-    """冲突时不猜测。组合尺寸与分项无法相符时，删除组合字段并报告。"""
-    issues = []
-    if 15 in f:
-        dims = re.fullmatch(r"(\d+)[x×*](\d+)[x×*](\d+)", key(f[15]))
-        if dims and any(
-            i in f and f[i].strip().isdigit() and f[i].strip() != dims[i - 20]
-            for i in (21, 22, 23)
-        ):
-            f.pop(15)
-            issues.append((15, "长宽高不一致，撤下组合值并保留分项供核对"))
-    for i in (11, 16, 17, 19, 20, 21, 22, 23, 24):
-        if i in f and re.fullmatch(r"-?\d+(?:\.\d+)?", f[i]) and float(f[i]) <= 0:
-            f.pop(i)
-            issues.append((i, "物理量非正，留空"))
-    if all(str(f.get(i, "")).isdigit() for i in (21, 24)) and int(f[24]) >= int(f[21]):
-        f.pop(24)
-        issues.append((24, "轴距不小于车长，留空"))
-    if all(str(f.get(i, "")).isdigit() for i in (19, 20)) and int(f[19]) > int(f[20]):
-        f.pop(20)
-        issues.append((20, "满载质量小于整备质量，留空"))
-    return issues
 
 
 def reconcile(old, web, history):

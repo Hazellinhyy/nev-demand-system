@@ -1,6 +1,6 @@
 interface Asset {
   source_type: string
-  size_bytes: number
+  size_bytes: number | null
   status: string
   row_count: number | null
   version: string
@@ -20,7 +20,8 @@ interface SystemAsset extends Asset {
   asset_key: string
   name: string
   time_range: string
-  updated_at: string
+  updated_at: string | null
+  unit: string
 }
 
 export interface DatasetList {
@@ -38,9 +39,9 @@ export interface DatasetDetail extends Dataset {
   quality_report: {
     column_count: number
     sample_rows_checked: number
-    non_null_rate: number
-    missing_cells: number
-    duplicate_rows: number
+    non_null_rate: number | null
+    missing_cells: number | null
+    duplicate_rows: number | null
     matched_standard_fields: string[]
     missing_standard_fields: string[]
     switch_approval_status: string

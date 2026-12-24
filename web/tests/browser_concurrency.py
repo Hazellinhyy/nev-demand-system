@@ -168,12 +168,12 @@ def run(tab, url, admin):
     # Enter the admin page directly. The summary already carries both versions.
     tab.goto(url + "/web/#/updates")
     tab.locator("#saveScheduleBtn").wait_for()
-    expect(tab.locator(".version small")).to_have_text("2026-10")
+    expect(tab.locator("#publishedCutoff")).to_have_text("2026-10")
     assert count(tab, "/api/update-center/summary") == 1
     assert count(tab, "/api/versions") == 0
     assert count(tab, "/api/filters") == 1
     tab.locator("details", has_text="下载销量与核验明细").locator("summary").click()
-    assert downloaded(tab, btn(tab, "5 月 · 固化核验")).stat().st_size > 100
+    assert downloaded(tab, btn(tab, "销量修正记录")).stat().st_size > 100
     with tab.expect_download() as result:
         btn(tab, "JSON").click()
     assert result.value.path().stat().st_size > 100
@@ -340,17 +340,49 @@ def stale_quality_page(tab):
 
 def quality_display(tab, payload):
     diff = payload["version_diff"]
-    for group in ("historyScope", "sourceScope"):
-        tab.locator(f"#{group} summary").click()
-    expect(tab.locator("main")).to_contain_text(diff["historical_scope"])
-    expect(tab.locator("main")).to_contain_text(payload["provenance"]["version_digest"])
-    expect(tab.locator("main")).to_contain_text(
-        f"内容修订 {diff['revised_rows']:,} 行，仅排名变化 {diff['rank_changed_rows']:,} 行"
-    )
-    expect(tab.locator("main")).to_contain_text(
-        f"{diff['may_2026_reconciled_rows']} 行 · {diff['may_2026_reconciled_cells']} 格"
-    )
+    expect(tab.locator("#historyScope,#versionDifference,#liveValidation")).to_have_count(0)
+    tab.locator("#sourceScope summary").click()
+    expect(tab.locator("main")).not_to_contain_text(diff["historical_scope"])
+    expect(tab.locator("main")).not_to_contain_text(payload["provenance"]["version_digest"])
+    endpoint = "**/api/admin/data-versions"
+    with tab.expect_response(endpoint) as admin_response:
+        visit(tab, "versions", "#versionTable")
+    management = admin_response.value.json()
+    proof = tab.get_by_text(payload["provenance"]["version_digest"], exact=True)
+    expect(proof).to_have_count(1)
+    expect(proof).not_to_be_visible()
+    tab.locator(".version-proof summary").last.click()
+    expect(proof).to_be_visible()
+    for title, field in (("内容修订", "revised_rows"), ("仅排名变化", "rank_changed_rows")):
+        value = tab.locator("#versionDifference dl div").filter(has_text=title).locator("dd")
+        expect(value).to_have_text(f"{diff[field]:,} 条")
+    visit(tab, "governance", "#historyScope")
+    expect(tab.locator("#historyScope")).to_contain_text(diff["historical_scope"])
+    expect(tab.locator(".batch").first).to_contain_text(f"{diff['may_2026_reconciled_rows']} 条")
+    expect(tab.locator(".batch").first).to_contain_text(f"{diff['may_2026_reconciled_cells']} 格")
 
+    def no_validation(route):
+        route.fulfill(
+            json={
+                **management,
+                "governance": [],
+                "version_diff": {**diff, "historical_scope": "当前数据不适用原有治理记录。"},
+                "live_validation": {
+                    **management["live_validation"],
+                    "pass_rate": None,
+                    "active_spec_count": 0,
+                    "issue_spec_count": 0,
+                    "evaluated_spec_count": 0,
+                },
+            }
+        )
+
+    tab.route(endpoint, no_validation, times=2)
+    visit(tab, "versions", "#liveValidation")
+    expect(tab.locator("#liveValidation")).to_contain_text("未评估")
+    visit(tab, "governance", "#historyScope")
+    expect(tab.locator("#historyScope")).to_contain_text("不适用")
+    visit(tab, "quality", "#qualityGrid")
     hold(tab, "/api/data-quality")
     tab.locator("#dataVersion").select_option("baseline")
     tab.wait_for_function("() => !!window.resume")
@@ -374,8 +406,18 @@ def quality_display(tab, payload):
                 "sales_start": None,
                 "sales_end": None,
                 "sales_months": 0,
+                "continuity": {"rate": None, "observed_months": 0, "expected_months": 0},
+                "usability": {key: 0 for key in payload["usability"]},
+                "anomalies": [],
+                "raw_fields": None,
                 "coverage": {
                     **coverage,
+                    "total_sales": 0,
+                    "matched_sales": 0,
+                    "missing_cells": 0,
+                    "total_cells": 0,
+                    "weighted_rate": None,
+                    "missing_rate": None,
                     "monthly": [],
                     "top_vehicles": [],
                     "match_rate": None,
@@ -394,7 +436,7 @@ def quality_display(tab, payload):
                 "provenance": {**payload["provenance"], "active_version": "baseline"},
                 "version_diff": {
                     **diff,
-                    "historical_scope": "当前工作簿不适用教师原件的固定核验清单。",
+                    "historical_scope": "当前数据不适用原有治理记录。",
                     "may_2026_reconciled_rows": None,
                     "may_2026_reconciled_cells": None,
                     "history_53_groups_reconciled": None,
@@ -405,9 +447,10 @@ def quality_display(tab, payload):
 
     tab.route("**/api/data-quality", empty_quality, times=1)
     tab.locator("#dataVersion").select_option("baseline")
-    expect(tab.locator("#liveValidation")).to_contain_text("未评估")
-    expect(tab.locator("#historyScope")).to_contain_text("不适用")
-    expect(tab.locator("#qualityGrid b")).to_have_text(["0", "暂无样本", "0", "暂无样本"])
+    expect(tab.locator("#qualityGrid b")).to_have_text(
+        ["0", "未评估", "未评估", "未评估", "未评估", "0"]
+    )
+    expect(tab.locator("#historyScope,#liveValidation,#usability")).to_have_count(0)
     tab.locator("#sourceScope summary").click()
     expect(tab.locator("#sourceScope")).to_contain_text(f"{payload['spec_rows']:,} 款")
     expect(tab.locator("main")).not_to_contain_text("NaN")
@@ -571,12 +614,12 @@ def change_access(tab, target, name, uid):
         expect(btn(row, "详情")).to_be_enabled()
 
     change("保存角色", "role", "viewer")
-    assert prompts[0] == prompts[1] and name in prompts[0] and "分析员 → 查看者" in prompts[0]
+    assert prompts[0] == prompts[1] and name in prompts[0] and "分析员 → 普通用户" in prompts[0]
     expect(role).to_have_value("viewer")
     with target.expect_response("**/api/forecast?*") as forbidden:
         target.locator("#forecastBtn").click()
     assert forbidden.value.status == 403
-    expect(target.locator(".identity small")).to_have_text("查看者")
+    expect(target.locator(".identity small")).to_have_text("普通用户")
     expect(target.locator("#kpiTotal")).to_be_visible()
     expect(target.locator("#vehicleInput")).to_have_count(0)
     menu(target, VIEWER)
@@ -611,7 +654,7 @@ def check_audits(tab, name):
     tab.locator("#auditResult").select_option("success")
     matches = tab.locator("#auditRows tr")
     expect(matches).to_have_count(1)
-    expect(matches).to_contain_text("角色由分析员改为查看者")
+    expect(matches).to_contain_text("角色由分析员改为普通用户")
     expect(matches.locator("td").nth(1)).to_have_text("race_admin")
     expect(matches.locator("td").nth(3)).to_contain_text(name)
     check_widths(tab, "审计筛选")

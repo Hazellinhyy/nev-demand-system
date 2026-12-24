@@ -14,7 +14,7 @@ type Notice = { message: string; kind: 'success' | 'error' | 'info' }
 export const roleName: Record<User['role'], string> = {
   admin: '管理员',
   analyst: '分析员',
-  viewer: '查看者',
+  viewer: '普通用户',
 }
 export const useSession = defineStore('session', () => {
   const version = ref<'baseline' | 'extended'>(activeVersion())

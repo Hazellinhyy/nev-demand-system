@@ -2,6 +2,8 @@
 
 import hashlib
 import io
+import json
+import re
 
 import openpyxl
 import pytest
@@ -65,6 +67,7 @@ def test_role_matrix_and_versions(api):
         == 403
     )
     baseline = ok(viewer.get(url, headers={"X-NEV-Version": "baseline"}))
+    assert baseline["version_key"] == "baseline"
     assert sum(b.get("matched", 0) for b in baseline["books"]) == 116
     summary = ok(viewer.get(url))
     assert len(summary["books"]) == 5 and summary["supplement_count"] == 86
@@ -77,6 +80,13 @@ def test_role_matrix_and_versions(api):
 def test_five_uploads_idempotent_with_archive_details(api):
     archives = ok(api.get("/api/datasets"))["system_assets"]
     assert sum(row["asset_key"].startswith("teacher_") for row in archives) == 5
+    for a in archives:
+        for key in ("name", "source_type", "status", "usage_scope", "time_range"):
+            assert not any(
+                word in a[key] for word in ("教师", ".csv", ".xlsx", "baseline", "extended")
+            )
+    assert {a["unit"] for a in archives} >= {"条", "款", "个月"}
+    assert all(a["updated_at"] is None for a in archives if a["source_type"] == "新增采集数据")
     for file in RESEARCH_DIR.glob("*.xlsx"):
         content = file.read_bytes()
 
@@ -133,6 +143,7 @@ def test_reviewed_revision_separate_from_builtin_and_cannot_override(api):
     revisions = [b for b in books(api) if b.get("vehicle") == "零跑C11"]
     assert len(revisions) == 2
     changed = next(b for b in revisions if not b["builtin"])
+    assert changed["archive_id"] == upload["id"]
     new = post_book(api, changed)
     old = post_book(api, next(b for b in revisions if b["builtin"]))
     assert new["series"][33]["teacher_one"] == 1 != old["series"][33]["teacher_one"]
@@ -273,3 +284,81 @@ def test_release_integrity_and_collect_retry(api, monkeypatch):
     safe = post_book(api, b, release_id=new["release_id"])
     assert safe["as_of"] == "2026-04" and safe["series"][-6]["actual"] is None
     assert before == ok(api.get("/api/versions"))
+
+
+@pytest.mark.parametrize(
+    "content,expected",
+    [
+        ("车型,月份,销量\n", (None, None, None, 0)),
+        (
+            "车型,月份,销量\n车系甲,2020-01,100\n车系乙,2020-01,   ",
+            (pytest.approx(500 / 6), 1, 0, 2),
+        ),
+    ],
+)
+def test_archive_assessment_requires_readable_observations(api, content, expected):
+    row = ok(api.post("/api/datasets/upload", files={"file": ("records.csv", content.encode())}))
+
+    def report():
+        quality = ok(api.get(f"/api/datasets/{row['id']}"))["quality_report"]
+        return tuple(
+            quality[k]
+            for k in ("non_null_rate", "missing_cells", "duplicate_rows", "sample_rows_checked")
+        )
+
+    assert report() == expected
+    upload = next(config.UPLOAD_DIR.glob("*.csv"))
+    upload.write_bytes(b"")
+    assert report() == (None, None, None, 0)
+    upload.unlink()
+    assert report() == (None, None, None, 0)
+
+
+@pytest.mark.parametrize("kind", ["rolling", "battery"])
+def test_published_research_exports_preserve_measurements_and_separate_inputs(api, kind):
+    viewer, _ = login("lab_viewer")
+    book = next(b for b in books(api) if b["kind"] == kind)
+    experiment = post_book(api, book, save=True)
+    url = f"/api/forecast-runs/{experiment['id']}"
+    saved = ok(api.get(url))
+    ok(api.patch(f"/api/admin/forecast-runs/{experiment['id']}/publish", json={"published": True}))
+    original = saved["result"]["research"]
+    for field in ("details", "series", "scores", "later", "metrics"):
+        assert original[field] == experiment[field]
+    analyst_md = api.get(url + "/report.md").raise_for_status().content.decode("utf-8-sig")
+    viewer_md = viewer.get(url + "/report.md").raise_for_status().content.decode("utf-8-sig")
+    assert viewer_md == analyst_md.split("\n<details>\n<summary>实验复现信息</summary>")[0]
+    assert saved["config"]["input_digest"] in analyst_md
+    assert str(original["details"][0]["actual"]) in viewer_md
+
+    def read(client):
+        return openpyxl.load_workbook(
+            io.BytesIO(client.get(url + "/export.xlsx").raise_for_status().content)
+        )
+
+    public, full = read(viewer), read(api)
+    raw = "".join(row[1] for row in list(full["完整快照"].values)[1:])
+    assert json.loads(raw) == saved["result"]
+    assert set(public.sheetnames) == set(full.sheetnames) - {"完整快照", "实验复现信息"}
+    for sheet in public:
+        assert list(sheet.values) == list(full[sheet.title].values)
+    assert public["逐项明细"].max_row == len(original["details"]) + 1
+    assert public["模型评分"].max_row == len(original["scores"]) + 1
+    assert public["月度序列"].max_row == len(original["series"]) + 1
+    if kind == "battery":
+        assert (
+            public["车系配置"].max_row == sum(len(v["configs"]) for v in original["vehicles"]) + 1
+        )
+    else:
+        assert public["对照模型指标"].max_row == len(original["reference"]) + 1
+        assert public["外部特征"].max_row == len(original["events"]) + 1
+        assert public["逐月对账"].max_row == len(original["checks"]) + 1
+    text = viewer_md + "".join(str(list(ws.values)) for ws in public)
+    assert not re.search(
+        r"教师|阶段[一二]|_digest|teacher_|stage_|_kwh|price_level_|ME_Bias|MASE_seasonal|[0-9a-f]{64}|\.xlsx",
+        text,
+    )
+    child = ok(api.post(url + "/rerun"))
+    repeated = ok(api.get(f"/api/forecast-runs/{child['id']}"))
+    assert saved["config"]["input_digest"] == repeated["config"]["input_digest"]
+    assert repeated["result"]["research"] == original

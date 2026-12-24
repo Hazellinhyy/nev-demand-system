@@ -93,7 +93,7 @@ def register_user(payload: Credentials) -> dict:
         "created": True,
         "role": account["role"],
         "user_id": account["id"],
-        "message": "注册成功，当前角色为查看者。请联系管理员分配业务角色。",
+        "message": "注册成功，当前角色为普通用户。请联系管理员分配业务角色。",
     }
 
 

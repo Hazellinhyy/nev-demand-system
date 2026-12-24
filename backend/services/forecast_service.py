@@ -73,7 +73,7 @@ def get_forecast(
     snapshot = current_snapshot()
     d, series, scope, obs = capture_history(vehicle, energy_type, snapshot)
     if scope["stale"]:
-        raise HTTPException(409, scope["date_note"] + "请进入算法对比查看回测。")
+        raise HTTPException(409, scope["date_note"] + "请进入模型比较查看回测。")
     values = series.astype(float).values
     if len(values) < 8:
         raise HTTPException(400, "该车型历史月份少于8个月，暂不适合进行可靠预测")
@@ -104,5 +104,5 @@ def get_forecast(
         "series_note": scope["date_note"],
         "note": scope["date_note"]
         + snapshot.label
-        + "。预测结果为基于历史销量的统计估计，不代表实际销量承诺；从该车系最近连续月份末起算。绿色虚线代表预测，蓝线代表观察值。",
+        + "。从该车系最近连续销量记录的下一个月起预测。预测值为统计估计，不能替代实际销量。",
     }

@@ -24,6 +24,16 @@ const opened = ref(false)
 const facts = computed(() => data.value?.data)
 const refresh = () => load(base)
 const save = (path: string, name: string) => perform((signal) => download(base + path, name, signal))
+const evidenceNames: Record<string, string> = {
+  '对照源_按教师行序.csv': '原始行序与核验来源对照',
+  '实采参数_教师列.csv': '实采配置与原始字段对照',
+  '历史存档_教师列.csv': '历史存档与原始字段对照',
+  '分阶段覆盖率.json': '配置来源覆盖率',
+  '汽车之家_清洗主表.csv': '核验后配置',
+}
+function evidenceTitle(filename: string) {
+  return evidenceNames[filename] ?? filename.replace(/\.(csv|json)$/i, '')
+}
 function preview() {
   opened.value = true
   return fetchPreview(async (signal) => (await request(base + '/file/-1', { signal })).text())
@@ -36,7 +46,7 @@ function openWindow() {
     return
   }
   popup.opener = null
-  popup.document.title = '全目录与历史年款核验'
+  popup.document.title = '历史数据核验'
   const frame = popup.document.createElement('iframe')
   frame.title = '核验报告预览'
   frame.setAttribute('sandbox', 'allow-scripts')
@@ -65,11 +75,11 @@ function closePreview() {
         ><span>实采配置 {{ fmt(facts.configs) }} 款</span>
       </div>
       <div class="kpi">
-        <small>教师原表</small><b>{{ fmt(facts.teacher) }} 行</b
+        <small>原始配置记录</small><b>{{ fmt(facts.teacher) }} 行</b
         ><span>已核验 {{ fmt(facts.verified) }} 行</span>
       </div>
       <div class="kpi">
-        <small>清洗后主表</small><b>{{ fmt(facts.clean?.rows) }} 款</b
+        <small>核验后配置</small><b>{{ fmt(facts.clean?.rows) }} 款</b
         ><span
           >{{ fmt(facts.clean?.columns) }} 列 · {{ fmt(facts.clean?.metrics?.cells) }} 个有效单元格</span
         >
@@ -77,7 +87,7 @@ function closePreview() {
     </div>
     <section class="panel stack">
       <header class="section-head">
-        <h2>{{ data.bundled ? '随包基线' : '最近核验结果' }} · 年款覆盖</h2>
+        <h2>{{ data.bundled ? '基准数据集' : '最近核验结果' }} · 年款覆盖</h2>
         <small>{{ dateTime(facts.computed) }}</small>
       </header>
       <dl class="facts">
@@ -86,9 +96,12 @@ function closePreview() {
           <dd>{{ fmt(n) }} 行</dd>
         </div>
       </dl>
-      <p class="muted">
-        清洗主表 SHA-256 · <code>{{ facts.clean?.sha256 || '—' }}</code>
-      </p>
+      <details>
+        <summary>配置版本校验信息</summary>
+        <p class="muted">
+          SHA-256 · <code>{{ facts.clean?.sha256 || '未记录' }}</code>
+        </p>
+      </details>
       <div class="toolbar">
         <button
           id="runHistoryBtn"
@@ -99,23 +112,19 @@ function closePreview() {
           {{ data.resume_task_id ? '从断点继续核验' : '全目录联网核验' }}
         </button>
         <button id="transferHistoryBtn" :disabled="locked" @click="emit('run', 'transfer')">
-          投递在售记录
+          提交在售配置
         </button>
-        <RouterLink to="/updates" class="push">任务与参数管理 →</RouterLink>
+        <RouterLink to="/updates" class="push">任务监控 →</RouterLink>
       </div>
-      <p class="muted">历史年款用于对照。投递仅筛选符合条件的在售记录，需通过参数校验后方可入库。</p>
+      <p class="muted">历史年款用于对照。仅提交符合条件的在售记录，需通过参数校验后方可入库。</p>
     </section>
     <section class="panel stack">
       <header class="section-head">
         <h2>核验报告与证据</h2>
         <div class="toolbar">
           <button id="openHistoryReportBtn" @click="preview">预览报告</button>
-          <button :disabled="busy" @click="save('/file/-1', '全目录与历史年款核验.html')">
-            下载报告
-          </button>
-          <button :disabled="busy" @click="save('/clean', '汽车之家_清洗主表.csv')">
-            下载系统清洗主表
-          </button>
+          <button :disabled="busy" @click="save('/file/-1', '历史数据核验.html')">下载报告</button>
+          <button :disabled="busy" @click="save('/clean', '汽车之家_核验配置.csv')">下载核验配置</button>
         </div>
       </header>
       <p v-if="problem" class="error">{{ problem }}</p>
@@ -123,20 +132,20 @@ function closePreview() {
         <table>
           <thead>
             <tr>
-              <th>文件名</th>
+              <th>证据内容</th>
               <th>操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="(f, i) in data.files" :key="f">
-              <td class="wrap">{{ f }}</td>
+              <td class="wrap">{{ evidenceTitle(f) }}</td>
               <td><button :disabled="busy" @click="save('/file/' + i, f)">下载文件</button></td>
             </tr>
           </tbody>
         </table>
       </div>
     </section>
-    <Modal v-if="opened" title="全目录与历史年款核验" @close="closePreview">
+    <Modal v-if="opened" title="历史数据核验" @close="closePreview">
       <Feedback :loading="opening" :error="previewError" :on-retry="preview" />
       <button v-if="html" @click="openWindow">新窗口打开</button>
       <p v-if="problem" class="error">{{ problem }}</p>

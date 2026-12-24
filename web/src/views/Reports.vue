@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { BookOpen, Download, FileStack, RotateCcw, Search } from '@lucide/vue'
 import { download, patch, post, query } from '../api'
 import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
+import { researchLabel } from '../api/research'
+import { versionTitle } from '../api/terms'
 import { useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
 import Modal from '../components/Modal.vue'
@@ -124,16 +126,20 @@ const reportId = computed(() => (route.query.id == null ? '' : String(route.quer
 const unit = (item: RecordItem) => (item.kind === 'battery' ? 'GWh' : '辆')
 const range = (start?: string, end?: string) => (start && end ? start + ' 至 ' + end : '未记录')
 const scope = computed(() => (session.admin ? '全部实验' : session.analyst ? '我的实验' : '已发布实验'))
-const version = (r: RecordItem) =>
-  r.config.version_key === 'extended'
-    ? '自动更新版'
-    : r.config.version_key === 'baseline'
-      ? '清洗主表'
-      : r.data_version || '版本未知'
-
+const version = (r: RecordItem) => versionTitle(r.config.version_key || '')
+const versions = ['baseline', 'extended']
 function search(n = 1) {
   page.value = n
-  return list(base + query({ ...filters, compact: true, page_size: pageSize, page: n }))
+  return list(
+    base +
+      query({
+        ...filters,
+        version: versions.find((key) => versionTitle(key) === filters.version) || filters.version,
+        compact: true,
+        page_size: pageSize,
+        page: n,
+      }),
+  )
 }
 function resetFilters() {
   Object.assign(filters, blank)
@@ -167,8 +173,8 @@ function saveFile(item: RecordItem, format: 'xlsx' | 'md') {
 function publish(item: RecordItem) {
   const published = item.status !== 'published'
   const prompt = published
-    ? '发布后，查看者可以查看并下载完整报告和输入快照。'
-    : '撤回后，查看者将无法再访问该报告。'
+    ? '发布后，普通用户可以查看并下载报告正文与实验结果。'
+    : '撤回后，普通用户将无法再访问该报告。'
   if (!window.confirm('实验 #' + item.id + ' · ' + prompt + '确认继续？')) return
   void perform(async (signal) => {
     await patch('/api/admin/forecast-runs/' + item.id + '/publish', { published })
@@ -212,7 +218,8 @@ function display(row: Row, key: string) {
   if (key === 'future') return row.future ? '样本外' : '样本内'
   if (n != null && ['smape', 'wape', 'mape', 'sMAPE', 'WAPE'].includes(key))
     return pct(n * (research.value ? 100 : 1))
-  return text(row[key])
+  if (key === 'status' && String(row[key]).startsWith('不可用：')) return '模型暂不可用'
+  return researchLabel(text(row[key]))
 }
 const labels: Record<string, string> = {
   algorithm: '算法',
@@ -234,10 +241,10 @@ const labels: Record<string, string> = {
   actual: '实绩',
   scale: '季节尺度',
   future: '样本区间',
-  stage_one: '系统阶段一',
-  stage_two: '系统阶段二',
-  teacher_one: '教师阶段一',
-  teacher_two: '教师阶段二',
+  stage_one: '销量回归',
+  stage_two: '特征修正',
+  teacher_one: '对照销量预测',
+  teacher_two: '对照修正预测',
   forecast: '全国预测',
   passenger_gwh: '乘用车折算',
   basis: '容量基准月',
@@ -252,6 +259,15 @@ const labels: Record<string, string> = {
   value: '数值',
   unit: '单位',
   url: '来源链接',
+  teacher: '样本销量',
+  project: '市场销量',
+  external: '外部销量',
+  reconstructed: '累计复算',
+  year_total: '年内累计',
+  published: '发布日期',
+  row: '记录行',
+  MASE_seasonal: '季节 MASE',
+  ME_Bias: 'ME 偏差',
 }
 const chart = computed(() => {
   const r = research.value
@@ -324,10 +340,10 @@ const tables = computed(() => {
   } else if (r) {
     add('滚动回测指标', r.scores)
     add(
-      selected.value?.kind === 'battery' ? '装车量与乘用车折算（GWh）' : '教师预测与系统复算（辆）',
+      selected.value?.kind === 'battery' ? '装车量与乘用车折算（GWh）' : '销量预测与对照结果（辆）',
       r.series,
     )
-    add('教师原始指标', r.reference)
+    add('对照模型指标', r.reference)
     add('样本外实绩核验', r.later)
     add('车系样本区间', r.vehicles, ['vehicle', 'month', 'sales', 'low', 'high'])
     add('每个起点的预测明细', r.details)
@@ -338,7 +354,7 @@ const tables = computed(() => {
 })
 const metrics = computed(() =>
   Object.keys(selected.value?.metrics || {}).filter(
-    (k) => typeof selected.value?.metrics[k] === 'number',
+    (k) => !!labels[k] && typeof selected.value?.metrics[k] === 'number',
   ),
 )
 </script>
@@ -356,10 +372,8 @@ const metrics = computed(() =>
     </nav>
 
     <section v-if="catalog" class="panel stack">
-      <h2>本机算法与预设参数</h2>
-      <p class="muted">
-        可用状态来自当前环境的依赖检查。训练月数门槛针对单个模型，统一对比还需至少 22 个月连续观测。
-      </p>
+      <h2>算法及适用条件</h2>
+      <p class="muted">最短训练期是单个模型所需的历史长度。比较多个销量模型需至少 22 个月连续观测。</p>
       <Feedback :error="directoryError" :loading="reading" :on-retry="refreshAlgorithms" />
       <div v-if="algorithms" class="table-wrap">
         <table>
@@ -368,9 +382,8 @@ const metrics = computed(() =>
               <th>算法</th>
               <th>使用场景</th>
               <th>最短训练期</th>
-              <th>本机状态</th>
-              <th>依赖与版本</th>
-              <th>实现及参数</th>
+              <th>可用状态</th>
+              <th v-if="session.analyst">运行条件</th>
             </tr>
           </thead>
           <tbody>
@@ -384,16 +397,14 @@ const metrics = computed(() =>
                 <span class="tag" :class="a.available ? 'good' : 'warn'">{{
                   a.available ? '可用' : '不可用'
                 }}</span>
-                <p v-if="a.reason" class="wrap">{{ a.reason }}</p>
               </td>
-              <td>
-                <div v-for="dep in a.dependencies" :key="dep">
-                  {{ dep }} <small>{{ a.libraries[dep] || '未识别版本' }}</small>
-                </div>
-              </td>
-              <td class="wrap">
+              <td v-if="session.analyst" class="wrap">
                 <details>
                   <summary>查看参数</summary>
+                  <p v-if="a.reason">{{ a.reason }}</p>
+                  <div v-for="dep in a.dependencies" :key="dep">
+                    {{ dep }} <small>{{ a.libraries[dep] || '未识别版本' }}</small>
+                  </div>
                   <code>{{ a.implementation }}</code>
                   <p>{{ text(a.parameters) }}</p>
                 </details>
@@ -444,12 +455,9 @@ const metrics = computed(() =>
             >数据版本<input
               v-model.trim="filters.version"
               list="report-versions"
-              placeholder="版本标识或完整名称"
-            /><datalist id="report-versions">
-              <option value="baseline">清洗主表</option>
-              <option value="extended">自动更新版</option>
-            </datalist></label
-          >
+              placeholder="选择或输入数据版本" /><datalist id="report-versions">
+              <option v-for="key in versions" :key="key" :value="versionTitle(key)" /></datalist
+          ></label>
           <div class="toolbar">
             <button class="primary" :disabled="loading"><Search :size="15" />筛选</button
             ><button type="button" @click="resetFilters">重置</button>
@@ -530,8 +538,8 @@ const metrics = computed(() =>
           </table>
         </div>
         <p v-if="session.analyst && index?.total === 0" class="muted">
-          可在 <RouterLink to="/compare">多模型对比</RouterLink> 或
-          <RouterLink to="/research">教师数据与需求预测</RouterLink> 中运行实验并保存报告。
+          可在 <RouterLink to="/compare">模型比较</RouterLink> 或
+          <RouterLink to="/research">专题研究与预测</RouterLink> 中运行实验并保存报告。
         </p>
         <div v-if="pages > 1" class="toolbar compact-controls">
           <button :disabled="page <= 1 || loading" @click="search(page - 1)">上一页</button>{{ page }} /
@@ -598,7 +606,7 @@ const metrics = computed(() =>
             </div>
             <div>
               <dt>市场数据版本</dt>
-              <dd>{{ selected.data_version || '未记录' }}</dd>
+              <dd>{{ version(selected) }}</dd>
             </div>
             <div>
               <dt>{{ research ? '初始训练期' : '训练期' }}</dt>
@@ -628,7 +636,15 @@ const metrics = computed(() =>
               >{{ labels[key] || key }} {{ display(selected.metrics, key) }}</span
             >
           </div>
-          <p v-if="compare || research" class="notice">{{ compare?.protocol || research?.protocol }}</p>
+          <p v-if="compare || research" class="notice">
+            {{
+              compare?.protocol ||
+              research?.protocol?.replace(
+                '教师原值单独展示，系统使用独立岭回归，非教师模型的精确复刻。',
+                '对照预测单独展示，销量回归和特征修正使用独立拟合的岭回归。',
+              )
+            }}
+          </p>
           <LineChart v-if="chart" v-bind="chart" :unit="unit(selected)" />
           <details v-for="(section, i) in tables" :key="section.name" :open="i === 0">
             <summary>{{ section.name }} · {{ section.rows.length }} 条</summary>
@@ -636,7 +652,7 @@ const metrics = computed(() =>
               <table>
                 <thead>
                   <tr>
-                    <th v-for="k in section.keys" :key="k">{{ labels[k] || k }}</th>
+                    <th v-for="k in section.keys" :key="k">{{ labels[k] || researchLabel(k) }}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -649,8 +665,8 @@ const metrics = computed(() =>
               </table>
             </div>
           </details>
-          <details>
-            <summary>模型参数、运行环境与来源摘要</summary>
+          <details v-if="session.analyst">
+            <summary>实验复现信息</summary>
             <div class="stack">
               <p v-if="!selected.config.parameters" class="muted">该记录未保存模型参数。</p>
               <dl v-else class="facts">
@@ -667,19 +683,17 @@ const metrics = computed(() =>
                 增量月份 · {{ selected.config.added_months.join('、') }}
               </p>
               <p v-if="selected.config.base_file_digest">
-                销量主表摘要 · <code>{{ selected.config.base_file_digest }}</code>
+                销量来源校验值 · <code>{{ selected.config.base_file_digest }}</code>
               </p>
               <p v-if="selected.config.specs_file_digest">
-                参数表摘要 · <code>{{ selected.config.specs_file_digest }}</code>
+                配置来源校验值 · <code>{{ selected.config.specs_file_digest }}</code>
               </p>
               <p v-if="research?.inputs?.book">
-                教师原表 · {{ research.inputs.book.name }}<br /><code>{{
-                  research.inputs.book.sha256
-                }}</code>
+                研究档案校验值<br /><code>{{ research.inputs.book.sha256 }}</code>
               </p>
               <p v-if="research?.inputs?.supplement_hash">
-                补证摘要 ·
-                {{ research.inputs.release_id ? '批次 #' + research.inputs.release_id : '内置核验包'
+                补充资料校验值 ·
+                {{ research.inputs.release_id ? '批次 #' + research.inputs.release_id : '基准补充资料'
                 }}<br /><code>{{ research.inputs.supplement_hash }}</code>
               </p>
               <p v-if="selected.config.version_digest">
@@ -718,6 +732,7 @@ const metrics = computed(() =>
 }
 @media (min-width: 830px) {
   .conditions {
+    display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

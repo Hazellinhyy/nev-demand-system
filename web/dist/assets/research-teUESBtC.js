@@ -1,0 +1,1 @@
+const n={教师阶段一:"对照销量预测",教师阶段二:"对照修正预测",旧基准:"基准模型","阶段一 · 销量回归":"销量回归","阶段二 · 特征修正":"特征修正",项目实绩:"市场实绩",price_level_median_wan:"价格中位数（万元）",attention_score:"关注度",review_signal:"评价信号",launch_refit_event:"上市或改款",policy:"政策"},r=e=>n[e]??e;export{r};

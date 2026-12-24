@@ -39,6 +39,7 @@ class Fetch(BaseModel):
 class Overview(BaseModel):
     books: list[dict]
     version: str
+    version_key: str
     release_id: int | None
     releases: list[dict]
     supplement_count: int

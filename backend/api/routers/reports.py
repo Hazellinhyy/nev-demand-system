@@ -42,9 +42,13 @@ def experiment_report(
 
 @router.get("/api/forecast-runs/{run_id}/export.xlsx")
 def export_saved_experiment(run_id: int, user=Depends(current_user)):
-    return saved_excel_response(experiment_detail(run_id, user))
+    return saved_excel_response(
+        experiment_detail(run_id, user), include_reproduction=user["role"] in {"admin", "analyst"}
+    )
 
 
 @router.get("/api/forecast-runs/{run_id}/report.md")
 def saved_experiment_report(run_id: int, user=Depends(current_user)):
-    return saved_markdown_response(experiment_detail(run_id, user))
+    return saved_markdown_response(
+        experiment_detail(run_id, user), include_reproduction=user["role"] in {"admin", "analyst"}
+    )

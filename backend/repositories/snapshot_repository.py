@@ -158,3 +158,12 @@ def quality_counts(conn: sqlite3.Connection) -> tuple[int, int, int, int, int]:
         """
     ).fetchone()
     return tuple(row)
+
+
+def last_market_task(conn: sqlite3.Connection) -> dict | None:
+    row = conn.execute(
+        """SELECT kind,state,finished FROM ev_runs
+        WHERE kind IN ('next','both','specs','sweep','transfer','full')
+        ORDER BY id DESC LIMIT 1"""
+    ).fetchone()
+    return dict(row) if row else None

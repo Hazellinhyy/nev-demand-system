@@ -14,7 +14,7 @@ SOURCE_CATEGORIES: Dict[str, str] = {
     "上传归档": "分析师手动上传的 CSV/XLSX 归档文件（仅登记审核，未完成字段映射前不覆盖模型数据源）",
 }
 
-USAGE_SCOPE_TEXT = "上传归档待字段映射，不自动覆盖系统基线分析数据源"
+USAGE_SCOPE_TEXT = "上传档案仅供归档和核验，不影响市场分析和预测"
 
 
 def get_dataset(conn: sqlite3.Connection, dataset_id: int) -> sqlite3.Row | None:

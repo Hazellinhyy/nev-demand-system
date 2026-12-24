@@ -3,6 +3,7 @@ import { computed, onScopeDispose, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { RefreshCw } from '@lucide/vue'
 import { download, patch, post, query } from '../api'
+import { taskTitle, monthLabel } from '../api/terms'
 import { dateTime, fmt, size, useAction, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
@@ -37,13 +38,13 @@ const active = computed<Task | undefined>(() => d.value?.runs.find((r) => r.stat
 const stoppable = computed(() => active.value && ['full', 'sweep'].includes(active.value.kind || ''))
 const trigger = { manual: '手动', scheduled: '定时', retry: '重试或续跑' }
 const files = [
-  ['5 月 · 按排名', 'compare.csv?mode=rank'],
-  ['5 月 · 按车型', 'compare.csv?mode=model'],
-  ['5 月 · 固化核验', 'compare.csv?mode=release'],
+  ['按排名对照', 'compare.csv?mode=rank'],
+  ['按车系对照', 'compare.csv?mode=model'],
+  ['销量修正记录', 'compare.csv?mode=release'],
   ['全部月销量', 'history.csv'],
   ['新能源月销量', 'nev-history.csv'],
-  ['历史复核分组', 'historical-groups.csv'],
-  ['销量高值记录', 'high-sales.csv'],
+  ['同月多排名核验', 'historical-groups.csv'],
+  ['异常销量核验', 'high-sales.csv'],
   ['六车型逐月明细', 'six-models.csv'],
   ['已审计销量', 'audited-sales.csv'],
 ]
@@ -174,7 +175,10 @@ void refresh()
         <div class="kpis">
           <div class="kpi hero">
             <small>服务状态</small><b>{{ system.api_health === 'ok' ? '正常' : '异常' }}</b
-            ><span>{{ system.active_data_version }}</span>
+            ><span
+              >最新发布数据截至
+              <span id="publishedCutoff">{{ d.versions.extended || '暂无数据' }}</span></span
+            >
           </div>
           <div class="kpi">
             <small
@@ -203,7 +207,7 @@ void refresh()
       <div class="grid-2">
         <section class="panel stack">
           <header class="section-head">
-            <h2>数据更新</h2>
+            <h2>数据采集</h2>
             <span class="tag">待采 {{ d.next_capture || '—' }}</span>
           </header>
           <div class="toolbar">
@@ -213,7 +217,10 @@ void refresh()
             <button id="verifyBtn" :disabled="locked" @click="run('verify')">复核来源</button>
             <button id="nextBtn" :disabled="locked" @click="run('next')">仅补采销量</button>
           </div>
-          <p class="muted">{{ d.source }} · {{ d.policy }}</p>
+          <p class="muted">
+            <a :href="d.source" target="_blank" rel="noopener">鸥维数据销量榜</a> · 汽车之家配置 ·
+            {{ d.policy }}
+          </p>
         </section>
         <section class="panel stack">
           <header class="section-head">
@@ -264,7 +271,7 @@ void refresh()
           <tbody>
             <tr v-for="r in d.runs" :key="r.id">
               <td>
-                #{{ r.id }} · {{ r.label || r.kind
+                #{{ r.id }} · {{ r.label || taskTitle(r.kind)
                 }}<small v-if="r.parent_task_id"> · 原任务 #{{ r.parent_task_id }}</small>
               </td>
               <td>
@@ -272,7 +279,10 @@ void refresh()
                   r.state
                 }}</span>
               </td>
-              <td class="wrap">{{ r.progress_step }} {{ r.message || r.result_summary }}</td>
+              <td class="wrap">
+                {{ r.progress_step }}
+                {{ r.message !== r.progress_step ? r.message || r.result_summary : '' }}
+              </td>
               <td>{{ r.actor }}</td>
               <td>{{ dateTime(r.started) }}</td>
               <td>
@@ -301,15 +311,18 @@ void refresh()
         <p class="notice">{{ d.gate_reason || d.gate?.reason || '等待核验' }}</p>
         <dl class="facts">
           <div>
-            <dt>10 月样本 · {{ d.october?.pass ? '齐全' : '待确认' }}</dt>
+            <dt>
+              {{ d.october?.month ? monthLabel(d.october.month) : '对照月份' }}样本 ·
+              {{ d.october?.pass ? '齐全' : '待确认' }}
+            </dt>
             <dd>{{ fmt(d.october?.rows) }} 行 / {{ fmt(d.october?.pages) }} 页</dd>
           </div>
           <div>
-            <dt>5 月车型相符</dt>
+            <dt>{{ d.may?.month ? monthLabel(d.may.month) : '对照月份' }}车系相符</dt>
             <dd>{{ fmt(d.may?.model_exact) }}</dd>
           </div>
           <div>
-            <dt>5 月销量相符</dt>
+            <dt>{{ d.may?.month ? monthLabel(d.may.month) : '对照月份' }}销量相符</dt>
             <dd>{{ fmt(d.may?.reconciled_match) }}</dd>
           </div>
         </dl>
@@ -401,7 +414,7 @@ void refresh()
           <div v-if="details.task.params">
             <dt>创建参数</dt>
             <dd>
-              {{ details.task.params.kind }}
+              {{ taskTitle(details.task.params.kind) }}
               <span v-if="details.task.params.sid"> · 车系 {{ details.task.params.sid }}</span>
               <span v-if="details.task.params.limit != null">
                 · 上限 {{ fmt(details.task.params.limit) }}</span

@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { ArrowUpRight, ChevronRight, Search } from '@lucide/vue'
 import { useVehicleSearch, type Vehicle } from '../api/market'
 import { api, query } from '../api'
+import { monthLabel } from '../api/terms'
 import { fmt, pct, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
@@ -24,11 +25,16 @@ interface Overview {
   all_sales_rows: number
   all_energy_matched_rows: number
   all_energy_match_rate: number | null
-  energy_matched_ratio: number | null
-  source_digest: string
-  version_digest: string
-  version: string
-  spec_revision: string
+  all_sales_start: string | null
+  all_sales_end: string | null
+  spec_rows: number
+  all_sales_volume: number
+  all_energy_matched_sales: number
+  all_energy_weighted_rate: number | null
+  nev_rows: number
+  energy_unmatched_rows: number
+  pending_verify_rows: number
+  energy_unknown_rows: number
 }
 interface Monthly {
   labels: string[]
@@ -79,6 +85,9 @@ function refresh() {
 }
 function refreshTop() {
   return loadTop('/api/top' + query({ month: month.value, energy_type: energy, limit: limit.value }))
+}
+function showScope() {
+  document.getElementById('marketData')?.scrollIntoView({ block: 'start' })
 }
 function findVehicles() {
   return candidates.search(search.value)
@@ -133,12 +142,11 @@ if (analysis) void findVehicles()
           <div class="amount">
             <strong id="kpiTotal">{{ fmt(metrics.total_sales) }}</strong> 辆
           </div>
-          <p>
-            {{ metrics.start_month || '暂无样本'
-            }}<template v-if="metrics.latest_month">
-              至 {{ metrics.latest_month }} · {{ metrics.month_count }} 个观测月</template
-            >
+          <p v-if="metrics.latest_month">
+            {{ metrics.start_month }} 至 {{ metrics.latest_month }}
+            <span class="observed">{{ metrics.month_count }} 个观测月</span>
           </p>
+          <p v-else>暂无数据</p>
           <dl>
             <div>
               <dt>末月销量 · 辆</dt>
@@ -160,13 +168,13 @@ if (analysis) void findVehicles()
           >当前筛选命中 <b>{{ fmt(metrics.scope_rows) }}</b> 条销量记录</span
         >
         <span
-          >全版能源识别覆盖率
+          >全量能源识别覆盖率
           <b>{{
-            metrics.all_energy_match_rate == null ? '暂无样本' : pct(metrics.all_energy_match_rate)
+            metrics.all_energy_match_rate == null ? '暂无数据' : pct(metrics.all_energy_match_rate)
           }}</b>（{{ fmt(metrics.all_energy_matched_rows) }} /
           {{ fmt(metrics.all_sales_rows) }} 条）</span
         >
-        <RouterLink class="push" to="/quality">查看数据质量 <ArrowUpRight :size="14" /></RouterLink>
+        <button class="link push" @click="showScope">数据概况 <ChevronRight :size="14" /></button>
       </div>
       <div class="market-plots">
         <section class="panel">
@@ -206,6 +214,74 @@ if (analysis) void findVehicles()
         </section>
         <EnergyMix :distribution="data.dist" :expanded="analysis" />
       </div>
+      <section id="marketData" class="panel stack" aria-labelledby="scopeHeading">
+        <header class="section-head">
+          <h2 id="scopeHeading">数据概况 <small>全部能源类型</small></h2>
+          <RouterLink to="/quality">查看数据质量 <ArrowUpRight :size="14" /></RouterLink>
+        </header>
+        <dl class="scope-grid">
+          <div class="span-period">
+            <dt>数据覆盖周期</dt>
+            <dd>
+              {{
+                metrics.all_sales_rows
+                  ? monthLabel(metrics.all_sales_start) + ' — ' + monthLabel(metrics.all_sales_end)
+                  : '暂无数据'
+              }}
+            </dd>
+          </div>
+          <div>
+            <dt>有效销量记录</dt>
+            <dd>{{ fmt(metrics.all_sales_rows) }} 条</dd>
+          </div>
+          <div>
+            <dt>车辆配置</dt>
+            <dd>{{ fmt(metrics.spec_rows) }} 款</dd>
+          </div>
+          <div>
+            <dt>新能源销量样本</dt>
+            <dd>{{ fmt(metrics.nev_rows) }} 条</dd>
+          </div>
+          <div>
+            <dt>能源识别覆盖率</dt>
+            <dd>
+              {{ metrics.all_energy_match_rate == null ? '未评估' : pct(metrics.all_energy_match_rate) }}
+            </dd>
+            <small
+              >{{ fmt(metrics.all_energy_matched_rows) }} / {{ fmt(metrics.all_sales_rows) }} 条</small
+            >
+          </div>
+          <div>
+            <dt>销量加权能源覆盖率</dt>
+            <dd>
+              {{
+                metrics.all_energy_weighted_rate == null
+                  ? '未评估'
+                  : pct(metrics.all_energy_weighted_rate)
+              }}
+            </dd>
+            <small
+              >{{ fmt(metrics.all_energy_matched_sales) }} /
+              {{ fmt(metrics.all_sales_volume) }} 辆</small
+            >
+          </div>
+        </dl>
+        <div class="scope-note">
+          <span>待核验</span>
+          <span>未匹配 {{ fmt(metrics.energy_unmatched_rows) }} 条</span>
+          <span>多种能源 {{ fmt(metrics.pending_verify_rows) }} 条</span>
+          <span>未知类别 {{ fmt(metrics.energy_unknown_rows) }} 条</span>
+        </div>
+        <details>
+          <summary>数据来源与统计口径</summary>
+          <p>
+            按月汇总车系及所属厂商的销量，以车辆配置辅助识别能源类型。销量用于近似观察需求，反映样本内市场变化。原始统计口径未确认，无法区分零售与批发，也无法代表全国市场总量。
+          </p>
+          <p>
+            能源识别覆盖率按销量记录条数计算，销量加权覆盖率按已识别记录的销量占全部样本销量的比例计算。以上统计不受当前能源筛选影响。
+          </p>
+        </details>
+      </section>
       <section class="panel">
         <header class="section-head">
           <h2>
@@ -342,7 +418,7 @@ if (analysis) void findVehicles()
                     >同名车系 · 编号 {{ v.vehicle_id || '缺失' }}，请核对厂商和编号</span
                   >
                   <RouterLink v-else :to="{ path: '/compare', query: { vehicle: v.vehicle } }"
-                    >算法对比</RouterLink
+                    >模型比较</RouterLink
                   >
                 </td>
               </tr>
@@ -350,38 +426,64 @@ if (analysis) void findVehicles()
           </table>
         </div>
       </section>
-      <section class="panel stack">
-        <header class="section-head">
-          <h2>数据范围</h2>
-          <RouterLink to="/quality">质量看板 <ArrowUpRight :size="14" /></RouterLink>
-        </header>
-        <p>{{ metrics.version }}</p>
-        <p class="muted">
-          销量原文件摘要 {{ metrics.source_digest }} · 版本摘要
-          {{ metrics.version_digest?.slice(0, 12) || '—' }} · 参数版本
-          {{ metrics.spec_revision || 'baseline' }}。销量用于近似观测需求，样本不能代表全国市场总量。
-        </p>
-        <div v-if="session.analyst" class="toolbar">
-          <RouterLink to="/forecast">销量预测</RouterLink
-          ><RouterLink to="/compare">多模型对比</RouterLink
-          ><RouterLink to="/research">教师数据与需求预测</RouterLink>
-        </div>
-        <p v-else-if="session.signedIn" class="notice">
-          当前账号为查看者，可在<RouterLink to="/reports">报告中心</RouterLink>查阅已发布实验。
-        </p>
-        <p v-else-if="!session.user" class="muted">
-          游客可查看市场数据和质量信息。<button class="link" @click="session.authOpen = true">
-            登录</button
-          >后可按角色使用预测工具及报告中心。
-        </p>
-      </section>
     </template>
   </div>
 </template>
 
 <style scoped>
+#marketData {
+  scroll-margin-top: 85px;
+}
+#scopeHeading small {
+  margin-left: 8px;
+  font-weight: 450;
+}
+.scope-grid {
+  display: grid;
+  grid-template-columns: 1.7fr repeat(3, 1fr) 1.17fr 1.52fr;
+  gap: 16px;
+}
+.scope-grid dd {
+  font-size: 17px;
+  font-weight: 590;
+}
+.scope-note {
+  display: flex;
+  gap: 6px 24px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+}
+.scope-note span:first-child {
+  color: #965308;
+  font-weight: 600;
+}
+#marketData details p {
+  font-size: 13px;
+  line-height: 1.9;
+  color: var(--muted);
+}
+@media (max-width: 1350px) {
+  .scope-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 650px) {
+  .scope-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .scope-grid dd {
+    font-size: 15px;
+  }
+  .scope-note {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 .market-hero {
-  background: linear-gradient(108deg, #0d333c, #041c21 56%, #031517);
+  background: #092b32;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -436,6 +538,9 @@ if (analysis) void findVehicles()
   font-size: 12px;
   color: #acd0d0;
 }
+.observed::before {
+  content: ' · ';
+}
 .hero-stats dl {
   display: flex;
   margin-top: 19px;
@@ -471,7 +576,7 @@ if (analysis) void findVehicles()
 #marketScope b {
   color: var(--ink);
 }
-#marketScope a {
+#marketScope button {
   font-weight: 550;
 }
 .periods {
@@ -598,9 +703,23 @@ if (analysis) void findVehicles()
   }
   #marketScope {
     font-size: 12px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: 4px;
   }
-  #marketScope a {
-    margin-left: 0;
+  #marketScope span + span {
+    grid-row: 2;
+    grid-column: span 2;
+  }
+  #marketScope button {
+    min-height: 26px;
+    padding: 2px;
+  }
+  .observed {
+    display: block;
+  }
+  .observed::before {
+    content: none;
   }
   .periods button {
     padding-inline: 7px;

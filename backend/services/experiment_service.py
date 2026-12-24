@@ -124,7 +124,7 @@ def _evaluate(inputs: dict) -> dict:
                     "status": "拟合未收敛，仅展示" if issues else "成功",
                 }
             )
-        except Exception as exc:
+        except Exception:
             results.append(
                 {
                     "algorithm": name,
@@ -136,7 +136,7 @@ def _evaluate(inputs: dict) -> dict:
                     "validation_forecast": [],
                     "forecast_raw": [],
                     "validation_forecast_raw": [],
-                    "status": f"不可用：{str(exc)[:90]}",
+                    "status": "计算失败，未参与评选",
                 }
             )
     valid = [x for x in results if x["mae"] is not None and x["status"] == "成功"]
@@ -325,7 +325,7 @@ def evaluate_research(
     try:
         result = analysis(inputs)
     except (ValueError, ArithmeticError) as ex:
-        raise HTTPException(422, "研究输入校验失败。" + str(ex)[:200]) from ex
+        raise HTTPException(422, "研究输入校验失败，请检查所选月份、研究样本与参数范围。") from ex
     result = dict(
         result,
         version=inputs["version"],
@@ -427,7 +427,7 @@ def set_experiment_run_publish_state(
 ) -> dict:
     published = payload.get("published", True)
     if not isinstance(published, bool):
-        raise HTTPException(400, "published 必须为布尔值")
+        raise HTTPException(400, "请选择发布或撤回报告")
     status = "published" if published else "private"
     with db_conn() as conn:
         row = get_experiment_run_by_id(run_id, conn)

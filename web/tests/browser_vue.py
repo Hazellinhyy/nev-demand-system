@@ -33,7 +33,14 @@ KPI = {
 PUBLIC = {"", "analysis", "quality"}
 VIEWER = PUBLIC | {"reports"}
 ANALYST = VIEWER | {"forecast", "compare", "datasets", "research"}
-ADMIN = ANALYST | {"updates", "history", "users"}
+OFFICE = {"versions", "governance", "updates", "history", "users", "datasets"}
+ADMIN = ANALYST | OFFICE
+PRIVATE_COPY = re.compile(
+    r"教师|随包|五月校正|高值复核版|历史核验版|首批核验|延伸复核|固定历史核验|实时对比基准|清洗主表|阶段[一二]|"
+    r"baseline|extended|version_digest|spec_revision|SHA-?256|参数指纹|版本哈希|\b[a-f0-9]{32,64}\b|"
+    r"\.(?:xlsx|csv|json|sqlite|db)\b|/(?:Users|private/tmp|home)/|ev_snapshots|ah_active",
+    re.I,
+)
 ENERGY = "新能源汽车"
 VEHICLE = "Model Y"
 
@@ -167,6 +174,11 @@ def response(tab: Page, path, action, version="extended", auth=None):
 
 
 def visit(tab: Page, path: str, ready: str):
+    if tab.locator("#switchWorkspace").count():
+        current = bool(tab.locator(".backOffice").count())
+        if current != (path in OFFICE):
+            tab.locator("#switchWorkspace").click()
+            tab.locator("#versionTable" if not current else "#kpiTotal").wait_for()
     tab.locator(f'.rail a[href="#/{path}"]').click()
     expect(tab.locator(f'.rail a[href="#/{path}"]')).to_have_class(re.compile("router-link-active"))
     tab.locator(ready).first.wait_for()
@@ -174,10 +186,52 @@ def visit(tab: Page, path: str, ready: str):
 
 
 def menu(tab, names):
-    assert (
-        set(tab.locator(".rail nav a").evaluate_all("items => items.map(a => a.hash.slice(2))"))
-        == names
-    )
+    def links():
+        return set(
+            tab.locator(".rail nav a").evaluate_all("items => items.map(a => a.hash.slice(2))")
+        )
+
+    if names == ADMIN:
+        front = links()
+        assert front == ANALYST - {"datasets"}
+        tab.locator("#switchWorkspace").click()
+        expect(tab.locator("#versionTable")).to_be_visible()
+        assert links() == OFFICE and links() | front == names
+        tab.locator("#switchWorkspace").click()
+        expect(tab.locator("#kpiTotal")).to_be_visible()
+    else:
+        expect(tab.locator("#switchWorkspace")).to_have_count(0)
+    assert links() == (front if names == ADMIN else names)
+
+
+def product_copy(tab):
+    rendered = tab.locator("body").inner_text()
+    match = PRIVATE_COPY.search(rendered)
+    assert not match, (tab.url, match.group() if match else "")
+
+
+def role_pages(tab, names):
+    for path, ready in {
+        "": "#kpiTotal",
+        "analysis": "#topTable tr",
+        "quality": "#qualityGrid",
+        "forecast": "#forecastBtn",
+        "compare": "#compareBtn",
+        "research": "form.panel",
+        "reports": "main h2",
+        "datasets": "#datasetFile",
+    }.items():
+        if path in names:
+            visit(tab, path, ready)
+            expect(tab.locator(".placeholder .spinner")).to_have_count(0)
+            product_copy(tab)
+            if path == "quality":
+                expect(tab.locator("#historyScope,#versionTable,#liveValidation")).to_have_count(0)
+                expect(tab.locator("#issueRecords")).to_have_count(int("forecast" in names))
+                tab.locator("#sourceScope summary").click()
+                expect(tab.locator("#sourceScope")).to_contain_text("原始统计口径未确认")
+                product_copy(tab)
+    visit(tab, "", "#kpiTotal")
 
 
 def btn(tab, text):
@@ -504,6 +558,14 @@ def admin_pages(tab, shots):
     expect(analyst_row).to_contain_text("已禁用")
     analyst_row.get_by_role("button", name="启用", exact=True).click()
     expect(analyst_row).to_contain_text("正常启用")
+    visit(tab, "versions", "#versionTable")
+    expect(tab.locator("#versionTable .edition")).to_have_count(2)
+    expect(tab.locator("#versionDifference")).to_contain_text("3,076 条")
+    expect(tab.locator("#versionDifference")).to_contain_text("13,213 款")
+    expect(tab.locator("#liveValidation")).to_contain_text("99.47%")
+    visit(tab, "governance", "#historyScope")
+    expect(tab.locator("#historyScope .batch")).to_have_count(4)
+    assert downloaded(tab, btn(tab, "下载明细")).stat().st_size > 100
     print("PASS 市场检索、质量、研究入口、上传审核删除、计划、配置快照、历史报告、用户停启")
     for path, ready in [
         ("", "#kpiTotal"),
@@ -517,9 +579,12 @@ def admin_pages(tab, shots):
         ("updates", "#carBtn"),
         ("history", "#openHistoryReportBtn"),
         ("users", "tbody tr"),
+        ("versions", "#versionTable"),
+        ("governance", "#historyScope .batch"),
     ]:
         visit(tab, path, ready)
         expect(tab.locator(".placeholder .spinner")).to_have_count(0)
+        product_copy(tab)
         for width in (1440, 1024, 768, 390):
             tab.set_viewport_size({"width": width, "height": 900})
             tab.evaluate(
@@ -536,7 +601,7 @@ def admin_pages(tab, shots):
     plot = tab.locator("#monthlyChart .plot")
     plot.tap(position={"x": 53, "y": 80})
     expect(plot.locator(".tip")).to_contain_text("2016-04")
-    print("PASS 11 路由 × 1440 / 1024 / 768 / 390 px 无页面横向溢出")
+    print("PASS 13 路由 × 1440 / 1024 / 768 / 390 px 无页面横向溢出")
 
 
 def check_widths(tab, area):
@@ -560,7 +625,9 @@ def guest_pages(tab, url, calls):
     expect(tab.locator("#marketScope")).to_contain_text("67.15%")
     visit(tab, "analysis", "#topTable")
     visit(tab, "quality", "#qualityGrid")
-    expect(tab.locator("#qualityGrid b")).to_have_text(["71,717", "67.15%", "23,556", "100%"])
+    expect(tab.locator("#qualityGrid b")).to_have_text(
+        ["71,717", ">99.99%", "67.15%", "62.87%", "100%", "23,556"]
+    )
     expect(tab.locator("#qualityGrid")).to_contain_text("缺失 21 格")
     expect(tab.locator("#qualityGrid")).to_contain_text("48,161 / 71,717")
     tab.locator("#showUnclassified").click()
@@ -579,10 +646,21 @@ def guest_pages(tab, url, calls):
     matched = sum(
         row["能源类别"] not in {"未匹配", "多种能源/待核验", "未注明", ""} for row in october
     )
-    vue_chart(tab, "coverageTrend", ["2026-10"], [[len(october), matched]])
+    expect(tab.locator("#usability ol b")).to_have_text(["1,758", "706", "704", "396", "262"])
+    expect(tab.locator("#usability")).to_contain_text("212 个")
+    for indicator, expected in (
+        ("coverage", [round(100 * matched / len(october), 2)]),
+        ("missing", [0]),
+        ("pending", [len(october) - matched]),
+        ("samples", [len(october), matched]),
+    ):
+        tab.locator("#qualityMetric").select_option(indicator)
+        vue_chart(tab, "coverageTrend", ["2026-10"], [expected])
     expect(tab.locator("#qualityGrid")).to_contain_text("48,161 / 71,717")
     tab.locator("#dataVersion").select_option("baseline")
-    expect(tab.locator("#qualityGrid b")).to_have_text(["68,641", "66.55%", "22,960", "100%"])
+    expect(tab.locator("#qualityGrid b")).to_have_text(
+        ["68,641", ">99.99%", "66.55%", "62.41%", "100%", "22,960"]
+    )
     expect(tab.locator("#qualityGrid")).to_contain_text("缺失 20 格")
     tab.locator("#dataVersion").select_option("extended")
     expect(tab.locator("#qualityGrid")).to_contain_text("48,161 / 71,717")
@@ -608,6 +686,17 @@ def guest_pages(tab, url, calls):
 
 def issue_records(tab, admin):
     visit(tab, "quality", "#qualityGrid")
+    for kind, total in (("volatility", 6166), ("gap", 2057), ("ambiguous", 1210), ("missing", 21)):
+        action = tab.locator(f'#issueDistribution tr[data-kind="{kind}"] button')
+        result = response(tab, "/api/data-quality/issues", action.click, auth=True).json()
+        assert result["kind"] == kind and result["total"] == total
+        expect(tab.locator("#issueRows > tr").first).to_contain_text(
+            result["items"][0]["issue_note"]
+        )
+        product_copy(tab)
+        tab.keyboard.press("Escape")
+    visit(tab, "analysis", "#topTable")
+    visit(tab, "quality", "#qualityGrid")
     tab.locator("#showUnclassified").click()
     first = response(
         tab, "/api/data-quality/issues", tab.locator("#issueRecords").click, auth=True
@@ -620,7 +709,7 @@ def issue_records(tab, admin):
     subset = response(tab, "/api/data-quality/issues", btn(tab, "查询记录").click, auth=True).json()
     assert subset["page"] == 1 and 0 < subset["total"] <= 629
     row = tab.locator("#issueRows > tr").first
-    expect(row).to_contain_text("2026-10")
+    expect(row).to_contain_text("2026年10月")
     expect(row).to_contain_text(subset["items"][0]["reason"])
     check_widths(tab, "质量明细")
     if admin:
@@ -655,7 +744,7 @@ def run(tab, url, shots, admin):
         ).json()
         kpis(tab, ov)
     assert initial == ov
-    for energy in ("纯电动", ENERGY):
+    for energy in ("纯电动", "插电式混合动力", ENERGY):
         ov = response(
             tab,
             "/api/overview",
@@ -663,7 +752,23 @@ def run(tab, url, shots, admin):
             auth=False,
         ).json()
         kpis(tab, ov)
+        for key in (
+            "all_energy_match_rate",
+            "all_sales_volume",
+            "all_energy_matched_sales",
+            "all_energy_weighted_rate",
+            "nev_rows",
+            "energy_unmatched_rows",
+            "pending_verify_rows",
+            "energy_unknown_rows",
+        ):
+            assert initial[key] == ov[key], key
     print("PASS 游客双版本、切换能源与请求头")
+    expect(tab.locator("#marketData")).to_contain_text("23,064 款")
+    expect(tab.locator("#marketData")).to_contain_text("165,474,471 / 263,221,673 辆")
+    tab.locator("#marketData summary").click()
+    product_copy(tab)
+    role_pages(tab, PUBLIC)
     guest_pages(tab, url, calls)
     analyst = secrets.token_urlsafe(18)
     viewer = secrets.token_urlsafe(18)
@@ -683,6 +788,7 @@ def run(tab, url, shots, admin):
     logout(tab)
     account(tab, "test_analyst", analyst, register=False)
     menu(tab, ANALYST)
+    role_pages(tab, ANALYST)
     issue_records(tab, False)
     visit(tab, "", "#kpiTotal")
     rid, md = check_predictions(tab, url)
@@ -697,6 +803,7 @@ def run(tab, url, shots, admin):
     logout(tab)
     account(tab, "test_viewer", viewer)
     menu(tab, VIEWER)
+    role_pages(tab, VIEWER)
     visit(tab, "reports", "main h2")
     expect(tab.locator("main h2 .tag")).to_have_text("0 条")
     logout(tab)
@@ -720,7 +827,11 @@ def run(tab, url, shots, admin):
     btn(tab, "详情").click()
     tab.locator("dialog .facts.conditions").wait_for()
     assert not btn(tab, "撤回发布").count() and not btn(tab, "按原输入重跑").count()
-    assert downloaded(tab, btn(tab, "Markdown")).read_text(encoding="utf-8") == md
+    product_copy(tab)
+    viewer_md = downloaded(tab, btn(tab, "Markdown")).read_text(encoding="utf-8")
+    marker = "\n<details>\n<summary>实验复现信息</summary>"
+    assert marker in md and viewer_md == md.split(marker)[0]
+    assert not PRIVATE_COPY.search(viewer_md)
     btn(tab, "关闭").click()
     tab.locator("dialog").wait_for(state="detached")
     logout(tab)
@@ -735,7 +846,7 @@ def run(tab, url, shots, admin):
     visit(tab, "reports", "main h2 .tag")
     expect(tab.locator("main h2 .tag")).to_have_text("0 条")
     logout(tab)
-    print("PASS 游客、管理员、分析员、查看者，保存快照、发布、下载、撤回及退出")
+    print("PASS 游客、管理员、分析员、普通用户，保存快照、发布、下载、撤回及退出")
 
 
 def main():

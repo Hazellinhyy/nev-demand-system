@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 from zipfile import ZipFile
 
-from browser_vue import account, server, visit
+from browser_vue import account, product_copy, server, visit
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -17,7 +17,7 @@ def run(tab, url, shots, admin):
         return tab.get_by_role("button", name=name, exact=True)
 
     with tab.expect_response("**/api/research/sync") as response:
-        btn("归档随包补证").click()
+        btn("归档补充资料").click()
     rid = response.value.json()["release_id"]
     assert rid
     tab.locator("form.panel").wait_for()
@@ -27,6 +27,7 @@ def run(tab, url, shots, admin):
         with tab.expect_response("**/api/research/rolling") as response:
             btn("运行预览").click()
         data = response.value.json()
+        product_copy(tab)
         assert data["id"] is None and len(data["details"]) == 114
         assert sum(c["status"] == "一致" for c in data["checks"]) == 33
         expect(tab.get_by_text("各起点预测明细（114 点）", exact=True)).to_be_visible()
@@ -53,6 +54,7 @@ def run(tab, url, shots, admin):
             assert data["series"][-7]["passenger_gwh"] == 64.83954
             assert abs(data["series"][-1]["passenger_gwh"] - 1.1 * 64.83954) < 1.0e-6
             expect(tab.get_by_text("64.83954", exact=True)).to_be_visible()
+            product_copy(tab)
             assert len(data["vehicles"]) == 4
             tab.get_by_label("查看凭据").select_option("2024-04")
             expect(tab.get_by_text("渗透率与复算值不同", exact=False)).to_be_visible()

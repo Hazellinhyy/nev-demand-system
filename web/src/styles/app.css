@@ -320,8 +320,8 @@ label select {
   line-height: 1.55;
 }
 .facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(226px, 100%), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 1px;
   border: 1px solid var(--line);
   background: var(--line);
@@ -329,6 +329,8 @@ label select {
   overflow: hidden;
 }
 .facts > div {
+  flex: 1 1 180px;
+  min-width: 0;
   padding: 14px;
   background: #fafcfc;
   overflow-wrap: anywhere;
@@ -530,7 +532,7 @@ body:has(dialog[open]) {
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--rail);
-  background: linear-gradient(165deg, #102b33, #09202b 75%);
+  background: #0d2731;
   color: #c3d4da;
   display: flex;
   flex-direction: column;
@@ -599,7 +601,7 @@ body:has(dialog[open]) {
   background: #20414a;
 }
 .rail .router-link-active {
-  background: linear-gradient(95deg, #175354, #164148);
+  background: #19454c;
   box-shadow: inset 0 0 0 1px #80f1e618;
   color: #fff;
   font-weight: 610;

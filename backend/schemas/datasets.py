@@ -6,9 +6,9 @@ from pydantic import BaseModel
 
 
 class DatasetQualityReport(BaseModel):
-    non_null_rate: float
-    missing_cells: int
-    duplicate_rows: int
+    non_null_rate: float | None
+    missing_cells: int | None
+    duplicate_rows: int | None
     column_count: int
     sample_rows_checked: int
     field_mapping_ready: bool
@@ -43,12 +43,13 @@ class SystemAssetItem(BaseModel):
     source_type: str
     file_type: str
     version: str
-    updated_at: str
-    size_bytes: int
+    updated_at: str | None
+    size_bytes: int | None
+    unit: str
     row_count: int
     time_range: str
     status: str
-    sha256: str
+    sha256: str | None
     usage_scope: str
 
 

@@ -529,3 +529,19 @@ def test_issue_access_follows_analyst_role(client, register_login):
     assert cases["version_digest"] == digest and cases["version_key"] == "baseline"
     assert all(row["reason_code"] in {"multiple", "no_evidence", "early"} for row in cases["items"])
     assert client.get(path, headers={**viewer, **EXTENDED}, params=access).status_code == 409
+
+
+def test_business_titles_and_custom_spec_source(client, monkeypatch, tmp_path):
+    for key, title in (("baseline", "基准数据集"), ("extended", "最新发布版本")):
+        headers = {"X-NEV-Version": key}
+        overview = client.get("/api/overview", headers=headers).json()
+        quality = client.get("/api/data-quality", headers=headers).json()
+        assert quality["provenance"]["data_label"] == overview["version"] == title
+        assert quality["specs_origin"] == "汽车之家配置资料"
+        assert quality["provenance"]["version_digest"] == overview["version_digest"]
+    from backend.services import market_service
+
+    monkeypatch.setattr(market_service, "SPECS_PATH", tmp_path / "import.csv")
+    assert (
+        client.get("/api/data-quality", headers=EXTENDED).json()["specs_origin"] == "导入的配置资料"
+    )

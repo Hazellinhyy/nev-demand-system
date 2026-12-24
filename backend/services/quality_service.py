@@ -1,84 +1,56 @@
 from __future__ import annotations
 
-import csv
+import re
 from collections import Counter
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Dict, List
 
 import pandas as pd
 from fastapi import HTTPException
 
-from ..collection.oweidata import FIELDS, now
+from ..collection.oweidata import now
 from ..core.config import ROOT
 from ..core.database import db_conn
 from ..core.version_context import is_extended_version
+from ..domain.governance import governance_records
 from ..domain.sales_quality import (
     CORE_FIELDS,
     REASONS,
+    anomaly_counts,
+    coverage_counts,
     energy_flags,
     energy_text,
     field_gaps,
+    forecast_eligibility,
+    issue_description,
     percent,
+    raw_fields,
+    series_signals,
 )
 from ..domain.teacher_schema import key
-from ..repositories.snapshot_repository import quality_counts
+from ..repositories.snapshot_repository import last_market_task, quality_counts
 from ..schemas.market import IssueKind
 from . import market_service as market
 
 
-def _checklist(relative: str) -> list[dict]:
-    with (ROOT / "evidence" / relative).open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream, strict=True))
-    if not rows or any(None in row or None in row.values() for row in rows):
-        raise ValueError(f"核验清单为空或列数不符 {relative}")
-    return rows
-
-
-def _history_counts() -> dict:
-    counts = {
-        "may_checked_rows": None,
-        "may_2026_reconciled_cells": None,
-        "may_2026_reconciled_rows": None,
-        "history_53_groups_reconciled": None,
-        "high_45_outliers_reconciled": None,
+def _history_counts(records: list[dict]) -> dict:
+    """保留原摘要字段，明细与摘要使用同一批次核对结果。"""
+    batches = {record["key"]: record for record in records}
+    monthly = batches.get("may", {})
+    return {
+        "may_checked_rows": monthly.get("checked"),
+        "may_2026_reconciled_cells": monthly.get("cells"),
+        "may_2026_reconciled_rows": monthly.get("corrected"),
+        "history_53_groups_reconciled": batches.get("groups", {}).get("checked"),
+        "high_45_outliers_reconciled": batches.get("high", {}).get("checked"),
+        "historical_scope": "、".join(f"{r['issue']} {r['scope']}" for r in records)
+        or "当前数据不适用原有治理记录。",
     }
-    if not market.is_using_teacher():
-        return {**counts, "historical_scope": "当前工作簿不适用教师原件的固定核验清单。"}
-    scope = ["教师原件和随包网页增量的固定核验清单，独立于实时行数变动。"]
-    try:
-        may = _checklist("may/五月84条逐行核验.csv")
-        changes = [
-            sum(row[f"教师原表 · {col}"] != row[f"同排名修订表 · {col}"] for col in FIELDS)
-            for row in may
-        ]
-        counts["may_checked_rows"] = len(may)
-        counts["may_2026_reconciled_rows"] = sum(n > 0 for n in changes)
-        counts["may_2026_reconciled_cells"] = sum(changes)
-        scope.append(
-            f"2026-05 按原排名核对 {len(may)} 条差异记录，逐列比较教师表与修订表七个字段。"
-        )
-    except (OSError, ValueError, KeyError, csv.Error):
-        scope.append("五月差异清单不可用。")
-    for field, name, path in [
-        (
-            "history_53_groups_reconciled",
-            "多排名核验（含网页增量）",
-            "history_check/53组核验明细.csv",
-        ),
-        (
-            "high_45_outliers_reconciled",
-            "首批高值核验（不含延伸复核）",
-            "high_sales/45条高值核验.csv",
-        ),
-    ]:
-        try:
-            rows = _checklist(path)
-            months = {row["年月"] for row in rows}
-            counts[field] = len(rows)
-            scope.append(f"{name}覆盖 {min(months)} 至 {max(months)} 的 {len(months)} 个月。")
-        except (OSError, ValueError, KeyError, csv.Error):
-            scope.append(f"{name}清单不可用。")
-    return {**counts, "historical_scope": "".join(scope)}
+
+
+def _records():
+    return governance_records(ROOT / "evidence") if market.is_using_teacher() else []
 
 
 def _row_counts(frame: pd.DataFrame) -> Counter:
@@ -126,7 +98,10 @@ def _published_changes(
 
 
 def _version_diff(
-    baseline: market.MarketSnapshot, extended: market.MarketSnapshot, issues: int
+    baseline: market.MarketSnapshot,
+    extended: market.MarketSnapshot,
+    issues: int,
+    records: list[dict],
 ) -> dict:
     raw, current = baseline.sales, extended.sales
     diff = _published_changes(baseline, extended)
@@ -140,7 +115,7 @@ def _version_diff(
         "baseline_specs": len(market.get_specs_df()),
         **diff,
         "added_months": months,
-        **_history_counts(),
+        **_history_counts(records),
         "approved_incremental_specs": extended.approved_specs,
         "isolated_incremental_specs": issues,
         "spec_revision": extended.spec_revision,
@@ -148,15 +123,14 @@ def _version_diff(
             f"按年月、厂商、规范车系和可用编号核对，新增 {added:,} 条，减少 {deleted:,} 条。"
             f"销量或报价修订 {diff['revised_rows']:,} 条，仅排名变化 {diff['rank_changed_rows']:,} 条。"
             f"新增月份为 {', '.join(months) if months else '无'}。"
-            f"扩展版使用在售配置 {extended.approved_specs:,} 款。"
+            f"最新发布版本使用在售配置 {extended.approved_specs:,} 款。"
         ),
     }
 
 
-def _query_validation() -> tuple[dict, bool]:
+def _query_validation(conn) -> tuple[dict, bool]:
     """有效库保留早期页已收录的配置，后续问题页未必对应同一批次。"""
-    with db_conn() as conn:
-        isolated_sales, isolated_pages, issues, active, failed = quality_counts(conn)
+    isolated_sales, isolated_pages, issues, active, failed = quality_counts(conn)
     total = active + issues
     return {
         "isolated_sales_snapshots": isolated_sales,
@@ -170,13 +144,14 @@ def _query_validation() -> tuple[dict, bool]:
 
 
 def _counts(flags: pd.DataFrame) -> dict:
-    totals = flags[["matched", "unmatched", "pending", "unknown", "nev"]].sum()
+    gaps = int(flags.missing_cells.sum())
+    cells = len(flags) * len(CORE_FIELDS)
     counts = flags.reason.value_counts()
     return {
-        "total_rows": len(flags),
-        **{f"{key}_rows": int(value) for key, value in totals.items()},
-        "unclassified_rows": len(flags) - int(totals.matched),
-        "match_rate": percent(int(totals.matched), len(flags)),
+        **coverage_counts(flags, flags.sales),
+        "total_cells": cells,
+        "missing_cells": gaps,
+        "missing_rate": percent(gaps, cells),
         "reasons": [
             {"code": code, "label": REASONS[code], "rows": int(n)} for code, n in counts.items()
         ],
@@ -217,8 +192,18 @@ def _coverage(sales: pd.DataFrame, flags: pd.DataFrame) -> dict:
     }
 
 
+@dataclass(frozen=True)
+class _Diagnostics:
+    coverage: dict
+    fields: dict
+    multi_rank_groups: int
+    records: pd.DataFrame
+    anomalies: list[dict]
+    usability: dict
+
+
 @lru_cache(maxsize=2)
-def _diagnose(snapshot: market.MarketSnapshot) -> tuple[dict, dict, int, pd.DataFrame]:
+def _diagnose(snapshot: market.MarketSnapshot) -> _Diagnostics:
     # 只缓存两个只读发布视图。明细按需分页，不在汇总里返回单条记录。
     sales = snapshot.sales.reset_index(drop=True)
     flags = energy_flags(sales.energy_type)
@@ -226,8 +211,10 @@ def _diagnose(snapshot: market.MarketSnapshot) -> tuple[dict, dict, int, pd.Data
     flags.loc[flags.unknown, "reason"] = "unknown"
     flags.loc[flags.pending, "reason"] = "multiple"
     flags.loc[flags.unmatched & flags.reason.isna(), "reason"] = "unspecified"
-    coverage = _coverage(sales, flags)
     gaps = field_gaps(sales)
+    flags["missing_cells"] = gaps.sum(axis=1)
+    flags["sales"] = sales.sales
+    coverage = _coverage(sales, flags)
     missing = int(gaps.sum().sum())
     flags["missing"] = gaps.any(axis=1)
     fields = {
@@ -249,13 +236,41 @@ def _diagnose(snapshot: market.MarketSnapshot) -> tuple[dict, dict, int, pd.Data
     flags["maker"] = sales.maker.fillna("").astype(str)
     flags["vehicle"] = sales.vehicle.fillna("").astype(str)
     flags["rank"] = sales["rank"]
+    # 全市场异常按全量身份识别。新能源建模条件使用预测入口实际筛选后的身份。
+    ambiguous, _ = market.vehicle_identity(sales)
+    flags["ambiguous"] = sales.vehicle.isin(ambiguous)
+    signals = series_signals(sales, ambiguous)
+    flags["gap"] = signals.gap.reindex(flags.index, fill_value=False)
+    flags["volatility"] = signals.volatility.reindex(flags.index, fill_value=False)
+    flags["previous_sales"] = signals.previous_sales
+    flags["previous_month"] = signals.previous_month
+    nev = sales[flags.nev]
+    ambiguous_nev, _ = market.vehicle_identity(nev)
+    usability = {
+        "total_series": int(sales.vehicle.nunique()),
+        "unclassified_rows": coverage["unclassified_rows"],
+        **forecast_eligibility(nev, ambiguous_nev, snapshot.cutoff),
+    }
     flags.sort_values(
         ["month", "maker", "vehicle", "rank", "vehicle_id"], kind="stable", inplace=True
     )
-    return coverage, fields, multi, flags
+    return _Diagnostics(coverage, fields, multi, flags, anomaly_counts(flags, multi), usability)
 
 
-def _issue_row(sales: pd.DataFrame, row) -> dict:
+def _evidence_text(note, reason: str | None) -> str:
+    # 只摘取配置依据和生效月，原始注记仍完整保存在发布视图和实验快照。
+    if reason in {"early", "no_evidence", "unspecified", "unknown"}:
+        return REASONS[reason]
+    matches = re.findall(
+        r"(?:^| · | / )([^·/]+?) (\d{4}-\d{2}) (上市月|历史快照月|主表第|在售 #)", str(note)
+    )
+    sources = {"上市月": "上市", "历史快照月": "历史存档", "主表第": "配置表", "在售 #": "在售配置"}
+    if matches:
+        return "、".join(f"{label}（{date}，{sources[source]}）" for label, date, source in matches)
+    return "未记录具体配置依据"
+
+
+def _issue_row(sales: pd.DataFrame, row, kind: IssueKind) -> dict:
     source = sales.iloc[row.Index]
     energy = source.energy_type
     evidence = source.get("energy_note")
@@ -270,7 +285,8 @@ def _issue_row(sales: pd.DataFrame, row) -> dict:
         "included_in_nev": row.nev,
         "reason_code": row.reason,
         "reason": REASONS.get(row.reason, "有明确能源依据"),
-        "evidence": "" if pd.isna(evidence) else str(evidence)[:250],
+        "evidence": _evidence_text(evidence, row.reason),
+        "issue_note": issue_description(kind, row),
         "missing_fields": [
             name for name in CORE_FIELDS if pd.isna(source[name]) or not str(source[name]).strip()
         ],
@@ -289,7 +305,7 @@ def get_quality_issues(
     snapshot = market.current_snapshot()
     if version_digest != snapshot.version_digest:
         raise HTTPException(409, "数据版本已变化，请刷新质量摘要后重新查看记录")
-    flags = _diagnose(snapshot)[3]
+    flags = _diagnose(snapshot).records
     rows = flags[flags[kind]]
     if month:
         rows = rows[rows.month.eq(month)]
@@ -309,7 +325,7 @@ def get_quality_issues(
     if kind == "multi_rank":
         # 命中一个编号也要能查看同一组的其他成员。
         for row in flags[flags.group_id.isin(part.group_id)].itertuples():
-            members.setdefault(row.group_id, []).append(_issue_row(snapshot.sales, row))
+            members.setdefault(row.group_id, []).append(_issue_row(snapshot.sales, row, kind))
     return {
         "version_key": snapshot.version_key,
         "version_digest": snapshot.version_digest,
@@ -321,7 +337,7 @@ def get_quality_issues(
         "page_size": page_size,
         "total": len(rows),
         "items": [
-            {**_issue_row(snapshot.sales, row), "members": members.get(row.group_id, [])}
+            {**_issue_row(snapshot.sales, row, kind), "members": members.get(row.group_id, [])}
             for row in part.itertuples()
         ],
     }
@@ -340,9 +356,16 @@ def get_data_quality() -> dict:
     sales_makers = int(sales_df.maker.nunique())
     spec_rows = len(specs_df) + snapshot.approved_specs
 
-    coverage, fields, multi_rank_groups, _ = _diagnose(snapshot)
-    live, failed = _query_validation()
-    version_diff = _version_diff(baseline, extended, live["issue_spec_count"])
+    diagnostic = _diagnose(snapshot)
+    coverage, fields, multi_rank_groups = (
+        diagnostic.coverage,
+        diagnostic.fields,
+        diagnostic.multi_rank_groups,
+    )
+    expected = sales_months + len(coverage["missing_months"])
+    with db_conn() as conn:
+        live, failed = _query_validation(conn)
+    version_diff = _version_diff(baseline, extended, live["issue_spec_count"], _records())
     history = {
         "applicable": market.is_using_teacher(),
         "may_checked_rows": version_diff.pop("may_checked_rows"),
@@ -360,28 +383,28 @@ def get_data_quality() -> dict:
     }
     metric_definitions: List[Dict[str, str]] = [
         {
-            "metric": "核心字段非空完整率 (completeness_rate)",
-            "field_source": "sales_df[month, rank, vehicle, sales, maker, price_range]",
+            "metric": "核心字段完整率",
+            "field_source": "月份、排名、车系、销量、厂商、报价",
             "formula": "(总单元格数 - 空值/空白单元格数) / 总单元格数 × 100%",
         },
         {
-            "metric": "能源依据匹配率 (energy_match_rate)",
-            "field_source": "sales_df.energy_type (关联 autohome_vehicle_specs.csv + 能源证据.csv + ah_active)",
+            "metric": "能源识别覆盖率",
+            "field_source": "结合车辆配置和月份对应的动力依据",
             "formula": "已识别能源类型行数 / 销量总行数 × 100%，未匹配、待核验、空值和未知类别不计入分子",
         },
         {
-            "metric": "同月多排名组数 (multi_rank_groups)",
+            "metric": "同月多排名组数",
             "field_source": "同一月份、规范车系名及规范厂商名",
             "formula": "同月、同厂商、同一分析车系名出现超过一次的组数",
         },
         {
-            "metric": "在售配置身份冲突/缺项隔离数 (identity_conflict_count)",
-            "field_source": "SQLite ah_pages.issue & ah_active",
+            "metric": "在售配置核验问题",
+            "field_source": "各车系最新已核验的配置",
             "formula": "按车系取最新已核验页，合计身份冲突、重复或指导价缺失等问题配置数",
         },
         {
-            "metric": "在售配置校验通过率 (spec_validation_pass_rate)",
-            "field_source": "SQLite ah_active / (ah_active + ah_pages.issue)",
+            "metric": "在售配置有效占比",
+            "field_source": "在售配置及各车系最新核验结果",
             "formula": "数据库有效配置数 / (有效配置数 + 各车系最新已核验页问题数) × 100%，无样本时不计算",
         },
     ]
@@ -391,6 +414,14 @@ def get_data_quality() -> dict:
         "last_update_at": snapshot.updated_at,
         "last_update_failed": failed,
         "coverage": coverage,
+        "continuity": {
+            "observed_months": sales_months,
+            "expected_months": expected,
+            "rate": percent(sales_months, expected),
+        },
+        "raw_fields": raw_fields(snapshot.imports),
+        "usability": diagnostic.usability,
+        "anomalies": diagnostic.anomalies,
         "field_quality": fields,
         "ingestion": {
             "stages": list(snapshot.imports),
@@ -405,6 +436,7 @@ def get_data_quality() -> dict:
         "sales_vehicles": sales_vehicles,
         "sales_makers": sales_makers,
         "spec_rows": spec_rows,
+        "specs_origin": market.specs_origin(),
         "spec_columns_loaded": len(
             specs_df.columns.difference(["base_name", "price_numeric", "range_numeric"])
         ),
@@ -438,4 +470,40 @@ def get_data_quality() -> dict:
         "version_diff": version_diff,
         "provenance": provenance,
         "metric_definitions": metric_definitions,
+    }
+
+
+def _version_details(snapshot: market.MarketSnapshot) -> dict:
+    source = "车型月度销量汇总" if market.is_using_teacher() else "导入的车型月度销量"
+    source += "、" + market.specs_origin()
+    if snapshot.published_snapshots:
+        source += "、鸥维数据月度销量"
+    if snapshot.approved_specs:
+        source += "、汽车之家在售配置"
+    return {
+        **snapshot.metadata(),
+        "start": snapshot.sales.month.min().strftime("%Y-%m") if len(snapshot.sales) else None,
+        "end": snapshot.cutoff.strftime("%Y-%m") if len(snapshot.sales) else None,
+        "sales_rows": len(snapshot.sales),
+        "spec_rows": len(market.get_specs_df()) + snapshot.approved_specs,
+        "source": source,
+        # 当前数据库只保留入库时间，没有可核对的整版发布时间。
+        "published_at": None,
+        "accepted_at": snapshot.updated_at,
+    }
+
+
+def get_version_management() -> dict:
+    baseline, extended = market.BASELINE, market.EXTENDED
+    with db_conn() as conn:
+        conn.execute("BEGIN")
+        live, _ = _query_validation(conn)
+        task = last_market_task(conn)
+    records = _records()
+    return {
+        "versions": [_version_details(s) for s in (baseline, extended)],
+        "version_diff": _version_diff(baseline, extended, live["issue_spec_count"], records),
+        "live_validation": live,
+        "last_task": task,
+        "governance": records,
     }

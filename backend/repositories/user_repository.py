@@ -7,11 +7,11 @@ from typing import Optional
 
 from ..core.database import db_conn
 
-ROLE_NAMES = {"admin": "管理员", "analyst": "分析员", "viewer": "查看者"}
+ROLE_NAMES = {"admin": "管理员", "analyst": "分析员", "viewer": "普通用户"}
 ROLE_DESCRIPTIONS = {
     "admin": "管理员可管理账号、审核数据集、发布实验、核验明细和管理更新任务",
     "analyst": "分析员可查看质量明细、预测、对比模型、开展研究、管理本人实验和上传数据集",
-    "viewer": "查看者可浏览公开市场数据与质量汇总，阅读已发布的报告",
+    "viewer": "普通用户可浏览公开市场数据与质量汇总，阅读已发布的报告",
 }
 USER_FIELDS = "id,username,role,is_active,created_at,last_login_at,version,must_change_password"
 

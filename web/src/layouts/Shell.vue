@@ -10,10 +10,13 @@ import {
   LogIn,
   KeyRound,
   Layers,
+  PanelsTopLeft,
+  Settings2,
   ChevronRight,
 } from '@lucide/vue'
 import { useSession, roleName } from '../stores/session'
-import { sections, allowed } from '../router'
+import { versionTitle } from '../api/terms'
+import { sections, allowed, inBackOffice } from '../router'
 import Auth from '../components/Auth.vue'
 
 defineOptions({ name: 'AppShell' })
@@ -23,15 +26,20 @@ const route = useRoute()
 const router = useRouter()
 const collapsed = ref(localStorage.getItem('nev_sidebar_collapsed') === '1')
 const drawer = ref(false)
-const visible = computed(() => sections.filter((s) => allowed(s.access)))
+const backOffice = computed(() => inBackOffice(route.path, session.admin))
+const visible = computed(() =>
+  sections.filter((s) => allowed(s.access) && inBackOffice(s.path, session.admin) === backOffice.value),
+)
 const groups = computed(() => [...new Set(visible.value.map((s) => s.group))])
 const showEnergy = computed(() => ['/', '/analysis', '/forecast', '/compare'].includes(route.path))
+
+const showVersion = computed(() => showEnergy.value || ['/quality', '/research'].includes(route.path))
 
 // 任务与历史页的汇总已经包含版本，直接从这两个页面进入时复用该响应。
 watch(
   [() => route.path, () => session.version, () => session.user],
   () => {
-    if (!session.versions && !['/updates', '/history'].includes(route.path)) void session.updateConfig()
+    if (!session.versions && showVersion.value) void session.updateConfig()
   },
   { immediate: true },
 )
@@ -55,7 +63,7 @@ watch(
 </script>
 
 <template>
-  <div class="shell" :class="{ collapsed, drawer }" @keydown.esc="drawer = false">
+  <div class="shell" :class="{ collapsed, drawer, backOffice }" @keydown.esc="drawer = false">
     <button v-if="drawer" aria-label="收起导航" class="scrim" @click="drawer = false"></button>
     <aside class="rail">
       <header class="brand">
@@ -69,7 +77,9 @@ watch(
             stroke-linejoin="round"
           />
         </svg>
-        <b>NEV <span>Intelligence</span></b>
+        <b
+          >NEV <span>{{ backOffice ? '管理后台' : 'Intelligence' }}</span></b
+        >
         <button class="mobile icon" aria-label="关闭导航" @click="drawer = false">
           <X :size="18" />
         </button>
@@ -106,13 +116,26 @@ watch(
         <div class="breadcrumbs desktop">
           {{ route.meta.group }} <ChevronRight :size="14" /> <b>{{ route.meta.title }}</b>
         </div>
-        <div class="version">
+        <RouterLink
+          v-if="session.admin"
+          id="switchWorkspace"
+          :to="backOffice ? '/' : '/admin'"
+          :aria-label="backOffice ? '返回分析前台' : '进入管理后台'"
+          class="switch-area"
+        >
+          <component :is="backOffice ? PanelsTopLeft : Settings2" :size="16" />
+          <span>{{ backOffice ? '分析前台' : '管理后台' }}</span>
+        </RouterLink>
+        <div class="version" v-if="showVersion">
           <Layers :size="16" />
           <select id="dataVersion" aria-label="数据版本" v-model="session.version">
-            <option value="extended">自动更新版</option>
-            <option value="baseline">清洗主表</option>
+            <option v-for="key in ['extended', 'baseline']" :key="key" :value="key">
+              {{ versionTitle(key) }}
+            </option>
           </select>
-          <small v-if="session.cutoff">{{ session.cutoff }}</small>
+          <small v-if="session.cutoff && route.path !== '/' && route.path !== '/quality'">{{
+            session.cutoff
+          }}</small>
         </div>
         <template v-if="session.user">
           <div class="identity" :title="session.user.username">
@@ -152,7 +175,7 @@ watch(
         <div class="section-head page-title">
           <div class="title-group">
             <h1>{{ route.meta.title }}</h1>
-            <span v-if="route.path === '/'">新能源汽车市场需求预测系统</span>
+            <span v-if="route.path === '/'">新能源汽车市场分析与需求预测</span>
           </div>
           <select id="energyFilter" v-if="showEnergy" v-model="session.energy" aria-label="能源类型">
             <option v-for="t in session.filters.length ? session.filters : [session.energy]" :key="t">
@@ -187,6 +210,58 @@ watch(
 </template>
 
 <style scoped>
+.backOffice .rail {
+  background: #172b42;
+}
+.backOffice .rail .router-link-active {
+  background: #284764;
+}
+.backOffice .brand span {
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+.switch-area {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-weight: 560;
+  font-size: 13px;
+  min-height: 36px;
+  color: var(--blue);
+}
+.topbar > .breadcrumbs {
+  margin-right: auto;
+}
+.topbar > .version {
+  margin-left: 0;
+}
+@media (max-width: 1000px) {
+  .topbar > .mobile {
+    margin-right: auto;
+  }
+}
+@media (max-width: 560px) {
+  .switch-area span {
+    font-size: 12px;
+  }
+  .switch-area svg {
+    display: none;
+  }
+  .switch-area {
+    min-width: 48px;
+    white-space: nowrap;
+    line-height: 1.1;
+  }
+  .version select {
+    font-size: 12px;
+    width: 104px;
+  }
+  .identity b {
+    max-width: 12vw;
+  }
+}
+
 .title-group {
   display: flex;
   align-items: center;

@@ -159,7 +159,7 @@ def _published_additions(c):
     if hashes:
         stages.append(
             import_stage(
-                "自动更新版 · 已接收的增量月份（历史修订前）",
+                "新增采集数据 · 原始记录",
                 f"销量快照 {hashes[0][0]} 至 {hashes[-1][0]}",
                 pd.DataFrame(raw, columns=market.SALES_COLUMNS),
                 len(additions),
@@ -467,7 +467,7 @@ def start(kind, actor, sid=None, limit=8, *, parent_task_id=None, schedule=None)
 
 def published_rows():
     if not market.is_using_teacher():
-        raise HTTPException(409, "教师工作簿与交付版本不同")
+        raise HTTPException(409, "当前销量数据与核验依据不一致，无法执行此项更新")
     with db_conn() as c:
         added, _, _ = _published_additions(c)
     return list(baseline()) + added

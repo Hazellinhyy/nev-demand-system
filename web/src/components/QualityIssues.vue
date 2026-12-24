@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { api, ApiError, query } from '../api'
-import type { IssueKind, IssuesResponse } from '../api/quality'
+import type { IssueKind, IssuesResponse, IssueRow } from '../api/quality'
 import { fieldLabels } from '../api/market'
+import { monthLabel } from '../api/terms'
 import { fmt, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
 import Modal from './Modal.vue'
@@ -12,12 +13,20 @@ const props = defineProps<{ digest: string; months: string[] }>()
 const emit = defineEmits<{ changed: [] }>()
 const session = useSession()
 const kinds: Record<IssueKind, string> = {
-  unclassified: '尚不能明确分类',
+  unclassified: '能源待核验',
   unmatched: '未匹配',
   pending: '多种能源待核验',
   unknown: '未知类别',
-  missing: '发布字段缺失',
+  missing: '核心字段缺失',
+  gap: '车系销量缺月',
+  volatility: '销量异常波动',
+  ambiguous: '车系身份歧义',
   multi_rank: '同月多排名组',
+}
+function evidence(row: IssueRow) {
+  return [...new Set([row.reason, row.evidence])]
+    .filter((text) => text && text !== row.issue_note)
+    .join(' · ')
 }
 const opened = ref(false)
 const filters = ref({ kind: 'unclassified' as IssueKind, month: '', maker: '', q: '' })
@@ -75,11 +84,8 @@ defineExpose({ open })
 <template>
   <Modal v-if="opened" title="销量记录核对" @close="close">
     <div class="stack">
-      <p class="muted">
-        版本摘要 {{ digest.slice(0, 12) }} ·
-        按月份、厂商、车系、排名和编号排序。核对配置时还需确认动力类型与上市时间。
-      </p>
-      <form class="toolbar" @submit.prevent="submit">
+      <p class="muted">按月份、厂商、车系、排名和编号排序。核对配置时还需确认动力类型与上市时间。</p>
+      <form class="filters" @submit.prevent="submit">
         <label
           >核对内容<select v-model="filters.kind" id="issueKind">
             <option v-for="(title, key) in kinds" :key="key" :value="key">{{ title }}</option>
@@ -88,7 +94,7 @@ defineExpose({ open })
         <label
           >月份<select v-model="filters.month" id="issueMonth">
             <option value="">全部月份</option>
-            <option v-for="m in months" :key="m">{{ m }}</option>
+            <option v-for="m in months" :key="m" :value="m">{{ monthLabel(m) }}</option>
           </select></label
         >
         <label>厂商<input v-model.trim="filters.maker" maxlength="60" placeholder="完整厂商名" /></label>
@@ -101,8 +107,8 @@ defineExpose({ open })
       <template v-if="data">
         <div class="toolbar">
           <b
-            >{{ kinds[data.kind] }} · {{ data.month || '全部月份' }} · {{ fmt(data.total) }}
-            {{ grouped ? '组' : '条' }}</b
+            >{{ kinds[data.kind] }} · {{ data.month ? monthLabel(data.month) : '全部月份' }} ·
+            {{ fmt(data.total) }} {{ grouped ? '组' : '条' }}</b
           >
           <span v-if="data.maker || data.q">{{ data.maker }} {{ data.q }}</span>
           <button class="push" :disabled="page <= 1" @click="refresh(page - 1)">上一页</button>
@@ -124,7 +130,7 @@ defineExpose({ open })
             </thead>
             <tbody id="issueRows">
               <tr v-for="(row, i) in data.items" :key="i">
-                <td>{{ row.month }}</td>
+                <td>{{ monthLabel(row.month) }}</td>
                 <td>
                   <b>{{ row.vehicle }}</b><br />{{ row.maker || '厂商缺失' }}
                 </td>
@@ -135,8 +141,8 @@ defineExpose({ open })
                       {{ member.vehicle }} · {{ member.maker }} · 编号 {{ member.vehicle_id || '—' }} ·
                       排名 {{ fmt(member.rank) }} · {{ fmt(member.sales) }} 辆<br />
                       {{ member.energy_type }} ·
-                      {{ member.included_in_nev ? '纳入新能源' : '不纳入新能源' }} · {{ member.reason }}
-                      {{ member.evidence }}
+                      {{ member.included_in_nev ? '纳入新能源' : '不纳入新能源' }} ·
+                      {{ evidence(member) }}
                     </p>
                   </details>
                 </td>
@@ -147,7 +153,7 @@ defineExpose({ open })
                     <b v-if="row.missing_fields.length"
                       >缺少{{ row.missing_fields.map((k) => fieldLabels[k]).join('、') }}。
                     </b>
-                    {{ row.reason }} <small>{{ row.evidence || '暂无依据摘要' }}</small>
+                    {{ row.issue_note }} <small v-if="evidence(row)">{{ evidence(row) }}</small>
                   </td>
                   <td>
                     {{ row.included_in_nev ? '纳入' : '不纳入' }}<br />{{ row.energy_type || '未注明' }}
@@ -170,15 +176,39 @@ defineExpose({ open })
 </template>
 
 <style scoped>
-label {
+.filters {
   display: grid;
-  gap: 4px;
+  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  align-items: end;
+}
+label {
   font-size: 12px;
 }
-label input {
-  width: min(160px, 100%) !important;
+.filters input {
+  width: 100%;
 }
 td small {
   display: block;
+}
+td.wrap {
+  min-width: 225px;
+}
+@media (max-width: 860px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filters button {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 520px) {
+  .filters input,
+  .filters select {
+    padding-inline: 5px;
+  }
+  .toolbar b {
+    flex-basis: 100%;
+  }
 }
 </style>

@@ -2,7 +2,11 @@ export const TOKEN_KEY = 'nev_auth_token'
 export const VERSION_KEY = 'nev-version'
 export const activeVersion = () =>
   sessionStorage.getItem(VERSION_KEY) === 'baseline' ? 'baseline' : 'extended'
-export const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+export function message(error: unknown) {
+  if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message))
+    return '暂时无法连接服务，请检查连接后重试。'
+  return error instanceof Error ? error.message : String(error)
+}
 
 export class ApiError extends Error {
   constructor(
@@ -57,15 +61,13 @@ export async function request(url: string, options: RequestInit = {}): Promise<R
       }
     }
     const reason = Array.isArray(detail)
-      ? url.startsWith('/api/auth/') ||
-        url.startsWith('/api/admin/users') ||
-        url.startsWith('/api/admin/audit-logs')
-        ? '请检查输入内容及格式'
-        : detail.map((v) => v.msg).join(' / ')
-      : detail
+      ? '提交内容不符合要求，请核对必填项、格式和取值范围。'
+      : typeof detail === 'string'
+        ? detail
+        : ''
     throw new ApiError(
       res.status,
-      reason || (res.status === 403 ? '当前账号无权执行此操作' : '请求失败 (' + res.status + ')'),
+      reason || (res.status === 403 ? '当前账号无权执行此操作' : '暂时无法完成请求，请稍后重试。'),
     )
   }
   return res

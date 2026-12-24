@@ -21,6 +21,29 @@ const titles: Record<string, string> = {
   industry_structure: '全行业动力结构（插混含增程）',
   capacity: '样本容量',
 }
+const fields: Record<string, string> = {
+  total: '装车总量',
+  lfp: '磷酸铁锂',
+  ncm: '三元电池',
+  nev: '新能源销量',
+  auto: '全部销量',
+  share: '新能源渗透率',
+  bev: '纯电',
+  phev: '插混',
+  erev: '增程',
+  bev_kwh: '纯电容量',
+  phev_kwh: '插混容量',
+  erev_kwh: '增程容量',
+  valid: '有效样本',
+  sample: '样本数',
+  coverage: '覆盖率',
+}
+function issueLabel(issue: string) {
+  const [key, ...values] = issue.split(' ')
+  const [domain, field] = key.split('.')
+  if (!titles[domain]) return '该月数据有差异，请核对来源。'
+  return [titles[domain], fields[field], ...values].filter(Boolean).join(' ')
+}
 const safe = (url: string) => /^https?:\/\/[^/\s]+/i.test(url)
 const columns = ['bev', 'phev', 'erev']
 </script>
@@ -80,28 +103,32 @@ const columns = ['bev', 'phev', 'erev']
       </table>
     </div>
     <template v-if="record">
-      <h3>{{ selected }} · 原始行与补证</h3>
+      <h3>{{ selected }} · 原始记录与补充资料</h3>
       <p v-if="record.battery.total != null" class="muted">
         装车量{{ record.assumed_date ? '按次月末推定可用' : '发布' }}日期 {{ record.available }}
       </p>
-      <div v-if="record.issues.length" class="notice">{{ record.issues.join('。') }}</div>
+      <div v-if="record.issues.length" class="notice">
+        {{ record.issues.map(issueLabel).join('。') }}
+      </div>
       <p class="muted">
         全行业新能源渗透率复算 {{ pct(record.industry.calculated_share) }}，乘用车批发复算
         {{ pct(record.wholesale.calculated_share) }}。容量有效样本 {{ fmt(record.capacity.valid) }} /
         {{ fmt(record.capacity.sample) }} 辆。空项保留为缺失。
       </p>
       <div v-for="(entries, k) in record.sources" :key="k" class="sources">
-        <b>{{ titles[k] || k }}</b>
+        <b>{{ titles[k] || '其他资料' }}</b>
         <div>
           <div v-for="(e, i) in entries" :key="i">
-            {{ e.sheet ? e.sheet + ' 第 ' + e.row + ' 行' : '外部月报' }} ·
+            {{ e.sheet ? '研究样本第 ' + e.row + ' 行' : '外部月报' }} ·
             {{ e.published || '发布时间待核' }}
             <template v-for="(url, j) in e.urls" :key="j"
               ><a v-if="safe(url)" :href="url" target="_blank" rel="noopener noreferrer"
                 >来源 {{ Number(j) + 1 }} ↗</a
               ></template
             >
-            <p v-if="e.scope || e.status" class="muted">{{ e.scope }} {{ e.status }}</p>
+            <p v-if="e.scope || e.status" class="muted">
+              {{ k === 'capacity' && e.sheet ? '按车型销量加权的电池容量' : e.scope }} {{ e.status }}
+            </p>
           </div>
         </div>
       </div>

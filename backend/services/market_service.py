@@ -19,6 +19,7 @@ from ..domain.history_clean import baseline_import
 from ..domain.may_reconcile import OLD_NAMES
 from ..domain.sales_quality import (
     SALES_COLUMNS,
+    coverage_counts,
     energy_flags,
     energy_text,
     import_stage,
@@ -32,6 +33,13 @@ from ..verification.audit import BASEHASH
 SALES_PATH, SPECS_PATH = get_sales_file(), get_specs_file()
 SALES_DIGEST, SPECS_DIGEST = cached_sha256(SALES_PATH), cached_sha256(SPECS_PATH)
 USING_TEACHER = SALES_DIGEST == BASEHASH
+
+
+def specs_origin() -> str:
+    # 内置配置在加载时核对来源摘要，外部导入不能继承其来源。
+    if SPECS_PATH == DATA / "autohome_vehicle_specs.csv":
+        return "汽车之家配置资料"
+    return "导入的配置资料"
 
 
 def vehicle_code(value: object) -> str:
@@ -78,7 +86,7 @@ def load_data():
         sales_file.resolve() == (DATA / "monthly_vehicle_sales.xlsx").resolve()
         and not USING_TEACHER
     ):
-        raise RuntimeError("教师销量原件摘要不匹配")
+        raise RuntimeError("基准销量文件未通过完整性校验")
     if specs_file == DATA / "autohome_vehicle_specs.csv":
         expected = json.loads((ROOT / "evidence/full/facts.json").read_text(encoding="utf8"))[
             "clean"
@@ -106,8 +114,8 @@ def load_data():
     retained = parsed.dropna(subset=["month", "vehicle", "sales"]).reset_index(drop=True)
     if not USING_TEACHER:
         stage = import_stage(
-            "自定义工作簿 · 车型销量汇总",
-            sales_file.name,
+            "自定义数据集 · 原始记录",
+            "导入的车型月度销量汇总",
             sales,
             len(retained),
             parsed=parsed,
@@ -179,14 +187,7 @@ class MarketSnapshot:
 
     @property
     def label(self) -> str:
-        tag = "自动更新版" if self.version_key == "extended" else "清洗主表"
-        if self.approved_specs:
-            tag += f" · 新增 {self.approved_specs} 款 · 参数版本 {self.spec_revision}"
-        if USING_TEACHER:
-            tag += " · 五月校正及历史核验 · 高值复核版"
-        if pd.isna(self.cutoff):
-            return tag + " · 暂无记录"
-        return f"{tag} · 截至 {self.cutoff:%Y-%m}"
+        return "最新发布版本" if self.version_key == "extended" else "基准数据集"
 
     def metadata(self) -> dict:
         return {
@@ -362,8 +363,8 @@ def get_overview(energy_type: Optional[str] = None) -> dict:
     snapshot = current_snapshot()
     d = filtered_sales(energy_type, snapshot)
     all_rows = len(snapshot.sales)
-    matched = energy_flags(snapshot.sales.energy_type).matched
-    all_matched = int(matched.sum())
+    totals = coverage_counts(energy_flags(snapshot.sales.energy_type), snapshot.sales.sales)
+    all_matched = totals["matched_rows"]
     scoped_matched = (
         int(energy_flags(d.energy_type).matched.sum()) if d is not snapshot.sales else all_matched
     )
@@ -374,7 +375,17 @@ def get_overview(energy_type: Optional[str] = None) -> dict:
         "scope_rows": len(d),
         "all_sales_rows": all_rows,
         "all_energy_matched_rows": all_matched,
-        "all_energy_match_rate": percent(all_matched, all_rows),
+        "all_energy_match_rate": totals["match_rate"],
+        "all_sales_start": snapshot.sales.month.min().strftime("%Y-%m") if all_rows else None,
+        "all_sales_end": snapshot.cutoff.strftime("%Y-%m") if all_rows else None,
+        "spec_rows": len(SPECS) + snapshot.approved_specs,
+        "all_sales_volume": totals["total_sales"],
+        "all_energy_matched_sales": totals["matched_sales"],
+        "all_energy_weighted_rate": totals["weighted_rate"],
+        "nev_rows": totals["nev_rows"],
+        "energy_unmatched_rows": totals["unmatched_rows"],
+        "pending_verify_rows": totals["pending_rows"],
+        "energy_unknown_rows": totals["unknown_rows"],
         "total_sales": int(d.sales.sum()),
         "vehicle_count": int(d.vehicle.nunique()),
         "maker_count": int(d.maker.nunique()),

@@ -11,6 +11,15 @@ import Modal from '../components/Modal.vue'
 defineOptions({ name: 'DatasetsView' })
 
 const session = useSession()
+const sourceNames: Record<string, string> = {
+  教师两阶段销量: '销量预测研究',
+  教师电池月报: '动力电池研究',
+  上传归档: '上传归档',
+}
+const sourceName = (type: string) => sourceNames[type] || '历史档案'
+const completeness = (rate: number | null) =>
+  rate == null ? '未评估' : rate < 100 && rate > 99.999 ? '>99.999%' : pct(rate)
+
 const { data, loading, error, load } = useLoad<DatasetList>()
 const {
   data: item,
@@ -47,7 +56,7 @@ function upload() {
       { method: 'POST', body },
     )
     if (fileInput.value) fileInput.value.value = ''
-    note.value = result.original_name + ' · ' + result.usage_note
+    note.value = '档案 #' + result.id + ' · ' + result.usage_note
     await Promise.all([refresh(), show(result.id)])
   })
 }
@@ -66,13 +75,7 @@ function review(decision: 'approve' | 'reject') {
 }
 function remove() {
   const id = selected.value
-  if (
-    !id ||
-    !item.value ||
-    !confirm(
-      '永久删除 #' + id + '「' + item.value.original_name + '」的归档和上传文件？此操作无法撤销。',
-    )
-  )
+  if (!id || !item.value || !confirm('永久删除档案 #' + id + ' 和对应的上传文件？此操作无法撤销。'))
     return
   return perform(async () => {
     await api('/api/datasets/' + id, { method: 'DELETE' })
@@ -89,7 +92,7 @@ void refresh()
     <section class="panel stack">
       <header class="section-head">
         <h2>归档新数据</h2>
-        <RouterLink to="/research">教师模板与对账 →</RouterLink>
+        <RouterLink to="/research">专题研究与预测 →</RouterLink>
       </header>
       <form class="toolbar" @submit.prevent="upload">
         <input
@@ -109,7 +112,7 @@ void refresh()
           <RefreshCw :size="15" />刷新
         </button>
       </form>
-      <p class="muted">{{ data?.note || '上传文件独立归档，保留系统基线。' }}</p>
+      <p class="muted">{{ data?.note || '上传数据独立归档。' }}</p>
       <p v-if="note" class="notice">{{ note }}</p>
       <p class="error" v-if="problem && !selected">{{ problem }}</p>
     </section>
@@ -125,9 +128,8 @@ void refresh()
           <table>
             <thead>
               <tr>
-                <th>文件</th>
+                <th>档案编号</th>
                 <th>来源</th>
-                <th>版本</th>
                 <th>行数</th>
                 <th>大小</th>
                 <th>上传人</th>
@@ -138,9 +140,8 @@ void refresh()
             </thead>
             <tbody>
               <tr v-for="a in data.items" :key="a.id">
-                <td class="wrap">{{ a.original_name }}</td>
-                <td>{{ a.source_type }}</td>
-                <td>{{ a.version }}</td>
+                <td>#{{ a.id }}</td>
+                <td>{{ sourceName(a.source_type) }}</td>
                 <td>{{ fmt(a.row_count) }}</td>
                 <td>{{ size(a.size_bytes) }}</td>
                 <td>{{ a.uploader || a.username }}</td>
@@ -169,16 +170,12 @@ void refresh()
           <table>
             <thead>
               <tr>
-                <th>文件</th>
+                <th>数据内容</th>
                 <th>来源</th>
                 <th>时间范围</th>
-                <th>行数</th>
+                <th>规模</th>
                 <th>状态</th>
                 <th>用途</th>
-                <th>版本</th>
-                <th>更新时间</th>
-                <th>大小</th>
-                <th>SHA-256</th>
               </tr>
             </thead>
             <tbody>
@@ -186,36 +183,23 @@ void refresh()
                 <td class="wrap">{{ a.name }}</td>
                 <td>{{ a.source_type }}</td>
                 <td>{{ a.time_range }}</td>
-                <td>{{ fmt(a.row_count) }}</td>
+                <td>{{ fmt(a.row_count) }} {{ a.unit }}</td>
                 <td>
                   <span class="tag">{{ a.status }}</span>
                 </td>
                 <td class="wrap">{{ a.usage_scope }}</td>
-                <td>{{ a.version }}</td>
-                <td>{{ dateTime(a.updated_at) }}</td>
-                <td>{{ size(a.size_bytes) }}</td>
-                <td class="wrap">
-                  <code>{{ a.sha256 }}</code>
-                </td>
               </tr>
             </tbody>
           </table>
         </div>
       </section>
     </template>
-    <Modal
-      v-if="selected"
-      :title="'归档 #' + selected + ' · ' + (item?.original_name || '质量检查')"
-      @close="close"
-    >
+    <Modal v-if="selected" :title="'归档 #' + selected + ' · 质量检查'" @close="close">
       <Feedback :loading="checking" :error="checkError" :on-retry="detail" />
       <div v-if="item" class="stack">
         <div class="toolbar">
           <span class="tag">{{ item.status }}</span>
-          <small
-            >{{ item.source_type }} · {{ item.version }} · {{ item.encoding }} ·
-            {{ size(item.size_bytes) }}</small
-          >
+          <small>{{ sourceName(item.source_type) }} · {{ size(item.size_bytes) }}</small>
           <small class="push">{{ item.uploader }} 上传于 {{ dateTime(item.uploaded_at) }}</small>
         </div>
         <dl class="facts">
@@ -233,15 +217,27 @@ void refresh()
           </div>
           <div>
             <dt>非空比例</dt>
-            <dd>{{ pct(item.quality_report.non_null_rate) }}</dd>
+            <dd>{{ completeness(item.quality_report.non_null_rate) }}</dd>
           </div>
           <div>
             <dt>缺失单元格</dt>
-            <dd>{{ fmt(item.quality_report.missing_cells) }}</dd>
+            <dd>
+              {{
+                item.quality_report.missing_cells == null
+                  ? '未评估'
+                  : fmt(item.quality_report.missing_cells)
+              }}
+            </dd>
           </div>
           <div>
             <dt>重复行</dt>
-            <dd>{{ fmt(item.quality_report.duplicate_rows) }}</dd>
+            <dd>
+              {{
+                item.quality_report.duplicate_rows == null
+                  ? '未评估'
+                  : fmt(item.quality_report.duplicate_rows)
+              }}
+            </dd>
           </div>
           <div>
             <dt>已匹配字段</dt>
@@ -249,18 +245,31 @@ void refresh()
           </div>
           <div>
             <dt>缺失字段</dt>
-            <dd>{{ item.quality_report.missing_standard_fields.join('、') || '无' }}</dd>
+            <dd>
+              {{
+                item.quality_report.missing_standard_fields.join('、') ||
+                (item.quality_report.matched_standard_fields.length ? '无' : '未评估')
+              }}
+            </dd>
           </div>
           <div>
             <dt>最近审核</dt>
             <dd>{{ item.reviewed_by || '—' }} {{ dateTime(item.reviewed_at) }}</dd>
           </div>
         </dl>
-        <p>列名或工作表 · {{ item.columns.join('、') || '—' }}</p>
-        <p class="notice">{{ item.quality_report.switch_approval_status }} · {{ item.usage_scope }}</p>
         <p class="muted">
-          SHA-256 · <code>{{ item.sha256 }}</code>
+          非空比例按已检查行的全部单元格计算，空白字符按缺失统计。重复行以完整记录为准，仅计重复出现的行。普通上传档案只检查前
+          10 万行。
         </p>
+        <p class="notice">{{ item.quality_report.switch_approval_status }} · {{ item.usage_scope }}</p>
+        <details v-if="session.analyst">
+          <summary>归档详情</summary>
+          <p class="wrap">上传文件 · {{ item.original_name }} · {{ item.encoding }}</p>
+          <p class="wrap">列名或工作表 · {{ item.columns.join('、') || '—' }}</p>
+          <p class="wrap">
+            资料校验值 · <code>{{ item.sha256 }}</code>
+          </p>
+        </details>
         <div v-if="session.admin" class="toolbar">
           <button
             class="primary"

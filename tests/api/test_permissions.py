@@ -397,7 +397,7 @@ def test_strict_account_edits_idempotency_and_session_scope(client, register_log
         "user.role",
         "user.register",
     ]
-    assert "查看者" in events[3]["detail"] and "管理员" in events[3]["detail"]
+    assert "普通用户" in events[3]["detail"] and "管理员" in events[3]["detail"]
 
 
 def test_account_change_and_audit_are_atomic(client, register_login):

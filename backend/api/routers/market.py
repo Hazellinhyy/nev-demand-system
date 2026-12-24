@@ -14,6 +14,7 @@ from ...schemas.market import (
     OverviewResponse,
     TopVehiclesResponse,
     VehiclesListResponse,
+    VersionManagement,
     VersionsResponse,
 )
 from ...services.market_service import (
@@ -25,8 +26,8 @@ from ...services.market_service import (
     get_vehicles,
     get_versions,
 )
-from ...services.quality_service import get_data_quality, get_quality_issues
-from ..dependencies import require_analyst
+from ...services.quality_service import get_data_quality, get_quality_issues, get_version_management
+from ..dependencies import require_admin, require_analyst
 
 router = APIRouter(tags=["market"])
 
@@ -96,3 +97,12 @@ def quality_issues(
     return get_quality_issues(
         version_digest, kind, month, maker.strip(), q.strip(), page, page_size
     )
+
+
+@router.get(
+    "/api/admin/data-versions",
+    response_model=VersionManagement,
+    dependencies=[Depends(require_admin)],
+)
+def data_versions():
+    return get_version_management()

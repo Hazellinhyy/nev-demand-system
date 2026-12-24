@@ -7,7 +7,8 @@ import { useSession } from '../stores/session'
 import MonthlyEvidence from '../components/MonthlyEvidence.vue'
 import LineChart from '../components/LineChart.vue'
 import ScoreTable from '../components/ScoreTable.vue'
-import type { Overview, Release, Result } from '../api/research'
+import { versionTitle, monthLabel } from '../api/terms'
+import { researchLabel, type Overview, type Release, type Result } from '../api/research'
 
 defineOptions({ name: 'ResearchView' })
 
@@ -40,8 +41,8 @@ const maxRange = computed(() =>
 const liftCount = computed(
   () =>
     result.value?.details.filter((r) => {
-      const one = r['阶段一 · 销量回归']
-      const two = r['阶段二 · 特征修正']
+      const one = r['销量回归']
+      const two = r['特征修正']
       return typeof one === 'number' && typeof two === 'number' && Math.abs(one - two) > 1e-6
     }).length,
 )
@@ -53,10 +54,10 @@ const series = computed(() => {
       ] as const)
     : ([
         ['actual', '实绩'],
-        ['stage_one', '系统阶段一'],
-        ['stage_two', '系统阶段二'],
-        ['teacher_one', '教师阶段一'],
-        ['teacher_two', '教师阶段二'],
+        ['stage_one', '销量回归'],
+        ['stage_two', '特征修正'],
+        ['teacher_one', '对照销量预测'],
+        ['teacher_two', '对照修正预测'],
       ] as const)
   return fields.map(([key, name], i) => ({
     name,
@@ -70,7 +71,6 @@ const points = computed(
 )
 const unit = computed(() => (battery.value ? 'GWh' : '辆'))
 const safe = (url: string | null): url is string => !!url && /^https?:\/\/[^/\s]+/i.test(url)
-const currentVersion = computed(() => (archive.value?.digest || '').slice(0, 12))
 const prediction = (value: number | string) => (typeof value === 'number' ? fmt(value) : '—')
 let seq = 0
 const controller = new AbortController()
@@ -183,8 +183,8 @@ function reloadBundled() {
         </button>
       </div>
       <label
-        >补证版本<select v-model="release" :disabled="busy" @change="reload">
-          <option :value="null">随包核验清单</option>
+        >补充资料<select v-model="release" :disabled="busy" @change="reload">
+          <option :value="null">基准补充资料</option>
           <option v-for="r in archive?.releases" :key="r.id" :value="r.id">
             #{{ r.id }} · {{ r.created }} · {{ r.actor }}
           </option>
@@ -193,7 +193,7 @@ function reloadBundled() {
     </div>
     <div v-if="error" role="alert" class="notice error">
       {{ error }}
-      <button v-if="!archive" @click="reloadBundled">重读随包清单</button>
+      <button v-if="!archive" @click="reloadBundled">重新加载基准资料</button>
     </div>
     <p v-if="busy" aria-live="polite" class="muted">正在核对资料和计算结果…</p>
     <template v-if="archive && book">
@@ -203,7 +203,7 @@ function reloadBundled() {
             >研究档案<select v-model="selected" :disabled="busy">
               <option v-for="b in available" :key="b.key" :value="b.key">
                 {{ b.kind === 'rolling' ? b.vehicle : '全国动力电池' }} ·
-                {{ b.builtin ? '原件' : b.key.slice(0, 8) }}
+                {{ b.builtin ? '基准样本' : '档案 #' + b.archive_id }}
               </option>
             </select></label
           >
@@ -211,7 +211,7 @@ function reloadBundled() {
             <label>信息日（选填）<input type="date" v-model="informationDay" :disabled="busy" /></label>
             <label
               >训练截止<select required v-model="opts.cutoff" :disabled="busy">
-                <option v-for="m in cutoffs" :key="m">{{ m }}</option>
+                <option v-for="m in cutoffs" :key="m" :value="m">{{ monthLabel(m) }}</option>
               </select></label
             >
             <label
@@ -265,21 +265,21 @@ function reloadBundled() {
         <p class="muted">
           {{
             battery
-              ? '选 2026-05 可对照其后六个月装车实绩。填写信息日可限制装车训练数据，未知发布日期按次月末估计。'
-              : '初始训练 18 个月，冻结在 ' +
+              ? '选择较早的截止月，可与后续装车实绩对照。填写信息日可限制装车训练数据，未知发布日期按次月末估计。'
+              : '初始训练期为 18 个月，样本截止于 ' +
                 book.cutoff +
-                '。系数为 0 时关闭外部特征，后到实绩仅供对照。'
+                '。系数为 0 时关闭外部特征，后续实绩仅供对照。'
           }}
-          保存时服务端按当前条件重新计算并冻结输入。
+          保存实验时会按当前条件重新计算并保留输入数据。
         </p>
       </form>
       <div class="kpis" v-if="book.kind === 'rolling'">
         <div class="kpi">
-          <span>教师实绩</span><b>{{ book.count }} 个月</b><small>{{ book.maker }}</small>
+          <span>样本实绩</span><b>{{ book.count }} 个月</b><small>{{ book.maker }}</small>
         </div>
         <div class="kpi">
-          <span>与项目一致</span><b>{{ book.matched }} / {{ book.count }}</b
-          ><small>{{ archive.version }}</small>
+          <span>与市场销量一致</span><b>{{ book.matched }} / {{ book.count }}</b
+          ><small>{{ versionTitle(archive.version_key) }}</small>
         </div>
         <div class="kpi">
           <span>已发现冲突</span><b>{{ book.conflicts }}</b
@@ -291,14 +291,14 @@ function reloadBundled() {
       </div>
       <div class="kpis" v-else>
         <div class="kpi">
-          <span>原表月份</span><b>{{ book.count }}</b
+          <span>样本月份</span><b>{{ book.count }}</b
           ><small>{{ book.time_range }}</small>
         </div>
         <div class="kpi">
-          <span>原表缺装车链接</span><b>{{ book.gaps }} 个月</b><small>保留原有状态</small>
+          <span>缺少装车来源链接</span><b>{{ book.gaps }} 个月</b><small>仅统计原始样本</small>
         </div>
         <div class="kpi">
-          <span>补证后有装车链接</span><b>{{ book.verified }} / {{ book.months.length }}</b
+          <span>已提供装车来源链接</span><b>{{ book.verified }} / {{ book.months.length }}</b
           ><small>含新增月份</small>
         </div>
         <div class="kpi">
@@ -309,7 +309,7 @@ function reloadBundled() {
       <template v-if="result">
         <section class="panel stack">
           <div class="section-head">
-            <h2>{{ battery ? '全国动力电池装车量' : '教师预测与系统复算' }}</h2>
+            <h2>{{ battery ? '全国动力电池装车量' : '销量预测与对照结果' }}</h2>
             <span class="tag">截至 {{ result.as_of }} · {{ unit }}</span>
           </div>
           <LineChart :labels="rows.map((r) => r.month)" :series="series" :unit="unit" />
@@ -320,7 +320,7 @@ function reloadBundled() {
             {{ opts.change }}%。不与全国装车量相加。
           </p>
           <p v-else class="muted">
-            系统历史曲线为一步回测，冻结后为递推预测。教师历史列沿用工作簿，滚动路径明细见下方。实绩中的外部核验值不写入市场版本。
+            历史曲线按月回测，样本外逐月递推。对照预测取自研究档案，外部实绩仅用于验证。
           </p>
           <div class="table-wrap series">
             <table>
@@ -335,10 +335,10 @@ function reloadBundled() {
                     <th>容量依据</th></template
                   >
                   <template v-else
-                    ><th>教师一</th>
-                    <th>教师二</th>
-                    <th>系统一</th>
-                    <th>系统二</th>
+                    ><th>对照销量预测</th>
+                    <th>对照修正预测</th>
+                    <th>销量回归</th>
+                    <th>特征修正</th>
                     <th>对账</th></template
                   >
                 </tr>
@@ -346,7 +346,7 @@ function reloadBundled() {
               <tbody>
                 <tr v-for="r in [...rows].reverse()" :key="r.month">
                   <td>{{ r.month }}</td>
-                  <td>{{ r.future ? '冻结后' : '历史' }}</td>
+                  <td>{{ r.future ? '样本外' : '历史' }}</td>
                   <td>{{ fmt(r.actual) }}</td>
                   <template v-if="battery"
                     ><td>{{ fmt(r.forecast) }}</td>
@@ -358,7 +358,7 @@ function reloadBundled() {
                     <td>{{ fmt(r.teacher_two, 1) }}</td>
                     <td>{{ fmt(r.stage_one, 1) }}</td>
                     <td>{{ fmt(r.stage_two, 1) }}</td>
-                    <td>{{ r.source }}</td></template
+                    <td>{{ researchLabel(r.source || '—') }}</td></template
                   >
                 </tr>
               </tbody>
@@ -409,22 +409,22 @@ function reloadBundled() {
             </div>
           </details>
           <details v-if="!battery">
-            <summary>教师原表指标 · 独立保留</summary>
+            <summary>对照模型指标</summary>
             <ScoreTable :rows="result.reference || []" />
           </details>
-          <h3>冻结后已有实绩的月份</h3>
+          <h3>样本外已有实绩的月份</h3>
           <ScoreTable v-if="result.later.some((r) => r.count)" :rows="result.later" />
           <p v-else class="muted">当前截止月之后暂无实绩可评分。</p>
           <p v-if="!battery" class="muted">
             候选信号共 {{ result.events?.length }} 条，按记录月份滞后使用。{{ result.details.length }}
             个回测点中有
             {{ liftCount }}
-            个预测值因修正发生变化。信号稀疏时两阶段可能重合。未经逐日发布验证的信号仅作回顾性分析。
+            个预测值因修正发生变化。特征不足时，修正前后的预测可能重合。未经逐日发布验证的信号仅作回顾性分析。
           </p>
           <details v-if="!battery && result.events?.length">
             <summary>特征与可用月份</summary>
             <div v-for="(event, i) in result.events" :key="i" class="event">
-              {{ event.available }} · {{ event.kind }} · {{ fmt(event.value, 5) }}
+              {{ event.available }} · {{ researchLabel(event.kind) }} · {{ fmt(event.value, 5) }}
               <a v-if="safe(event.url)" :href="event.url" target="_blank" rel="noopener noreferrer"
                 >来源 ↗</a
               >
@@ -504,8 +504,8 @@ function reloadBundled() {
               <tr>
                 <th>月份</th>
                 <th>预测结果行号</th>
-                <th>教师实绩</th>
-                <th>项目销量</th>
+                <th>样本实绩</th>
+                <th>市场销量</th>
                 <th>外部销量</th>
                 <th>核验状态</th>
                 <th>外部发布日期</th>
@@ -523,7 +523,7 @@ function reloadBundled() {
                     >{{ fmt(r.external) }} ↗</a
                   ><span v-else>{{ fmt(r.external) }}</span>
                 </td>
-                <td>{{ r.status }}</td>
+                <td>{{ researchLabel(r.status) }}</td>
                 <td>{{ r.published || '—' }}</td>
                 <td>{{ fmt(r.reconstructed) }} / {{ fmt(r.year_total) }}</td>
               </tr>
@@ -531,7 +531,7 @@ function reloadBundled() {
           </table>
         </div>
         <details>
-          <summary>原表文本与来源（{{ book.features.length }} 条）</summary>
+          <summary>特征说明与来源（{{ book.features.length }} 条）</summary>
           <div v-for="f in book.features" :key="f.row" class="event">
             第 {{ f.row }} 行 · {{ f.month }} · {{ f.description }}
             <a v-if="safe(f.url)" :href="f.url" target="_blank" rel="noopener noreferrer">原始链接 ↗</a>
@@ -540,26 +540,30 @@ function reloadBundled() {
         </details>
       </section>
       <section class="panel stack">
-        <h2>档案与补证</h2>
-        <div class="hash">
-          <strong>{{ book.name }}</strong>
-          <p class="muted">{{ book.sheets.join(' · ') }}</p>
-          SHA-256 · {{ book.key }}
-        </div>
-        <p class="muted">
-          清单 {{ currentVersion }} · {{ archive.checked }} ·
+        <h2>研究档案与补充资料</h2>
+        <p>
+          截至 {{ archive.checked }}，已收录
           {{ archive.supplement_count }}
-          条记录。外部补证保存为独立批次，不更新正式销量。可在数据资产页提交修订工作簿。
+          条补充记录。补充资料按批次保存，仅用于研究核验。可在数据资产页提交修订资料。
         </p>
+        <details v-if="session.analyst" class="hash">
+          <summary>实验复现信息</summary>
+          <p>
+            研究档案校验值 · <code>{{ book.key }}</code>
+          </p>
+          <p>
+            补充资料校验值 · <code>{{ archive.digest }}</code>
+          </p>
+        </details>
         <div class="toolbar">
           <RouterLink to="/datasets">数据资产 ↗</RouterLink
-          ><button v-if="session.admin" :disabled="busy" @click="collect(false)">归档随包补证</button>
+          ><button v-if="session.admin" :disabled="busy" @click="collect(false)">归档补充资料</button>
         </div>
         <details v-if="session.admin">
           <summary>从公开月报新建候选批次</summary>
           <p class="muted">
             在所选版本上补采单月。支持 NE
-            时代、第一财经的装车月报，汽车流通协会的乘用车分析和工信部的产销月报。提交前核对月份与口径，失败可在任务中心重试。
+            时代、第一财经的装车月报，汽车流通协会的乘用车分析和工信部的产销月报。提交前核对月份与口径，失败后可在任务监控中重试。
           </p>
           <form class="toolbar" @submit.prevent="collect(true)">
             <label

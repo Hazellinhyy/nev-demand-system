@@ -71,8 +71,8 @@ export interface UpdateSummary {
   }
   gate: { reason?: string }
   gate_reason: string
-  october: { pass: boolean; rows: number; pages: number } | null
-  may: { model_exact: number; reconciled_match: number } | null
+  october: { month: string | null; pass: boolean; rows: number; pages: number } | null
+  may: { month: string | null; model_exact: number | null; reconciled_match: number | null } | null
   parameters: {
     catalog: number
     checked: number

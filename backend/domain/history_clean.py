@@ -84,8 +84,8 @@ def baseline_import():
         buckets[row[0]].append(row)
     rows = tuple(tuple(r) for month in sorted(buckets) for r in clean_month(buckets[month]))
     stage = import_stage(
-        "教师汇总表 · 有对应月表的记录，历史修订前",
-        BOOK.name,
+        "基准数据集 · 原始记录",
+        "车型月度销量汇总中有对应月表的记录",
         pd.DataFrame(original, columns=SALES_COLUMNS),
         len(rows),
     )

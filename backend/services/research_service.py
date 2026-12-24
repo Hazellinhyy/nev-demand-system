@@ -24,12 +24,24 @@ from .research_assets import (
 )
 
 
+def _feature_summary(feature: dict) -> dict:
+    # 仅整理展示文案，保留实验输入中的原始备注和来源。
+    note = feature.get("note")
+    if isinstance(note, str):
+        note = note.replace(
+            "用户提供工作簿的月度目标值保留不变；该页面作为原始网站查询入口，统计口径可能与工作簿不同。",
+            "月度销量以研究样本为准。来源页面的统计口径可能与样本不同。",
+        )
+        note = note.replace("与更新工作簿的", "与研究样本的")
+    return {**feature, "note": note}
+
+
 def research_overview(user: dict, release_id: int | None = None) -> dict:
     digest, pub = get_release(release_id)
     validate_entries(pub)
     snapshot = current_snapshot()
     results = []
-    for b in books_for(user):
+    for b in books_for(user, include_id=True):
         summary = {
             k: b[k]
             for k in (
@@ -43,13 +55,14 @@ def research_overview(user: dict, release_id: int | None = None) -> dict:
                 "builtin",
             )
         }
+        summary["archive_id"] = b.get("archive_id")
         if b["kind"] == "rolling":
             checks = reconcile(b, pub["items"], snapshot)
             summary.update(
                 vehicle=b["vehicle"],
                 maker=b["maker"],
                 checks=checks,
-                features=b["features"],
+                features=[_feature_summary(item) for item in b["features"]],
                 matched=sum(c["status"] == "一致" for c in checks),
                 conflicts=sum("冲突" in c["status"] or "多条" in c["status"] for c in checks),
                 forecasts=len(b["rows"]) - b["count"],
@@ -71,6 +84,7 @@ def research_overview(user: dict, release_id: int | None = None) -> dict:
     return dict(
         books=results,
         version=snapshot.label,
+        version_key=snapshot.version_key,
         release_id=release_id,
         releases=releases(),
         supplement_count=len(pub["items"]),
@@ -113,7 +127,7 @@ def run_research(user: dict, kind: str, params: Rolling | Battery) -> dict:
             raise HTTPException(409, "没有连续 30 个月可用的装车量，请检查信息日、缺失和冲突")
         cutoff = params.cutoff or choices[-1]
         if any(battery_conflict(m) for m in months if m["month"] <= cutoff):
-            raise HTTPException(409, "补证装车量与原表冲突，请切换或复核补证版本")
+            raise HTTPException(409, "装车量与已有数据冲突，请切换或复核补充资料")
         if day and cutoff > choices[-1]:
             raise HTTPException(422, "截止月超出所选信息日可用范围")
         inputs = dict(

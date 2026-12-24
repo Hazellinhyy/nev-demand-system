@@ -5,6 +5,7 @@ import { ChartNoAxesCombined, FileDown, Save, ArrowUpRight, CarFront } from '@lu
 import { download, post, query } from '../api'
 import { useVehicleSearch } from '../api/market'
 import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
+import { versionTitle } from '../api/terms'
 import { useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
 import LineChart from '../components/LineChart.vue'
@@ -30,7 +31,7 @@ interface Prediction {
   forecast_labels: string[]
   forecast_values: number[]
   observations: Record<string, string | number | null>[]
-  version: string
+  version_key: string
   spec_revision: string
   source_digest: string
   version_digest: string
@@ -225,14 +226,14 @@ function exportFile(ext: 'xlsx' | 'md') {
           <ChartNoAxesCombined :size="16" />{{ compare ? '运行对比' : '开始预测' }}
         </button>
         <RouterLink class="push" :to="{ path: compare ? '/forecast' : '/compare', query: { vehicle } }"
-          >{{ compare ? '单车预测' : '多模型对比' }} →</RouterLink
+          >{{ compare ? '销量预测' : '模型比较' }} →</RouterLink
         >
       </form>
       <p v-if="optionsError" class="error">车型候选加载失败 · {{ optionsError }}</p>
       <p class="muted">
         从最后一段连续月销量起算，至少需要
         {{
-          compare ? '22 个月。过期序列仅做回测' : '8 个月。过期序列可在多模型对比中回测'
+          compare ? '22 个月。过期序列仅做回测' : '8 个月。过期序列可在模型比较中回测'
         }}。预测值为统计估计。
       </p>
     </section>
@@ -268,7 +269,7 @@ function exportFile(ext: 'xlsx' | 'md') {
       <div class="kpis">
         <div class="kpi hero">
           <small>{{ data.energy_type }}</small><b>{{ data.vehicle }}</b
-          ><span>{{ data.maker || data.version }}</span>
+          ><span>{{ data.maker || versionTitle(data.version_key) }}</span>
         </div>
         <div class="kpi">
           <small>连续样本</small><b>{{ data.history_values.length }} 个月</b
@@ -445,10 +446,17 @@ function exportFile(ext: 'xlsx' | 'md') {
       </section>
       <details class="panel">
         <summary>样本明细与能源依据 · {{ data.observations.length }} 条</summary>
-        <p class="muted">
-          {{ data.version }} · 参数版本 {{ data.spec_revision || '—' }} · 销量原文件摘要
-          {{ data.source_digest }} · 版本摘要 {{ data.version_digest?.slice(0, 12) || '—' }}
-        </p>
+        <p class="muted">{{ versionTitle(data.version_key) }} · 销量作为需求的近似观测指标。</p>
+        <details v-if="session.analyst && compare">
+          <summary>实验复现信息</summary>
+          <p>参数版本 · {{ data.spec_revision || '未记录' }}</p>
+          <p>
+            销量来源校验值 · <code>{{ data.source_digest }}</code>
+          </p>
+          <p>
+            市场版本校验值 · <code>{{ data.version_digest }}</code>
+          </p>
+        </details>
         <div class="table-wrap">
           <table>
             <thead>

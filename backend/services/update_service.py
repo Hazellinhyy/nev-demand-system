@@ -50,6 +50,7 @@ def get_update_center_summary() -> Dict[str, Any]:
     # 同时提供原有字段 (items, jobs, gate, parameters) 与前端扩展别名 (snapshots, runs, october, may, autohome)
     oct_info = (
         {
+            "month": oct_snap.get("month"),
             "pass": bool(oct_snap.get("complete")) and len(oct_snap.get("rows", [])) == 629,
             "rows": len(oct_snap.get("rows", [])),
             "pages": len(oct_snap.get("pages", [])),
@@ -59,8 +60,9 @@ def get_update_center_summary() -> Dict[str, Any]:
     )
     may_info = (
         {
-            "model_exact": gate.get("model_equal", 0),
-            "reconciled_match": gate.get("sales_equal", 0),
+            "month": may_snap.get("month"),
+            "model_exact": gate.get("model_equal"),
+            "reconciled_match": gate.get("sales_equal"),
         }
         if may_snap
         else None
@@ -282,7 +284,7 @@ def comparison_file(mode: str) -> tuple[bytes, str]:
     with db_conn() as c:
         _, may = get_verification_pair(c)
     if not may:
-        raise HTTPException(409, "暂无五月样本")
+        raise HTTPException(409, "缺少对照月份的销量样本")
     if mode == "release":
         return (EVIDENCE / "五月84条逐行核验.csv").read_bytes(), "may_review.csv"
     if mode == "model":

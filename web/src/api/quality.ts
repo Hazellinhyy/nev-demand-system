@@ -1,5 +1,14 @@
 export type CoreField = 'month' | 'rank' | 'vehicle' | 'sales' | 'maker' | 'price_range'
-export type IssueKind = 'unclassified' | 'unmatched' | 'pending' | 'unknown' | 'missing' | 'multi_rank'
+export type IssueKind =
+  | 'unclassified'
+  | 'unmatched'
+  | 'pending'
+  | 'unknown'
+  | 'missing'
+  | 'multi_rank'
+  | 'volatility'
+  | 'gap'
+  | 'ambiguous'
 export type ReasonCode = 'early' | 'no_evidence' | 'multiple' | 'unknown' | 'unspecified'
 
 interface ReasonCount {
@@ -8,7 +17,13 @@ interface ReasonCount {
   rows: number
 }
 
-interface EnergyCounts {
+export interface EnergyCounts {
+  total_sales: number
+  matched_sales: number
+  weighted_rate: number | null
+  total_cells: number
+  missing_cells: number
+  missing_rate: number | null
   total_rows: number
   matched_rows: number
   unmatched_rows: number
@@ -33,7 +48,46 @@ interface ImportStage {
   maker_filled_rows: number
 }
 
+interface Completeness {
+  total_cells: number
+  nonempty_cells: number
+  missing_cells: number
+  completeness_rate: number | null
+}
+
+// 格数保留原值，避免少量缺失被两位小数的取整结果掩盖。
+export function fieldCompleteness(data: Completeness | null) {
+  if (data?.completeness_rate == null) return '未评估'
+  if (data.completeness_rate === 100 && data.missing_cells > 0) return '>99.99%'
+  if (data.completeness_rate === 0 && data.nonempty_cells > 0) return '<0.01%'
+  return data.completeness_rate + '%'
+}
+
 export interface QualityBlocks {
+  specs_origin: string
+  raw_fields: Completeness | null
+  continuity: { observed_months: number; expected_months: number; rate: number | null }
+  anomalies: {
+    kind: IssueKind
+    label: string
+    rows: number
+    sales: number
+    impact: string
+    rule: string
+    groups: number | null
+  }[]
+  usability: {
+    total_series: number
+    nev_series: number
+    ambiguous_series: number
+    unique_series: number
+    short_series: number
+    stale_series: number
+    forecast_series: number
+    compare_series: number
+    backtest_only_series: number
+    unclassified_rows: number
+  }
   read_at: string
   last_update_at: string | null
   last_update_failed: boolean
@@ -42,14 +96,10 @@ export interface QualityBlocks {
     missing_months: string[]
     top_vehicles: { vehicle: string; maker: string; rows: number }[]
   }
-  field_quality: {
-    total_cells: number
-    nonempty_cells: number
-    missing_cells: number
+  field_quality: Completeness & {
     missing_rows: number
     missing_by_field: Record<CoreField, number>
     placeholder_maker_rows: number
-    completeness_rate: number | null
   }
   ingestion: { stages: ImportStage[]; unavailable: string[] }
   live_validation: {
@@ -77,6 +127,7 @@ export interface IssueRow {
   energy_type: string
   reason_code: ReasonCode | null
   reason: string
+  issue_note: string
   evidence: string
   included_in_nev: boolean
   missing_fields: CoreField[]

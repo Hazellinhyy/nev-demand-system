@@ -89,9 +89,7 @@ void nextTick(() => firstInput.value?.focus())
         ></label>
       </template>
       <template v-else>
-        <p class="guide">
-          游客可浏览市场与数据质量。注册后成为查看者，可查阅已发布报告。预测需要分析员权限，用户管理仅对管理员开放。
-        </p>
+        <p class="guide">注册后可阅读已发布报告。使用预测工具需由管理员授予分析权限。</p>
         <label
           >用户名<span class="field"
             ><UserRound :size="17" /><input

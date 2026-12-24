@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { fmt } from '../api/view'
-import type { Score } from '../api/research'
+import { researchLabel, type Score } from '../api/research'
 defineProps<{ rows: Score[] }>()
 const percent = (x?: number | null) => (x == null ? '—' : fmt(100 * x, 2) + '%')
 </script>
@@ -23,7 +23,7 @@ const percent = (x?: number | null) => (x == null ? '—' : fmt(100 * x, 2) + '%
       </thead>
       <tbody>
         <tr v-for="row in rows" :key="row.name">
-          <td>{{ row.name }}</td>
+          <td>{{ researchLabel(row.name) }}</td>
           <td>{{ row.count ?? '—' }}</td>
           <td>{{ fmt(row.mae ?? row.MAE) }}</td>
           <td>{{ fmt(row.rmse ?? row.RMSE) }}</td>

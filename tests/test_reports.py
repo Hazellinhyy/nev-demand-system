@@ -194,6 +194,34 @@ def test_permissions_and_filters_apply_before_pagination_and_download(accounts):
     assert client.patch(publish, json={"published": True}, headers=user).status_code == 403
     assert client.patch(publish, json={"published": True}, headers=admin).status_code == 200
     assert client.post(url + "/rerun", headers=viewer).status_code == 403
+    viewer_md, analyst_md = [
+        client.get(url + "/report.md", headers=h).content.decode("utf-8-sig")
+        for h in (viewer, user)
+    ]
+    assert viewer_md.endswith("\n")
+    assert viewer_md == analyst_md.split("\n<details>\n<summary>实验复现信息</summary>")[0]
+    assert comp["input_digest"] in analyst_md
+    assert comp["input_digest"] not in viewer_md and comp["version_digest"] not in viewer_md
+    assert "基准数据集" in viewer_md and "forecast_raw" not in viewer_md
+    assert "## 回测明细" in viewer_md and "## 销量与能源依据" in viewer_md
+    for model in comp["results"]:
+        assert f"| {comp['forecast_labels'][0]} | {model['algorithm']} | 3 | 2.75 |" in viewer_md
+        assert (
+            f"| {comp['history_labels'][-1]} | {comp['history_values'][-1]} | {model['algorithm']} | 3 | 2.75 |"
+            in viewer_md
+        )
+    viewer_book, analyst_book = [
+        load_workbook(BytesIO(client.get(url + "/export.xlsx", headers=h).content))
+        for h in (viewer, user)
+    ]
+    for sheet in ("完整快照", "实验复现信息"):
+        assert sheet not in viewer_book and analyst_book[sheet].sheet_state == "hidden"
+    for sheet in viewer_book:
+        assert comp["input_digest"] not in str(list(sheet.values))
+        assert comp["version_digest"] not in str(list(sheet.values))
+        other_sheet = analyst_book[sheet.title]
+        assert list(sheet.values) == [row[: sheet.max_column] for row in other_sheet.values]
+    assert viewer_book["回测明细"]["E2"].value == 2.75
     for path in paths:
         assert client.get(path, headers=viewer).status_code == 200
     assert client.patch(publish, json={"published": False}, headers=admin).status_code == 200
@@ -263,3 +291,14 @@ def test_research_snapshot_keeps_nested_inputs_and_separate_tables(accounts, kin
     raw = "".join(r[1] for r in list(book["完整快照"].values)[1:])
     assert json.loads(raw)["research"] == result
     assert "2026-10" in client.get(url + "/report.md", headers=h).content.decode("utf-8-sig")
+
+
+def test_unavailable_model_does_not_publish_runtime_errors(accounts, monkeypatch):
+    def unavailable(*args):
+        raise RuntimeError("/private/tmp/upstream.xlsx")
+
+    monkeypatch.setattr(forecasting, "_predict_named", unavailable)
+    comp = compare(accounts["analyst"])
+    assert not comp["best_by_rmse"]
+    assert all(r["status"] == "计算失败，未参与评选" and r["rmse"] is None for r in comp["results"])
+    assert "/private/tmp" not in json.dumps(comp)

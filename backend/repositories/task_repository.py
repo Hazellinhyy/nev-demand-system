@@ -9,8 +9,8 @@ from ..schemas.tasks import task_parameters
 
 TASK_KIND_META: Dict[str, Dict[str, str]] = {
     "research": {
-        "label": "教师档案与补证批次核验",
-        "source": "本地教师原件与已核对公开数据包",
+        "label": "研究档案与补充资料核验",
+        "source": "原始研究档案和已核验的公开资料",
         "impact_scope": "仅研究档案，不更新市场版本",
     },
     "research_fetch": {
@@ -19,44 +19,44 @@ TASK_KIND_META: Dict[str, Dict[str, str]] = {
         "impact_scope": "新建独立研究批次，保留先前版本",
     },
     "both": {
-        "label": "双表联合检查与增量更新",
+        "label": "销量与车型配置更新",
         "source": "鸥维数据销量榜 + 汽车之家配置页",
-        "impact_scope": "ev_snapshots + ah_pages + ah_active + EXTENDED 内存视图",
+        "impact_scope": "销量快照、配置页、有效配置和最新发布版本",
     },
     "next": {
         "label": "最新销量月份检查与入库",
         "source": "鸥维数据乘用车月销量排行榜",
-        "impact_scope": "ev_snapshots + EXTENDED 内存视图",
+        "impact_scope": "销量快照和最新发布版本",
     },
     "verify": {
-        "label": "2026-10 / 2026-05 双月基准重验",
+        "label": "对照月份销量来源核验",
         "source": "鸥维数据乘用车月销量排行榜",
-        "impact_scope": "ev_config 对照快照 + 双月门禁状态",
+        "impact_scope": "对照快照和销量更新条件",
     },
     "specs": {
         "label": "指定/热销车系在售参数采集",
         "source": "汽车之家公开参数配置页",
-        "impact_scope": "ah_pages + ah_active + EXTENDED 能源标注",
+        "impact_scope": "配置页、有效配置和最新发布版本的能源分类",
     },
     "catalog": {
         "label": "汽车之家 A-Z 车系目录同步",
         "source": "汽车之家公开车系目录",
-        "impact_scope": "ah_catalog + ah_meta",
+        "impact_scope": "车系目录与同步记录",
     },
     "sweep": {
         "label": "在售候选车系全目录轮换补采",
         "source": "汽车之家公开参数配置页",
-        "impact_scope": "ah_pages + ah_active + EXTENDED 能源标注",
+        "impact_scope": "配置页、有效配置和最新发布版本的能源分类",
     },
     "full": {
         "label": "全目录与停售历史年款采集核验",
         "source": "汽车之家品牌/在售/停售/配置页",
-        "impact_scope": "data/updates/full/v* + 历史核验报告 + 参数中心投递",
+        "impact_scope": "历史配置、核验报告和配置入库审核",
     },
     "transfer": {
-        "label": "全目录在售配置向参数中心投递",
+        "label": "在售配置入库审核",
         "source": "本地已核验全目录版本包",
-        "impact_scope": "ah_pages + ah_active + EXTENDED 能源标注",
+        "impact_scope": "配置页、有效配置和最新发布版本的能源分类",
     },
 }
 
@@ -129,7 +129,7 @@ def enrich_task_row(row_dict: Dict[str, object]) -> Dict[str, object]:
     meta = TASK_KIND_META.get(
         kind,
         {
-            "label": f"采集任务 ({kind})",
+            "label": "数据采集",
             "source": "公开网页数据源",
             "impact_scope": "增量快照与核验表",
         },

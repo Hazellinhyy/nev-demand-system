@@ -68,7 +68,7 @@ function closeDetails() {
   <section class="panel stack">
     <header class="section-head">
       <h2>在售车系与配置</h2>
-      <RouterLink to="/history">历史年款核验 →</RouterLink>
+      <RouterLink to="/history">历史数据核验 →</RouterLink>
     </header>
     <p v-if="route.query.q && name === route.query.q" id="qualityFilter" class="notice">
       正在核对「{{ name }}」的配置快照。请结合厂商、编号和上市月确认依据。仅查询本地记录，未发起采集。
@@ -87,7 +87,7 @@ function closeDetails() {
         <dd>{{ fmt(autohome.flagged_pages) }} / {{ fmt(stats.issues) }}</dd>
       </div>
       <div>
-        <dt>主表规模</dt>
+        <dt>基准配置规模</dt>
         <dd>{{ fmt(autohome.clean_rows) }} 行 × {{ fmt(autohome.clean_cols) }} 列</dd>
       </div>
     </dl>
@@ -145,8 +145,8 @@ function closeDetails() {
     <header class="section-head">
       <h2>配置快照</h2>
       <div class="toolbar">
-        <button :disabled="busy" @click="exportTable('validated', '主表与已入库参数')">
-          导出主表与已入库参数
+        <button :disabled="busy" @click="exportTable('validated', '基准与已入库配置')">
+          导出基准与已入库配置
         </button>
         <button :disabled="busy" @click="exportTable('captured', '全部抓取参数')">导出全部抓取</button>
       </div>
@@ -171,7 +171,7 @@ function closeDetails() {
               <th>状态</th>
               <th>配置</th>
               <th>入库</th>
-              <th>主表同款</th>
+              <th>基准同款</th>
               <th>异常</th>
               <th>采集时间</th>
               <th>操作</th>
@@ -215,7 +215,10 @@ function closeDetails() {
           </button>
         </div>
         <p class="notice">{{ detail.note }}</p>
-        <p class="muted">SHA-256 · {{ detail.sha256 }}</p>
+        <details>
+          <summary>配置快照校验信息</summary>
+          <code>SHA-256 · {{ detail.sha256 }}</code>
+        </details>
         <p class="error" v-if="problem">{{ problem }}</p>
         <div class="table-wrap">
           <table>
@@ -240,7 +243,7 @@ function closeDetails() {
                         <thead>
                           <tr>
                             <th>字段</th>
-                            <th>主表</th>
+                            <th>基准配置</th>
                             <th>网页</th>
                             <th>判定</th>
                           </tr>

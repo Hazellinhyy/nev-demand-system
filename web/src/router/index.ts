@@ -5,6 +5,8 @@ import {
   BookOpenCheck,
   ChartNoAxesCombined,
   Database,
+  Layers,
+  FileCheck2,
   FileStack,
   Gauge,
   GitCompareArrows,
@@ -24,7 +26,7 @@ export const sections = [
   },
   {
     path: '/analysis',
-    title: '市场分析',
+    title: '市场趋势与车型',
     group: '市场洞察',
     icon: BarChart3,
     component: () => import('../views/Market.vue'),
@@ -39,23 +41,23 @@ export const sections = [
   {
     path: '/forecast',
     title: '销量预测',
-    group: '预测与实验',
+    group: '预测研究',
     icon: ChartNoAxesCombined,
     access: 'analyst',
     component: () => import('../views/Prediction.vue'),
   },
   {
     path: '/compare',
-    title: '多模型对比',
-    group: '预测与实验',
+    title: '模型比较',
+    group: '预测研究',
     icon: GitCompareArrows,
     access: 'analyst',
     component: () => import('../views/Prediction.vue'),
   },
   {
     path: '/research',
-    title: '教师数据与需求预测',
-    group: '预测与实验',
+    title: '专题研究与预测',
+    group: '预测研究',
     icon: BookOpenCheck,
     access: 'analyst',
     component: () => import('../views/Research.vue'),
@@ -63,7 +65,7 @@ export const sections = [
   {
     path: '/reports',
     title: '报告中心',
-    group: '预测与实验',
+    group: '预测研究',
     icon: FileStack,
     access: 'user',
     component: () => import('../views/Reports.vue'),
@@ -71,36 +73,57 @@ export const sections = [
   {
     path: '/datasets',
     title: '数据资产',
-    group: '数据与系统',
+    group: '数据管理',
     icon: Database,
     access: 'analyst',
     component: () => import('../views/Datasets.vue'),
   },
   {
-    path: '/updates',
-    title: '任务与运行监控',
-    group: '数据与系统',
-    icon: Activity,
+    path: '/versions',
+    title: '数据版本管理',
+    group: '数据管理',
+    icon: Layers,
     access: 'admin',
-    component: () => import('../views/Updates.vue'),
+    component: () => import('../views/DataManagement.vue'),
+  },
+  {
+    path: '/governance',
+    title: '数据治理记录',
+    group: '数据管理',
+    icon: FileCheck2,
+    access: 'admin',
+    component: () => import('../views/DataManagement.vue'),
   },
   {
     path: '/history',
-    title: '历史年款核验',
-    group: '数据与系统',
+    title: '历史数据核验',
+    group: '数据管理',
     icon: History,
     access: 'admin',
     component: () => import('../views/Updates.vue'),
   },
   {
+    path: '/updates',
+    title: '任务监控',
+    group: '系统管理',
+    icon: Activity,
+    access: 'admin',
+    component: () => import('../views/Updates.vue'),
+  },
+  {
     path: '/users',
-    title: '用户与权限',
+    title: '用户管理',
     group: '系统管理',
     icon: Users,
     access: 'admin',
     component: () => import('../views/Users.vue'),
   },
 ]
+
+// 分析员在前台管理自己的数据集，管理员在后台审核全部数据资产。权限由各接口独立校验。
+export function inBackOffice(path: string, admin: boolean) {
+  return admin && (path === '/datasets' || sections.some((s) => s.path === path && s.access === 'admin'))
+}
 
 export function allowed(access: unknown) {
   if (!access) return true
@@ -120,6 +143,7 @@ export const router = createRouter({
       meta: { title, group, access },
     })),
     { path: '/overview', redirect: '/' },
+    { path: '/admin', redirect: '/versions' },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

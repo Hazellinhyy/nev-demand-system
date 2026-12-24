@@ -41,6 +41,16 @@ class OverviewResponse(MarketProvenance):
     all_sales_rows: int
     all_energy_matched_rows: int
     all_energy_match_rate: float | None
+    all_sales_start: str | None
+    all_sales_end: str | None
+    spec_rows: int
+    all_sales_volume: int
+    all_energy_matched_sales: int
+    all_energy_weighted_rate: float | None
+    nev_rows: int
+    energy_unmatched_rows: int
+    pending_verify_rows: int
+    energy_unknown_rows: int
     total_sales: int
     vehicle_count: int
     maker_count: int
@@ -98,7 +108,17 @@ class EnergyDistributionResponse(BaseModel):
 
 
 ReasonCode = Literal["early", "no_evidence", "multiple", "unknown", "unspecified"]
-IssueKind = Literal["unclassified", "unmatched", "pending", "unknown", "missing", "multi_rank"]
+IssueKind = Literal[
+    "unclassified",
+    "unmatched",
+    "pending",
+    "unknown",
+    "missing",
+    "multi_rank",
+    "ambiguous",
+    "gap",
+    "volatility",
+]
 CoreField = Literal["month", "rank", "vehicle", "sales", "maker", "price_range"]
 
 
@@ -118,6 +138,12 @@ class EnergyCounts(BaseModel):
     nev_rows: int
     match_rate: float | None
     reasons: list[ReasonCount]
+    total_sales: int
+    matched_sales: int
+    weighted_rate: float | None
+    missing_cells: int
+    total_cells: int
+    missing_rate: float | None
 
 
 class MonthlyCoverage(EnergyCounts):
@@ -136,14 +162,17 @@ class EnergyCoverage(EnergyCounts):
     top_vehicles: list[AffectedSeries]
 
 
-class FieldQuality(BaseModel):
+class RawFields(BaseModel):
     total_cells: int
     nonempty_cells: int
     missing_cells: int
+    completeness_rate: float | None
+
+
+class FieldQuality(RawFields):
     missing_rows: int
     missing_by_field: dict[CoreField, int]
     placeholder_maker_rows: int
-    completeness_rate: float | None
 
 
 class ImportStage(BaseModel):
@@ -180,6 +209,7 @@ class HistoricalScope(BaseModel):
 
 
 class IssueRow(BaseModel):
+    issue_note: str
     month: str
     maker: str
     vehicle: str
@@ -211,7 +241,40 @@ class IssuesResponse(BaseModel):
     items: list[IssueItem]
 
 
+class Continuity(BaseModel):
+    observed_months: int
+    expected_months: int
+    rate: float | None
+
+
+class Anomaly(BaseModel):
+    kind: IssueKind
+    label: str
+    rows: int
+    sales: int
+    impact: str
+    rule: str
+    groups: int | None
+
+
+class ForecastEligibility(BaseModel):
+    total_series: int
+    nev_series: int
+    ambiguous_series: int
+    unique_series: int
+    short_series: int
+    stale_series: int
+    forecast_series: int
+    compare_series: int
+    backtest_only_series: int
+    unclassified_rows: int
+
+
 class DataQualityResponse(BaseModel):
+    continuity: Continuity
+    anomalies: list[Anomaly]
+    raw_fields: RawFields | None
+    usability: ForecastEligibility
     coverage: EnergyCoverage
     field_quality: FieldQuality
     ingestion: Ingestion
@@ -227,6 +290,7 @@ class DataQualityResponse(BaseModel):
     sales_vehicles: int
     sales_makers: int
     spec_rows: int
+    specs_origin: str
     spec_columns_loaded: int
     energy_matched_rows: int
     multi_rank_groups: int
@@ -251,3 +315,42 @@ class DataQualityResponse(BaseModel):
     version_diff: Optional[Dict[str, Any]] = None
     provenance: Optional[Dict[str, Any]] = None
     metric_definitions: Optional[List[Dict[str, str]]] = None
+
+
+class DatasetVersion(MarketProvenance):
+    start: str | None
+    end: str | None
+    sales_rows: int
+    spec_rows: int
+    published_at: str | None
+    accepted_at: str | None
+    source: str
+    spec_revision: str
+
+
+class GovernanceRecord(BaseModel):
+    key: str
+    executed_at: str | None
+    evidence_at: str | None
+    scope: str
+    issue: str
+    checked: int | None
+    corrected: int | None
+    unit: str
+    basis: str
+    result: str
+    source: str
+
+
+class LatestUpdate(BaseModel):
+    kind: str
+    state: str
+    finished: str | None
+
+
+class VersionManagement(BaseModel):
+    versions: list[DatasetVersion]
+    version_diff: dict[str, Any]
+    live_validation: LiveValidation
+    last_task: LatestUpdate | None
+    governance: list[GovernanceRecord]

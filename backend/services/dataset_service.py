@@ -33,9 +33,8 @@ from ..repositories.user_repository import record_audit_log
 from . import market_service as market
 from .research_assets import teacher_catalog
 
-STANDARD_SALES_FIELDS = ["年月", "排名", "车型", "销量", "厂商", "售价（万元）", "车型ID"]
 STANDARD_ALIASES = {
-    "年月": {"年月", "month", "时间", "日期", "year_month"},
+    "年月": {"年月", "月份", "month", "时间", "日期", "year_month"},
     "排名": {"排名", "rank", "序号"},
     "车型": {"车型", "vehicle", "vehicle_model", "车型名称", "车系"},
     "销量": {"销量", "sales", "销售量(辆)", "月销量"},
@@ -73,60 +72,80 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
     return [
         {
             "asset_key": "sales_baseline",
-            "name": sales_path.name,
-            "source_type": "系统基线",
+            "name": "车型月度销量",
+            "unit": "条",
+            "source_type": "基准数据集",
             "file_type": sales_path.suffix.lower() or ".xlsx",
             "version": f"baseline-{base_end}",
             "updated_at": sales_mtime,
             "size_bytes": sales_size,
             "row_count": int(len(raw_df)),
             "time_range": f"{base_start} ~ {base_end} ({raw_df.month.nunique()} 个月)",
-            "status": "正式基线数据源（只读保护）",
+            "status": "已发布",
             "sha256": sales_sha,
-            "usage_scope": "直接驱动 baseline 与 extended 版本的历史月度销量序列",
+            "usage_scope": "市场分析与预测。原始统计口径未确认",
         },
         {
             "asset_key": "specs_baseline",
-            "name": specs_path.name,
-            "source_type": "系统基线",
+            "name": "车辆配置参数",
+            "unit": "款",
+            "source_type": "基准数据集",
             "file_type": specs_path.suffix.lower() or ".csv",
             "version": f"clean-{len(specs_df)}",
             "updated_at": specs_mtime,
             "size_bytes": specs_size,
             "row_count": int(len(specs_df)),
-            "time_range": "按参数主表各配置的上市时间生效",
-            "status": "正式参数主表（只读保护）",
+            "time_range": "按配置上市时间生效",
+            "status": "已发布",
             "sha256": specs_sha,
-            "usage_scope": "提供车型能源类型、厂商与上市时间线基线证据",
+            "usage_scope": "用于识别车系的能源类型、厂商与上市时间",
         },
         {
             "asset_key": "web_incremental_bundle",
-            "name": f"鸥维月度增量 ({added_rows} 行) + 汽车之家在售增量 ({approved_specs} 款)",
-            "source_type": "网页采集",
+            "name": "鸥维月度销量",
+            "unit": "条",
+            "source_type": "新增采集数据",
             "file_type": ".sqlite+json",
-            "version": f"extended-{ext_end} · spec-{spec_rev}",
-            "updated_at": sales_mtime,
-            "size_bytes": 0,
-            "row_count": int(added_rows + approved_specs),
+            "version": f"extended-{ext_end}",
+            "updated_at": None,
+            "size_bytes": None,
+            "row_count": added_rows,
             "time_range": f"{extended.added_months[0]} ~ {ext_end}"
             if extended.added_months
             else "无新增销量月份",
-            "status": "自动校验入库（与基线物理隔离）",
+            "status": "已发布" if added_rows else "暂无数据",
             "sha256": extended.version_digest,
-            "usage_scope": "仅在 X-NEV-Version: extended 下与基线动态合并参与分析与预测",
+            "usage_scope": "最新发布版本的月度销量补充数据",
+        },
+        {
+            "asset_key": "active_specs",
+            "name": "汽车之家在售配置",
+            "unit": "款",
+            "source_type": "新增采集数据",
+            "file_type": ".sqlite",
+            "version": spec_rev,
+            "updated_at": None,
+            "size_bytes": None,
+            "row_count": approved_specs,
+            "time_range": "按配置上市时间生效",
+            "status": "已发布" if approved_specs else "暂无数据",
+            "sha256": extended.spec_digest,
+            "usage_scope": "用于补充在售车型的配置资料",
         },
     ]
 
 
 def _inspect_dataframe(frame: pd.DataFrame, status: str) -> Tuple[str, Dict[str, Any]]:
+    frame = frame.replace(r"^\s*$", pd.NA, regex=True)
     col_names = [str(c).strip() for c in frame.columns]
-    col_lower_map = {c.lower(): c for c in col_names}
+    col_lower_map = {str(c).strip().lower(): c for c in frame.columns}
 
     # 提取时间范围（若存在月份/日期列）
     time_range = "未包含时间列"
-    for candidate in ("month", "年月", "时间", "日期", "year_month"):
+    for candidate in ("month", "年月", "月份", "时间", "日期", "year_month"):
         actual_col = col_lower_map.get(candidate.lower())
-        if actual_col and not frame.empty:
+        if actual_col:
+            time_range = "暂无日期数据"
             vals = frame[actual_col].dropna().astype(str).str.strip().loc[lambda s: s != ""]
             if not vals.empty:
                 sorted_vals = sorted(vals.tolist())
@@ -134,11 +153,11 @@ def _inspect_dataframe(frame: pd.DataFrame, status: str) -> Tuple[str, Dict[str,
                 break
 
     total_cells = int(frame.shape[0] * frame.shape[1]) if not frame.empty else 0
-    missing_cells = int(frame.isna().sum().sum()) if not frame.empty else 0
-    non_null_rate = (
-        round((total_cells - missing_cells) / total_cells * 100.0, 2) if total_cells > 0 else 100.0
-    )
-    duplicate_rows = int(frame.duplicated().sum()) if not frame.empty else 0
+    missing_cells = int(frame.isna().sum().sum()) if total_cells else None
+    non_null_rate = None
+    if missing_cells is not None:
+        non_null_rate = (total_cells - missing_cells) / total_cells * 100.0
+    duplicate_rows = int(frame.duplicated().sum()) if total_cells else None
 
     matched_std: List[str] = []
     missing_std: List[str] = []
@@ -152,14 +171,14 @@ def _inspect_dataframe(frame: pd.DataFrame, status: str) -> Tuple[str, Dict[str,
     field_mapping_ready = len(missing_std) == 0
     if status == "已审核通过":
         switch_status = (
-            "已通过文件登记审核；字段可映射，仍需管理员执行正式数据源切换审批（当前未覆盖基线）"
+            "已通过登记审核，基础销量字段已匹配。仅供归档核验"
             if field_mapping_ready
-            else "已通过文件登记审核；缺少标准销量字段，仅作归档参考，不可切换为建模源"
+            else "已通过登记审核，部分销量字段缺失。仅供归档核验"
         )
     elif status == "审核未通过":
         switch_status = "已驳回，禁止进入分析或建模流程"
     else:
-        switch_status = "待管理员审核登记（未进入训练集，不覆盖系统基线）"
+        switch_status = "待管理员审核登记，尚未用于模型训练"
 
     report = {
         "non_null_rate": non_null_rate,
@@ -189,7 +208,7 @@ def _read_stored_dataset_frame(target: Path, suffix: str) -> Tuple[pd.DataFrame,
 
 def _usage_scope(source_type: str) -> str:
     if source_type in LABELS.values():
-        return "审核通过后可在研究页按文件摘要单独选择，不覆盖正式销量和教师原件"
+        return "审核通过后，可在专题研究与预测中按档案编号选择。不影响市场销量和基准研究样本"
     return USAGE_SCOPE_TEXT
 
 
@@ -205,7 +224,7 @@ def get_datasets_list(user: dict) -> Dict[str, object]:
         "system_assets": build_system_assets_catalog() + teacher_catalog(),
         "active_sources": [get_sales_file().name, get_specs_file().name],
         "source_categories": SOURCE_CATEGORIES,
-        "note": "普通上传文件只用于归档与核验。教师模板审核通过后可在研究页选择，不覆盖正式销量。",
+        "note": "上传数据独立归档。研究资料通过审核后可在专题研究与预测中选择。",
     }
 
 
@@ -231,6 +250,8 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
     encoding_label = "UTF-8 / UTF-8-SIG" if suffix == ".csv" else "XLSX (OOXML)"
     time_range = "未包含时间列"
     research = None
+    quality_report = None
+    sha_val = row["sha256"] or "未知"
     if stored_path.is_file():
         try:
             if row["source_type"] in LABELS.values():
@@ -241,24 +262,22 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
                 time_range, quality_report = _inspect_dataframe(frame, str(row["status"]))
             sha_val = row["sha256"] or hashlib.sha256(stored_path.read_bytes()).hexdigest()
         except Exception:
-            sha_val = row["sha256"] or "未知"
-            quality_report = {
-                "non_null_rate": 100.0,
-                "missing_cells": 0,
-                "duplicate_rows": 0,
-                "column_count": len(cols_meta),
-                "sample_rows_checked": int(row["row_count"] or 0),
-                "field_mapping_ready": False,
-                "matched_standard_fields": [],
-                "missing_standard_fields": STANDARD_SALES_FIELDS[:6],
-                "switch_approval_status": "归档文件读取受限，不可切换为正式分析源",
-            }
-    else:
-        sha_val = row["sha256"] or "未知"
-        empty_df = pd.DataFrame(columns=cols_meta)
-        _, quality_report = _inspect_dataframe(empty_df, str(row["status"]))
-        quality_report["sample_rows_checked"] = int(row["row_count"] or 0)
-
+            # CSV、压缩容器和工作表读取异常均不应产生质量分数。
+            research = None
+            quality_report = None
+    if quality_report is None and not research:
+        time_range = "未评估"
+        quality_report = {
+            "non_null_rate": None,
+            "missing_cells": None,
+            "duplicate_rows": None,
+            "column_count": len(cols_meta),
+            "sample_rows_checked": 0,
+            "field_mapping_ready": False,
+            "matched_standard_fields": [],
+            "missing_standard_fields": [],
+            "switch_approval_status": "无法读取归档资料，暂未评估数据质量",
+        }
     source_type = str(row["source_type"] or "上传归档")
     if research:
         if research["sha256"] != sha_val:
@@ -271,12 +290,16 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
         _, quality_report = _inspect_dataframe(frame, str(row["status"]))
         quality_report.update(
             field_mapping_ready=True,
-            matched_standard_fields=cols_meta,
+            matched_standard_fields=(
+                ["销量实绩", "预测结果", "精度评价", "特征来源", "模型参数"]
+                if research["kind"] == "rolling"
+                else ["装车量", "市场规模", "动力结构", "平均容量"]
+            ),
             missing_standard_fields=[],
             switch_approval_status="独立研究模板，审核后可手动选择",
         )
     elif source_type in LABELS.values():
-        raise HTTPException(409, "教师归档无法复核，请检查原件")
+        raise HTTPException(409, "研究资料无法复核，请检查档案")
     return {
         "id": int(row["id"]),
         "original_name": str(row["original_name"]),
@@ -313,7 +336,7 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
     try:
         teacher = inspect_template(content) if suffix == ".xlsx" else None
     except Exception as exc:
-        raise HTTPException(400, f"模板校验失败：{str(exc)[:160]}") from exc
+        raise HTTPException(400, "模板校验失败，请核对数据类型、月份和统计口径") from exc
     stored = f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{secrets.token_hex(4)}{suffix}"
     upload_dir = get_upload_dir()
     upload_dir.mkdir(parents=True, exist_ok=True)
@@ -338,7 +361,7 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
         status = "待审核"
     except Exception as exc:
         target.unlink(missing_ok=True)
-        raise HTTPException(400, f"文件读取失败：{str(exc)[:180]}")
+        raise HTTPException(400, "文件读取失败，请检查数据格式和编码") from exc
 
     uploaded_at = datetime.now(timezone.utc).isoformat()
     source_type = LABELS[teacher["kind"]] if teacher else "上传归档"
@@ -412,7 +435,7 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
 def review_dataset_item(dataset_id: int, payload: dict, user: dict) -> Dict[str, object]:
     decision = payload.get("decision") or payload.get("action")
     if decision not in {"approve", "reject"}:
-        raise HTTPException(400, "decision 只能是 approve 或 reject")
+        raise HTTPException(400, "请选择通过审核或驳回")
     status = "已审核通过" if decision == "approve" else "审核未通过"
     reviewed_at = datetime.now(timezone.utc).isoformat()
     with db_conn() as conn:
@@ -434,7 +457,9 @@ def review_dataset_item(dataset_id: int, payload: dict, user: dict) -> Dict[str,
         "id": dataset_id,
         "status": status,
         "source_type": row["source_type"] or "上传归档",
-        "note": "审核通过仅表示文件登记审核完成；当前版本仍需字段映射后才能切换为正式分析数据源。",
+        "note": _usage_scope(row["source_type"])
+        if decision == "approve"
+        else "该档案未通过审核，不能用于研究",
     }
 
 

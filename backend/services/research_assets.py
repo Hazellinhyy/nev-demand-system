@@ -31,10 +31,10 @@ from .update_worker import LOCK
 
 def _read(path: Path, digest: str) -> bytes:
     if not path.is_file() or path.is_symlink():
-        raise HTTPException(409, f"研究附件缺失或路径无效 {path.name}")
+        raise HTTPException(409, "研究资料缺失，请联系管理员恢复归档")
     blob = path.read_bytes()
     if sha256(blob).hexdigest() != digest:
-        raise HTTPException(409, f"研究附件摘要不匹配 {path.name}")
+        raise HTTPException(409, "研究资料校验未通过，请联系管理员")
     return blob
 
 
@@ -59,7 +59,7 @@ def builtin_books() -> list[tuple[str, dict]]:
         or any(not b for _, b in books)
         or {b.get("vehicle") for _, b in books} != set(MAKERS) | {None}
     ):
-        raise HTTPException(409, "请恢复四车和电池月报的完整原件")
+        raise HTTPException(409, "请恢复四车销量和电池月报的完整研究资料")
     return books
 
 
@@ -71,8 +71,11 @@ def teacher_catalog() -> list[dict]:
             result.append(
                 dict(
                     asset_key="teacher_" + book["sha256"][:12],
-                    name=name,
-                    source_type=LABELS[book["kind"]],
+                    name=book["vehicle"] + "月度销量"
+                    if book["kind"] == "rolling"
+                    else "全国动力电池月报",
+                    source_type="专题研究档案",
+                    unit="个月",
                     file_type=".xlsx",
                     version=book["sha256"][:12],
                     updated_at=datetime.fromtimestamp(path.stat().st_mtime)
@@ -81,9 +84,9 @@ def teacher_catalog() -> list[dict]:
                     size_bytes=path.stat().st_size,
                     row_count=len(book["rows"]),
                     time_range=book["time_range"],
-                    status="教师只读对照",
+                    status="研究对照",
                     sha256=book["sha256"],
-                    usage_scope="仅用于独立研究，不覆盖销售主表",
+                    usage_scope="仅供研究使用，销量实绩与预测值分开统计",
                 )
             )
     except (HTTPException, OSError, ValueError):
@@ -92,7 +95,7 @@ def teacher_catalog() -> list[dict]:
     return result
 
 
-def books_for(user: dict) -> list[dict]:
+def books_for(user: dict, *, include_id: bool = False) -> list[dict]:
     books = [dict(b, name=name, key=b["sha256"], builtin=True) for name, b in builtin_books()]
     rows = repo.approved_books(tuple(LABELS.values()))
     for r in rows:
@@ -106,6 +109,8 @@ def books_for(user: dict) -> list[dict]:
             continue
         if book:
             books.append(dict(book, name=r["original_name"], key=r["sha256"], builtin=False))
+            if include_id:
+                books[-1]["archive_id"] = r["id"]
     return books
 
 
@@ -141,7 +146,7 @@ def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
                 "research",
                 user["username"],
                 now(),
-                message="校验五份原件与月报补证",
+                message="核验研究资料与行业月报",
                 parent_task_id=parent_task_id,
             )
         try:
@@ -149,14 +154,14 @@ def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
             _, obj = _seed()
             validate_entries(obj)
             if not books:
-                raise ValueError("缺少教师原件")
+                raise ValueError("缺少研究资料")
             with db_conn() as c:
                 update_task_progress(c, run, "核验统计口径与来源", "建立独立月报快照")
             with db_conn() as c:
                 payload = json.dumps(obj, ensure_ascii=False, sort_keys=True, allow_nan=False)
                 digest = sha256(payload.encode()).hexdigest()
                 rid, inserted = repo.archive(c, digest, now(), user["username"], run, payload)
-                msg = f"补证批次 #{rid}，{len(obj['items'])} 条，" + (
+                msg = f"补充资料批次 #{rid}，{len(obj['items'])} 条，" + (
                     "新归档" if inserted else "复用已有版本"
                 )
                 finish_task_run(c, run, "完成", msg, now())
@@ -173,8 +178,15 @@ def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
             return dict(id=run, release_id=rid, message=msg, inserted=bool(inserted))
         except Exception as ex:
             with db_conn() as c:
-                finish_task_run(c, run, "失败", str(ex)[:300], now(), error_detail=str(ex)[:300])
-            raise HTTPException(409, "补证校验未通过，已保留上一版。" + str(ex)[:180]) from ex
+                finish_task_run(
+                    c,
+                    run,
+                    "失败",
+                    "补充资料校验未通过，已保留上一版。",
+                    now(),
+                    error_detail=str(ex)[:300],
+                )
+            raise HTTPException(409, "补充资料校验未通过，已保留上一版。") from ex
     finally:
         LOCK.release()
 
@@ -405,7 +417,7 @@ def vehicle_ranges(cutoff: str, snapshot: MarketSnapshot) -> list[dict]:
         "sha256"
     ]
     if cached_sha256(path) != expected:
-        raise HTTPException(409, "配置文件摘要异常")
+        raise HTTPException(409, "车型配置数据校验未通过")
     configs = _configurations(path, expected)
     frame = snapshot.sales
     data = frame.loc[frame.month.dt.strftime("%Y-%m") <= cutoff]
@@ -494,8 +506,12 @@ def fetch_release(
             return dict(id=run, release_id=rid, message=msg, items=additions)
         except Exception as exc:
             with db_conn() as c:
-                finish_task_run(c, run, "失败", str(exc)[:220], now(), error_detail=str(exc)[:220])
-            raise HTTPException(409, "补采失败，保留原批次。" + str(exc)[:160]) from exc
+                finish_task_run(
+                    c, run, "失败", "补采失败，已保留原批次。", now(), error_detail=str(exc)[:220]
+                )
+            raise HTTPException(
+                409, "补采失败，已保留原批次。请核对月报链接、月份和统计口径。"
+            ) from exc
     finally:
         LOCK.release()
 

@@ -30,6 +30,7 @@ interface Workbook {
   name: string
   sheets: string[]
   builtin: boolean
+  archive_id?: number
   count: number
   time_range: string
   cutoff: string
@@ -73,6 +74,7 @@ export interface Overview {
   releases: { id: number; created: string; actor: string }[]
   supplement_count: number
   version: string
+  version_key: string
   checked: string
 }
 
@@ -87,7 +89,7 @@ export interface Score {
   wape?: Value
   mase?: Value
   bias?: Value
-  // 教师工作簿保留原始列名。
+  // 对照指标沿用原始列名。
   MAE?: Value
   RMSE?: Value
   sMAPE?: Value
@@ -144,3 +146,19 @@ export interface Release {
   message: string
   release_id: number
 }
+
+// 旧实验保留保存时的字段和指标，仅在展示时转换为业务名称。
+const terms: Record<string, string> = {
+  教师阶段一: '对照销量预测',
+  教师阶段二: '对照修正预测',
+  旧基准: '基准模型',
+  '阶段一 · 销量回归': '销量回归',
+  '阶段二 · 特征修正': '特征修正',
+  项目实绩: '市场实绩',
+  price_level_median_wan: '价格中位数（万元）',
+  attention_score: '关注度',
+  review_signal: '评价信号',
+  launch_refit_event: '上市或改款',
+  policy: '政策',
+}
+export const researchLabel = (value: string) => terms[value] ?? value

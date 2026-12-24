@@ -10,7 +10,7 @@ import numpy as np
 
 from .teacher_books import month_at
 
-STAGES = ("上月值", "上年同月", "近三月均值", "阶段一 · 销量回归", "阶段二 · 特征修正")
+STAGES = ("上月值", "上年同月", "近三月均值", "销量回归", "特征修正")
 POWER = ("上月值", "上年同月", "近三月均值", "近十二月阻尼趋势")
 RESEARCH_ALGORITHMS = [
     dict(
@@ -200,8 +200,8 @@ def rolling_analysis(data: dict) -> dict:
     later = [
         dict(name=label, **score(series[n:], key))
         for key, label in (
-            ("teacher_one", "教师阶段一"),
-            ("teacher_two", "教师阶段二"),
+            ("teacher_one", "对照销量预测"),
+            ("teacher_two", "对照修正预测"),
             ("stage_one", STAGES[-2]),
             ("stage_two", STAGES[-1]),
         )
@@ -225,7 +225,7 @@ def rolling_analysis(data: dict) -> dict:
         reference=book["reference"],
         events=data["events"],
         checks=data["checks"],
-        protocol="按观测月扩展训练，1/3/6 月完整路径逐步计分。外部特征滞后，缺少快照不修正。教师原值单独展示，系统使用独立岭回归，非教师模型的精确复刻。销量是需求近似值，四车样本不能代表全国。",
+        protocol="按观测月扩展训练，1/3/6 月完整路径逐步计分。外部特征滞后，缺少快照不修正。对照预测单独展示，销量回归和特征修正使用独立拟合的岭回归。销量是需求近似值，四车样本不能代表全国。",
     )
 
 

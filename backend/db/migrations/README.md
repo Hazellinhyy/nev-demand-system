@@ -1,52 +1,25 @@
-# SQLite 增量数据库迁移说明 (`backend/db/migrations/`)
+# SQLite 增量迁移
 
-## 1. 设计目标与铁律
+使用 `python start.py check` 检查当前环境。存在待执行的迁移时，启动器会在升级已有库前创建 `pre_migration` 备份。演示库与开发库请明确传入对应的 `--profile`。升级前后应核对用户、历史实验和上传附件。备份、校验、演练及正式恢复见[运维说明](../../../docs/本机部署与备份恢复.md)。
 
-1. **禁止删除或重建业务表与记录 ID**：所有迁移只允许 `CREATE TABLE IF NOT EXISTS`、`CREATE INDEX IF NOT EXISTS`、`ALTER TABLE ... ADD COLUMN` 及非破坏性数据修正，严禁 `DROP TABLE` 或截断 `users`、`sessions`、`datasets`、`forecast_runs`、`ev_snapshots`、`ev_runs`、`ev_config`、`ah_catalog`、`ah_pages`、`ah_active`、`ah_meta`。
-2. **版本追踪表 (`schema_migrations`)**：
-   - `version` (`TEXT PRIMARY KEY`)：4 位序号（如 `0001`、`0002`）
-   - `name` (`TEXT NOT NULL`)：迁移脚本文件名
-   - `checksum` (`TEXT NOT NULL`)：迁移脚本 SHA256 摘要
-   - `applied_at` (`TEXT NOT NULL`)：UTC ISO-8601 执行时间
-3. **原子性与幂等重试**：
-   - 每个迁移脚本在独立的 `BEGIN IMMEDIATE` 事务中执行；若中途异常则整批回滚，不会留下半迁移状态。
-   - 迁移执行器 (`backend/db/migrator.py`) 会对 `ALTER TABLE <table> ADD COLUMN <col> ...` 自动检查 `PRAGMA table_info(<table>)`，对已存在该列的旧库自动跳过，保证从任意阶段旧库升级或中断重试均 100% 幂等。
-
-## 2. 迁移脚本清单
+## 迁移顺序
 
 | 版本号 | 脚本文件 | 说明 |
 |---|---|---|
-| `0001` | `0001_initial_schema.sql` | 初始 10 张业务与采集表基线（`users`、`sessions`、`datasets`、`forecast_runs`、`ev_snapshots`、`ev_runs`、`ev_config`、`ah_catalog`、`ah_pages`、`ah_active`、`ah_meta`） |
+| `0001` | `0001_initial_schema.sql` | 初始 11 张业务与采集表基线（`users`、`sessions`、`datasets`、`forecast_runs`、`ev_snapshots`、`ev_runs`、`ev_config`、`ah_catalog`、`ah_pages`、`ah_active`、`ah_meta`） |
 | `0002` | `0002_add_audit_log.sql` | 新增持久化操作审计表 `audit_logs` 及时间倒序索引 |
 | `0003` | `0003_add_dataset_digest.sql` | 为 `datasets` 表补齐 `sha256`、`source_type`、`columns_json`、`reviewed_by`、`reviewed_at` |
-| `0004` | `0004_add_version_and_task_metadata.sql` | 为 `forecast_runs` 补齐 `data_version`、`spec_revision`、`config_json`；为 `ev_runs` 补齐 `progress_step`、`result_summary`、`error_detail` |
+| `0004` | `0004_add_version_and_task_metadata.sql` | 为 `forecast_runs` 补齐 `data_version`、`spec_revision`、`config_json`，为 `ev_runs` 补齐 `progress_step`、`result_summary`、`error_detail` |
 | `0005` | `0005_research.sql` | `research_releases` 保存独立补证批次，`research_sources` 保存补采任务原参数，增加上传者与摘要的联合索引 |
 
-## 3. 备份、迁移与恢复步骤
+## 维护规则
 
-本地用户请按[运维说明](../../../docs/本机部署与备份恢复.md)停服后执行 `start.py backup`、`verify`、`drill` 和 `restore`。新版备份含数据库、上传归档、更新目录与研究附件。以下为开发调用示例，恢复示例仅在隔离库使用。
+[迁移器](../migrator.py)按文件名顺序读取四位版本号的 SQL。每个新版本单独使用 `BEGIN IMMEDIATE`，SQL 和版本记录一起提交。某个版本出错会回滚该版本，已经提交的较早版本仍保留。迁移前请关闭其他写入进程。
 
-### 3.1 备份数据库与上传归档
-```python
-from backend.db.migrator import create_backup_bundle
+`schema_migrations` 保存版本号、文件名、SHA-256 和 UTC 应用时间。执行器按版本跳过已经登记的脚本。后续变更请递增版本号并新增 SQL 文件，保留已发布脚本、业务表、用户数据及原记录编号。旧库已经存在同名字段时，执行器用 `PRAGMA table_info` 检查后跳过对应的新增列语句。兼容处理包括补齐用户启用标记、历史实验状态和将旧角色 `user` 映射为 `viewer`。
 
-manifest = create_backup_bundle()
-print(manifest["bundle_dir"], manifest["db_sha256"], manifest["table_counts"])
-```
+在项目根目录的虚拟环境中运行以下用例，使用临时数据库检查升级、重复迁移和恢复后的报告。
 
-### 3.2 执行增量迁移并核验记录守恒
-```python
-from backend.db.migrator import run_migrations, get_migration_status
-
-applied = run_migrations()
-status = get_migration_status()
-print("Applied:", applied, "Current version:", status["current_version"])
-```
-
-### 3.3 从备份包恢复并验证
-```python
-from backend.db.migrator import restore_backup_bundle
-
-restored = restore_backup_bundle(manifest["bundle_dir"])
-print("Restored:", restored)
+```sh
+python -m pytest -q tests/test_application.py tests/test_deployment.py tests/test_research_restore.py
 ```

@@ -1,6 +1,6 @@
 # API 兼容性与权限清单
 
-2026-12-23 在隔离 SQLite 库上加载 `backend.main.app`，按实际 `/openapi.json` 的方法与路径去重，并核对注册路由上的权限依赖。共 58 个业务路径、60 个业务操作。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
+接口清单覆盖 58 个业务路径、60 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
 
 ## 访问范围
 
@@ -129,4 +129,4 @@ Vue 的 `#` 片段由浏览器解析。旧版对比页 `/legacy#compare` 可跳�
 | `GET` | `/api/update-center/six-models.csv` | 管理 | 无 | `six_models.csv`，六车型逐月核验 | 任务与运行监控 |
 | `GET` | `/api/update-center/audited-sales.csv` | 管理 | 无 | `audited_sales.csv`，销量复核明细 | 任务与运行监控 |
 
-业务路由主要位于 `backend/api/routers/`。更新中心还有部分直接注册在 `backend/update_center.py`、`backend/spec_center.py` 和 `backend/full_api.py`。维护清单时应同时检查应用工厂、静态挂载、路由权限依赖和数据行访问范围，避免只扫描单个入口模块。
+业务路由位于 [backend/api/routers](../backend/api/routers/)，由[应用工厂](../backend/app.py)装配。维护清单时应同时检查应用工厂、静态挂载、路由权限依赖和数据行访问范围，避免只扫描单个入口模块。

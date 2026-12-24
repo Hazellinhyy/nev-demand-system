@@ -15,99 +15,149 @@ type Mode = 'rolling' | 'battery'
 const session = useSession()
 const mode = ref<Mode>('rolling')
 const battery = computed(() => mode.value === 'battery')
-const release = ref<number|null>(null)
+const release = ref<number | null>(null)
 const archive = shallowRef<Overview>()
 const selected = ref('')
-const available = computed(() => archive.value?.books.filter(b => b.kind === mode.value) || [])
-const book = computed(() => available.value.find(b => b.key === selected.value))
-const opts = reactive({ gate:0.25, cutoff:'', change:0, horizon:6, method:3 })
-const informationDay=ref('')
-const cutoffs=computed(() => {
-  const b=book.value
+const available = computed(() => archive.value?.books.filter((b) => b.kind === mode.value) || [])
+const book = computed(() => available.value.find((b) => b.key === selected.value))
+const opts = reactive({ gate: 0.25, cutoff: '', change: 0, horizon: 6, method: 3 })
+const informationDay = ref('')
+const cutoffs = computed(() => {
+  const b = book.value
   if (b?.kind !== 'battery') return []
-  const blocked = informationDay.value && b.months.find(m => m.available > informationDay.value)
-  return b.cutoffs.filter(m => !blocked || m<blocked.month)
+  const blocked = informationDay.value && b.months.find((m) => m.available > informationDay.value)
+  return b.cutoffs.filter((m) => !blocked || m < blocked.month)
 })
-const fetchForm = reactive({ domain:'battery', month:'', url:'' })
+const fetchForm = reactive({ domain: 'battery', month: '', url: '' })
 const result = shallowRef<Result>()
 const group = ref(0)
 const busy = ref(false)
 const error = ref('')
 const rows = computed(() => result.value?.series || [])
-const maxRange = computed(() => Math.max(0.001,...(result.value?.vehicles || []).map(v=>v.high || 0)))
-const liftCount = computed(() => result.value?.details.filter(r => {
-  const one = r['阶段一 · 销量回归']
-  const two = r['阶段二 · 特征修正']
-  return typeof one === 'number' && typeof two === 'number' && Math.abs(one - two) > 1e-6
-}).length)
+const maxRange = computed(() =>
+  Math.max(0.001, ...(result.value?.vehicles || []).map((v) => v.high || 0)),
+)
+const liftCount = computed(
+  () =>
+    result.value?.details.filter((r) => {
+      const one = r['阶段一 · 销量回归']
+      const two = r['阶段二 · 特征修正']
+      return typeof one === 'number' && typeof two === 'number' && Math.abs(one - two) > 1e-6
+    }).length,
+)
 const series = computed(() => {
   const fields = battery.value
-    ? [['actual','实绩'],['forecast','全国装车预测']] as const
-    : [['actual','实绩'],['stage_one','系统阶段一'],['stage_two','系统阶段二'],['teacher_one','教师阶段一'],['teacher_two','教师阶段二']] as const
-  return fields.map(([key, name],i) => ({ name, values:rows.value.map(r => r[key] ?? null), dash: i >= 3 || (battery.value && i===1) }))
+    ? ([
+        ['actual', '实绩'],
+        ['forecast', '全国装车预测'],
+      ] as const)
+    : ([
+        ['actual', '实绩'],
+        ['stage_one', '系统阶段一'],
+        ['stage_two', '系统阶段二'],
+        ['teacher_one', '教师阶段一'],
+        ['teacher_two', '教师阶段二'],
+      ] as const)
+  return fields.map(([key, name], i) => ({
+    name,
+    values: rows.value.map((r) => r[key] ?? null),
+    dash: i >= 3 || (battery.value && i === 1),
+  }))
 })
-const scoreRows = computed(() => result.value?.scores.filter(s => s.horizon === group.value) || [])
-const points = computed(() => result.value?.details.filter(s => !group.value || s.horizon === group.value) || [])
-const unit = computed(() => battery.value ? 'GWh' : '辆')
+const scoreRows = computed(() => result.value?.scores.filter((s) => s.horizon === group.value) || [])
+const points = computed(
+  () => result.value?.details.filter((s) => !group.value || s.horizon === group.value) || [],
+)
+const unit = computed(() => (battery.value ? 'GWh' : '辆'))
 const safe = (url: string | null): url is string => !!url && /^https?:\/\/[^/\s]+/i.test(url)
-const currentVersion = computed(() => (archive.value?.digest || '').slice(0,12))
-const prediction = (value: number | string) => typeof value === 'number' ? fmt(value) : '—'
+const currentVersion = computed(() => (archive.value?.digest || '').slice(0, 12))
+const prediction = (value: number | string) => (typeof value === 'number' ? fmt(value) : '—')
 let seq = 0
 const controller = new AbortController()
-onScopeDispose(() => { seq++; controller.abort() })
-async function runTask(action: (id:number) => Promise<void>) {
+onScopeDispose(() => {
+  seq++
+  controller.abort()
+})
+async function runTask(action: (id: number) => Promise<void>) {
   const id = ++seq
   busy.value = true
   error.value = ''
-  try { await action(id) }
-  catch (e) { if (id === seq) error.value = message(e) }
-  finally { if (id === seq) busy.value = false }
+  try {
+    await action(id)
+  } catch (e) {
+    if (id === seq) error.value = message(e)
+  } finally {
+    if (id === seq) busy.value = false
+  }
 }
-async function load(id:number) {
+async function load(id: number) {
   result.value = undefined
   archive.value = undefined
-  const data = await api<Overview>('/api/research/overview' + query({ release_id: release.value }), { signal: controller.signal })
+  const data = await api<Overview>('/api/research/overview' + query({ release_id: release.value }), {
+    signal: controller.signal,
+  })
   if (id !== seq) return
   archive.value = data
   if (!book.value) selected.value = available.value[0]?.key || ''
 }
-function reload() { return runTask(load) }
-function switchTab(key:Mode) {
+function reload() {
+  return runTask(load)
+}
+function switchTab(key: Mode) {
   mode.value = key
   selected.value = available.value[0]?.key || ''
   error.value = ''
 }
-watch(book, b => {
-  if (b?.kind === 'battery') opts.cutoff = cutoffs.value.at(-1) || ''
-  result.value = undefined
-}, {flush:'sync'})
-watch(opts, () => { result.value = undefined }, {flush:'sync'})
+watch(
+  book,
+  (b) => {
+    if (b?.kind === 'battery') opts.cutoff = cutoffs.value.at(-1) || ''
+    result.value = undefined
+  },
+  { flush: 'sync' },
+)
+watch(
+  opts,
+  () => {
+    result.value = undefined
+  },
+  { flush: 'sync' },
+)
 watch(informationDay, () => {
-  opts.cutoff=cutoffs.value.at(-1) || ''
-  result.value=undefined
+  opts.cutoff = cutoffs.value.at(-1) || ''
+  result.value = undefined
 })
 onMounted(reload)
-function calculate(save:boolean) {
-  return runTask(async id => {
+function calculate(save: boolean) {
+  return runTask(async (id) => {
     const { gate, ...power } = opts
-    const response = await post<Result>('/api/research/'+mode.value, {
-      book:selected.value, release_id:release.value, save, ...(battery.value ? {...power,information_date:informationDay.value||null} : {gate})
+    const response = await post<Result>('/api/research/' + mode.value, {
+      book: selected.value,
+      release_id: release.value,
+      save,
+      ...(battery.value ? { ...power, information_date: informationDay.value || null } : { gate }),
     })
     if (id !== seq) return
     group.value = 0
     result.value = response
-    if (save) session.notify('已保存实验 #'+response.id,'success')
+    if (save) session.notify('已保存实验 #' + response.id, 'success')
   })
 }
-function collect(remote:boolean) {
-  return runTask(async id => {
-    const data = remote ? await post<Release>('/api/research/collect',{...fetchForm,base_id:release.value})
+function collect(remote: boolean) {
+  return runTask(async (id) => {
+    const data = remote
+      ? await post<Release>('/api/research/collect', { ...fetchForm, base_id: release.value })
       : await post<Release>('/api/research/sync')
     if (id !== seq) return
-    session.notify(data.message,'success')
+    session.notify(data.message, 'success')
     release.value = data.release_id
     await load(id)
   })
+}
+
+function reloadBundled() {
+  release.value = null
+  reload()
 }
 </script>
 
@@ -115,103 +165,332 @@ function collect(remote:boolean) {
   <div class="stack">
     <div class="section-head">
       <div class="toolbar">
-        <button :aria-pressed="!battery" :class="{primary:!battery}" :disabled="busy" @click="switchTab('rolling')"><ChartLine :size="16"/>四车滚动回测</button>
-        <button :aria-pressed="battery" :class="{primary:battery}" :disabled="busy" @click="switchTab('battery')"><BatteryCharging :size="17"/>电池需求</button>
+        <button
+          :aria-pressed="!battery"
+          :class="{ primary: !battery }"
+          :disabled="busy"
+          @click="switchTab('rolling')"
+        >
+          <ChartLine :size="16" />四车滚动回测
+        </button>
+        <button
+          :aria-pressed="battery"
+          :class="{ primary: battery }"
+          :disabled="busy"
+          @click="switchTab('battery')"
+        >
+          <BatteryCharging :size="17" />电池需求
+        </button>
       </div>
-      <label>补证版本<select v-model="release" :disabled="busy" @change="reload">
-        <option :value="null">随包核验清单</option>
-        <option v-for="r in archive?.releases" :key="r.id" :value="r.id">#{{ r.id }} · {{ r.created }} · {{ r.actor }}</option>
-      </select></label>
+      <label
+        >补证版本<select v-model="release" :disabled="busy" @change="reload">
+          <option :value="null">随包核验清单</option>
+          <option v-for="r in archive?.releases" :key="r.id" :value="r.id">
+            #{{ r.id }} · {{ r.created }} · {{ r.actor }}
+          </option>
+        </select></label
+      >
     </div>
-    <div v-if="error" role="alert" class="notice error">{{ error }} <button v-if="!archive" @click="release=null; reload()">重读随包清单</button></div>
+    <div v-if="error" role="alert" class="notice error">
+      {{ error }}
+      <button v-if="!archive" @click="reloadBundled">重读随包清单</button>
+    </div>
     <p v-if="busy" aria-live="polite" class="muted">正在核对资料和计算结果…</p>
     <template v-if="archive && book">
       <form class="panel stack" @submit.prevent="calculate(false)">
         <div class="toolbar">
-          <label>研究档案<select v-model="selected" :disabled="busy">
-            <option v-for="b in available" :key="b.key" :value="b.key">{{ b.kind === 'rolling' ? b.vehicle : '全国动力电池' }} · {{ b.builtin?'原件':b.key.slice(0,8) }}</option>
-          </select></label>
+          <label
+            >研究档案<select v-model="selected" :disabled="busy">
+              <option v-for="b in available" :key="b.key" :value="b.key">
+                {{ b.kind === 'rolling' ? b.vehicle : '全国动力电池' }} ·
+                {{ b.builtin ? '原件' : b.key.slice(0, 8) }}
+              </option>
+            </select></label
+          >
           <template v-if="battery">
-            <label>信息日（选填）<input type="date" v-model="informationDay" :disabled="busy"/></label>
-            <label>训练截止<select required v-model="opts.cutoff" :disabled="busy"><option v-for="m in cutoffs" :key="m">{{ m }}</option></select></label>
-            <label>全国基准<select v-model="opts.method" :disabled="busy"><option v-for="(name,i) in archive.methods" :value="i" :key="name">{{ name }}</option></select></label>
-            <label>预测月数<input type="number" v-model.number="opts.horizon" min="1" max="12" required :disabled="busy"/></label>
-            <label>乘用车销量变化 (%)<input type="number" v-model.number="opts.change" min="-100" max="200" step="any" required :disabled="busy"/></label>
+            <label>信息日（选填）<input type="date" v-model="informationDay" :disabled="busy" /></label>
+            <label
+              >训练截止<select required v-model="opts.cutoff" :disabled="busy">
+                <option v-for="m in cutoffs" :key="m">{{ m }}</option>
+              </select></label
+            >
+            <label
+              >全国基准<select v-model="opts.method" :disabled="busy">
+                <option v-for="(name, i) in archive.methods" :value="i" :key="name">{{ name }}</option>
+              </select></label
+            >
+            <label
+              >预测月数<input
+                type="number"
+                v-model.number="opts.horizon"
+                min="1"
+                max="12"
+                required
+                :disabled="busy"
+            /></label>
+            <label
+              >乘用车销量变化 (%)<input
+                type="number"
+                v-model.number="opts.change"
+                min="-100"
+                max="200"
+                step="any"
+                required
+                :disabled="busy"
+            /></label>
           </template>
-          <label v-else>特征修正系数<input type="number" v-model.number="opts.gate" min="0" max="1" step="any" required :disabled="busy"/></label>
-          <button class="primary" type="submit" :disabled="busy || (battery && !opts.cutoff)"><Play :size="15"/>运行预览</button>
-          <button type="button" :disabled="busy || !result || !!result.id" @click="calculate(true)"><Save :size="15"/>保存实验</button>
-          <RouterLink v-if="result?.id" :to="'/reports?id='+result.id">查看报告 #{{ result.id }} ↗</RouterLink>
+          <label v-else
+            >特征修正系数<input
+              type="number"
+              v-model.number="opts.gate"
+              min="0"
+              max="1"
+              step="any"
+              required
+              :disabled="busy"
+          /></label>
+          <button class="primary" type="submit" :disabled="busy || (battery && !opts.cutoff)">
+            <Play :size="15" />运行预览
+          </button>
+          <button type="button" :disabled="busy || !result || !!result.id" @click="calculate(true)">
+            <Save :size="15" />保存实验
+          </button>
+          <RouterLink v-if="result?.id" :to="'/reports?id=' + result.id"
+            >查看报告 #{{ result.id }} ↗</RouterLink
+          >
         </div>
-        <p v-if="book.kind === 'battery' && cutoffs.at(-1) !== book.months.at(-1)?.month" class="notice">只能选择有连续 30 个月装车量、未发现装车冲突且符合信息日的月份。</p>
-        <p class="muted">{{ battery ? '选 2026-05 可对照其后六个月装车实绩。填写信息日可限制装车训练数据，未知发布日期按次月末估计。' : '初始训练 18 个月，冻结在 '+book.cutoff+'。系数为 0 时关闭外部特征，后到实绩仅供对照。' }} 保存时服务端按当前条件重新计算并冻结输入。</p>
+        <p v-if="book.kind === 'battery' && cutoffs.at(-1) !== book.months.at(-1)?.month" class="notice">
+          只能选择有连续 30 个月装车量、未发现装车冲突且符合信息日的月份。
+        </p>
+        <p class="muted">
+          {{
+            battery
+              ? '选 2026-05 可对照其后六个月装车实绩。填写信息日可限制装车训练数据，未知发布日期按次月末估计。'
+              : '初始训练 18 个月，冻结在 ' +
+                book.cutoff +
+                '。系数为 0 时关闭外部特征，后到实绩仅供对照。'
+          }}
+          保存时服务端按当前条件重新计算并冻结输入。
+        </p>
       </form>
       <div class="kpis" v-if="book.kind === 'rolling'">
-        <div class="kpi"><span>教师实绩</span><b>{{ book.count }} 个月</b><small>{{ book.maker }}</small></div>
-        <div class="kpi"><span>与项目一致</span><b>{{ book.matched }} / {{ book.count }}</b><small>{{ archive.version }}</small></div>
-        <div class="kpi"><span>已发现冲突</span><b>{{ book.conflicts }}</b><small>未覆盖月份独立标注</small></div>
-        <div class="kpi"><span>独立预测期</span><b>{{ book.forecasts }} 个月</b><small>{{ book.time_range }}</small></div>
+        <div class="kpi">
+          <span>教师实绩</span><b>{{ book.count }} 个月</b><small>{{ book.maker }}</small>
+        </div>
+        <div class="kpi">
+          <span>与项目一致</span><b>{{ book.matched }} / {{ book.count }}</b
+          ><small>{{ archive.version }}</small>
+        </div>
+        <div class="kpi">
+          <span>已发现冲突</span><b>{{ book.conflicts }}</b
+          ><small>未覆盖月份独立标注</small>
+        </div>
+        <div class="kpi">
+          <span>独立预测期</span><b>{{ book.forecasts }} 个月</b><small>{{ book.time_range }}</small>
+        </div>
       </div>
       <div class="kpis" v-else>
-        <div class="kpi"><span>原表月份</span><b>{{ book.count }}</b><small>{{ book.time_range }}</small></div>
-        <div class="kpi"><span>原表缺装车链接</span><b>{{ book.gaps }} 个月</b><small>保留原有状态</small></div>
-        <div class="kpi"><span>补证后有装车链接</span><b>{{ book.verified }} / {{ book.months.length }}</b><small>含新增月份</small></div>
-        <div class="kpi"><span>批发动力结构完整</span><b>{{ book.full_structure }} 个月</b><small>纯电、插混、增程分列</small></div>
+        <div class="kpi">
+          <span>原表月份</span><b>{{ book.count }}</b
+          ><small>{{ book.time_range }}</small>
+        </div>
+        <div class="kpi">
+          <span>原表缺装车链接</span><b>{{ book.gaps }} 个月</b><small>保留原有状态</small>
+        </div>
+        <div class="kpi">
+          <span>补证后有装车链接</span><b>{{ book.verified }} / {{ book.months.length }}</b
+          ><small>含新增月份</small>
+        </div>
+        <div class="kpi">
+          <span>批发动力结构完整</span><b>{{ book.full_structure }} 个月</b
+          ><small>纯电、插混、增程分列</small>
+        </div>
       </div>
       <template v-if="result">
         <section class="panel stack">
-          <div class="section-head"><h2>{{ battery?'全国动力电池装车量':'教师预测与系统复算' }}</h2><span class="tag">截至 {{ result.as_of }} · {{ unit }}</span></div>
-          <LineChart :labels="rows.map(r=>r.month)" :series="series" :unit="unit" />
+          <div class="section-head">
+            <h2>{{ battery ? '全国动力电池装车量' : '教师预测与系统复算' }}</h2>
+            <span class="tag">截至 {{ result.as_of }} · {{ unit }}</span>
+          </div>
+          <LineChart :labels="rows.map((r) => r.month)" :series="series" :unit="unit" />
           <p class="muted">{{ result.protocol }}</p>
-          <p v-if="battery" class="notice">下表乘用车情景沿用 {{ result.parameters.capacity_basis || '暂无完整月份' }} 的结构和单车容量，销量调整 {{ opts.change }}%。不与全国装车量相加。</p>
-          <p v-else class="muted">系统历史曲线为一步回测，冻结后为递推预测。教师历史列沿用工作簿，滚动路径明细见下方。实绩中的外部核验值不写入市场版本。</p>
-          <div class="table-wrap series"><table>
-            <thead><tr><th>月份</th><th>区间</th><th>实绩</th>
-              <template v-if="battery"><th>全国预测</th><th>乘用车折算</th><th>容量依据</th></template>
-              <template v-else><th>教师一</th><th>教师二</th><th>系统一</th><th>系统二</th><th>对账</th></template>
-            </tr></thead>
-            <tbody><tr v-for="r in [...rows].reverse()" :key="r.month">
-              <td>{{ r.month }}</td><td>{{ r.future?'冻结后':'历史' }}</td><td>{{ fmt(r.actual) }}</td>
-              <template v-if="battery"><td>{{ fmt(r.forecast) }}</td><td>{{ fmt(r.passenger_gwh,5) }}</td><td>{{ r.basis || '—' }}</td></template>
-              <template v-else><td>{{ fmt(r.teacher_one,1) }}</td><td>{{ fmt(r.teacher_two,1) }}</td><td>{{ fmt(r.stage_one,1) }}</td><td>{{ fmt(r.stage_two,1) }}</td><td>{{ r.source }}</td></template>
-            </tr></tbody>
-          </table></div>
+          <p v-if="battery" class="notice">
+            下表乘用车情景沿用
+            {{ result.parameters.capacity_basis || '暂无完整月份' }} 的结构和单车容量，销量调整
+            {{ opts.change }}%。不与全国装车量相加。
+          </p>
+          <p v-else class="muted">
+            系统历史曲线为一步回测，冻结后为递推预测。教师历史列沿用工作簿，滚动路径明细见下方。实绩中的外部核验值不写入市场版本。
+          </p>
+          <div class="table-wrap series">
+            <table>
+              <thead>
+                <tr>
+                  <th>月份</th>
+                  <th>区间</th>
+                  <th>实绩</th>
+                  <template v-if="battery"
+                    ><th>全国预测</th>
+                    <th>乘用车折算</th>
+                    <th>容量依据</th></template
+                  >
+                  <template v-else
+                    ><th>教师一</th>
+                    <th>教师二</th>
+                    <th>系统一</th>
+                    <th>系统二</th>
+                    <th>对账</th></template
+                  >
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in [...rows].reverse()" :key="r.month">
+                  <td>{{ r.month }}</td>
+                  <td>{{ r.future ? '冻结后' : '历史' }}</td>
+                  <td>{{ fmt(r.actual) }}</td>
+                  <template v-if="battery"
+                    ><td>{{ fmt(r.forecast) }}</td>
+                    <td>{{ fmt(r.passenger_gwh, 5) }}</td>
+                    <td>{{ r.basis || '—' }}</td></template
+                  >
+                  <template v-else
+                    ><td>{{ fmt(r.teacher_one, 1) }}</td>
+                    <td>{{ fmt(r.teacher_two, 1) }}</td>
+                    <td>{{ fmt(r.stage_one, 1) }}</td>
+                    <td>{{ fmt(r.stage_two, 1) }}</td>
+                    <td>{{ r.source }}</td></template
+                  >
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
         <section class="panel stack">
-          <div class="section-head"><h2>滚动误差 · {{ unit }}</h2>
-            <label>预测窗口<select v-model="group"><option v-for="h in [0,1,3,6]" :key="h" :value="h">{{ h?h+' 个月':'全部完整路径' }}</option></select></label>
+          <div class="section-head">
+            <h2>滚动误差 · {{ unit }}</h2>
+            <label
+              >预测窗口<select v-model="group">
+                <option v-for="h in [0, 1, 3, 6]" :key="h" :value="h">
+                  {{ h ? h + ' 个月' : '全部完整路径' }}
+                </option>
+              </select></label
+            >
           </div>
           <ScoreTable :rows="scoreRows" />
-          <p class="muted">每条完整路径的每一步计一次，相同月份可以重复。偏差为预测减实绩。综合分 = WAPE + sMAPE + 0.2 × MASE，百分比按小数参与计算，越小越好。</p>
-          <details><summary>各起点预测明细（{{ points.length }} 点）</summary>
-            <div class="table-wrap series"><table><thead><tr><th>起点</th><th>窗口</th><th>步长</th><th>月份</th><th>实绩</th><th v-for="r in scoreRows" :key="r.name">{{ r.name }}</th></tr></thead>
-              <tbody><tr v-for="p in points" :key="[p.origin,p.horizon,p.step].join('-')"><td>{{ p.origin }}</td><td>{{ p.horizon }}</td><td>{{ p.step }}</td><td>{{ p.month }}</td><td>{{ fmt(p.actual) }}</td><td v-for="r in scoreRows" :key="r.name">{{ prediction(p[r.name]) }}</td></tr></tbody>
-            </table></div>
+          <p class="muted">
+            每条完整路径的每一步计一次，相同月份可以重复。偏差为预测减实绩。综合分 = WAPE + sMAPE + 0.2 ×
+            MASE，百分比按小数参与计算，越小越好。
+          </p>
+          <details>
+            <summary>各起点预测明细（{{ points.length }} 点）</summary>
+            <div class="table-wrap series">
+              <table>
+                <thead>
+                  <tr>
+                    <th>起点</th>
+                    <th>窗口</th>
+                    <th>步长</th>
+                    <th>月份</th>
+                    <th>实绩</th>
+                    <th v-for="r in scoreRows" :key="r.name">{{ r.name }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="p in points" :key="[p.origin, p.horizon, p.step].join('-')">
+                    <td>{{ p.origin }}</td>
+                    <td>{{ p.horizon }}</td>
+                    <td>{{ p.step }}</td>
+                    <td>{{ p.month }}</td>
+                    <td>{{ fmt(p.actual) }}</td>
+                    <td v-for="r in scoreRows" :key="r.name">{{ prediction(p[r.name]) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </details>
-          <details v-if="!battery"><summary>教师原表指标 · 独立保留</summary><ScoreTable :rows="result.reference || []"/></details>
+          <details v-if="!battery">
+            <summary>教师原表指标 · 独立保留</summary>
+            <ScoreTable :rows="result.reference || []" />
+          </details>
           <h3>冻结后已有实绩的月份</h3>
-          <ScoreTable v-if="result.later.some(r=>r.count)" :rows="result.later"/>
+          <ScoreTable v-if="result.later.some((r) => r.count)" :rows="result.later" />
           <p v-else class="muted">当前截止月之后暂无实绩可评分。</p>
-          <p v-if="!battery" class="muted">候选信号共 {{ result.events?.length }} 条，按记录月份滞后使用。{{ result.details.length }} 个回测点中有 {{ liftCount }} 个预测值因修正发生变化。信号稀疏时两阶段可能重合。未经逐日发布验证的信号仅作回顾性分析。</p>
-          <details v-if="!battery && result.events?.length"><summary>特征与可用月份</summary>
-            <div v-for="(event,i) in result.events" :key="i" class="event">{{ event.available }} · {{ event.kind }} · {{ fmt(event.value,5) }} <a v-if="safe(event.url)" :href="event.url" target="_blank" rel="noopener noreferrer">来源 ↗</a></div>
+          <p v-if="!battery" class="muted">
+            候选信号共 {{ result.events?.length }} 条，按记录月份滞后使用。{{ result.details.length }}
+            个回测点中有
+            {{ liftCount }}
+            个预测值因修正发生变化。信号稀疏时两阶段可能重合。未经逐日发布验证的信号仅作回顾性分析。
+          </p>
+          <details v-if="!battery && result.events?.length">
+            <summary>特征与可用月份</summary>
+            <div v-for="(event, i) in result.events" :key="i" class="event">
+              {{ event.available }} · {{ event.kind }} · {{ fmt(event.value, 5) }}
+              <a v-if="safe(event.url)" :href="event.url" target="_blank" rel="noopener noreferrer"
+                >来源 ↗</a
+              >
+            </div>
           </details>
         </section>
         <section v-if="battery" class="panel stack">
           <h2>乘用车批发量折算 · GWh</h2>
-          <LineChart :labels="rows.map(r=>r.month)" :series="[{name:'历史折算',values:rows.map(r=>r.future?null:r.passenger_gwh ?? null)}, {name:'固定结构情景',dash:true,values:rows.map(r=>r.future?r.passenger_gwh ?? null:null)}]" unit="GWh" />
-          <p class="muted">各动力类型的万辆数乘以单车 kWh 后相加，再除以 100。空档表示分项不齐或统计口径无法拆分。</p>
+          <LineChart
+            :labels="rows.map((r) => r.month)"
+            :series="[
+              {
+                name: '历史折算',
+                values: rows.map((r) => (r.future ? null : (r.passenger_gwh ?? null))),
+              },
+              {
+                name: '固定结构情景',
+                dash: true,
+                values: rows.map((r) => (r.future ? (r.passenger_gwh ?? null) : null)),
+              },
+            ]"
+            unit="GWh"
+          />
+          <p class="muted">
+            各动力类型的万辆数乘以单车 kWh 后相加，再除以 100。空档表示分项不齐或统计口径无法拆分。
+          </p>
         </section>
         <section v-if="battery" class="panel stack">
           <h2>四车样本 · 可匹配配置区间</h2>
-          <p class="muted">取截止月内最近可用销量，按当时已上市配置的容量上下界折算。缺少配置销量份额和退市记录，不能当作实际装车量。</p>
+          <p class="muted">
+            取截止月内最近可用销量，按当时已上市配置的容量上下界折算。缺少配置销量份额和退市记录，不能当作实际装车量。
+          </p>
           <details v-for="v in result.vehicles" :key="v.vehicle">
-            <summary>{{ v.vehicle }} · {{ v.month }} · {{ fmt(v.sales) }} 辆 · {{ fmt(v.low,5) }} 至 {{ fmt(v.high,5) }} GWh（{{ v.configs.length }} 个配置）
-              <span v-if="v.low!=null && v.high!=null" class="interval"><span :style="{left:100*v.low/maxRange+'%',width:100*(v.high-v.low)/maxRange+'%'}"/></span>
+            <summary>
+              {{ v.vehicle }} · {{ v.month }} · {{ fmt(v.sales) }} 辆 · {{ fmt(v.low, 5) }} 至
+              {{ fmt(v.high, 5) }} GWh（{{ v.configs.length }} 个配置）
+              <span v-if="v.low != null && v.high != null" class="interval"
+                ><span
+                  :style="{
+                    left: (100 * v.low) / maxRange + '%',
+                    width: (100 * (v.high - v.low)) / maxRange + '%',
+                  }"
+              /></span>
             </summary>
-            <div class="table-wrap series"><table><thead><tr><th>配置表行号</th><th>车型配置</th><th>能源类型</th><th>上市月</th><th>容量 kWh</th></tr></thead>
-              <tbody><tr v-for="c in v.configs" :key="c.row"><td>{{ c.row }}</td><td>{{ c.name }}</td><td>{{ c.energy }}</td><td>{{ c.start }}</td><td>{{ c.kwh }}</td></tr></tbody>
-            </table></div>
+            <div class="table-wrap series">
+              <table>
+                <thead>
+                  <tr>
+                    <th>配置表行号</th>
+                    <th>车型配置</th>
+                    <th>能源类型</th>
+                    <th>上市月</th>
+                    <th>容量 kWh</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="c in v.configs" :key="c.row">
+                    <td>{{ c.row }}</td>
+                    <td>{{ c.name }}</td>
+                    <td>{{ c.energy }}</td>
+                    <td>{{ c.start }}</td>
+                    <td>{{ c.kwh }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </details>
           <p v-if="!result.vehicles?.length" class="muted">没有匹配的销量或配置资料。</p>
         </section>
@@ -219,28 +498,86 @@ function collect(remote:boolean) {
       <MonthlyEvidence v-if="book.kind === 'battery'" :months="book.months" />
       <section v-else class="panel stack">
         <h2>逐月对账 · {{ book.vehicle }}</h2>
-        <div class="table-wrap series"><table>
-          <thead><tr><th>月份</th><th>预测结果行号</th><th>教师实绩</th><th>项目销量</th><th>外部销量</th><th>核验状态</th><th>外部发布日期</th><th>年累计复算 / 公布</th></tr></thead>
-          <tbody><tr v-for="r in [...book.checks].reverse()" :key="r.month">
-            <td>{{ r.month }}</td><td>{{ r.row }}</td><td>{{ fmt(r.teacher) }}</td><td>{{ fmt(r.project) }}</td>
-            <td><a v-if="safe(r.source)" :href="r.source" target="_blank" rel="noopener noreferrer">{{ fmt(r.external) }} ↗</a><span v-else>{{ fmt(r.external) }}</span></td><td>{{ r.status }}</td><td>{{ r.published || '—' }}</td><td>{{ fmt(r.reconstructed) }} / {{ fmt(r.year_total) }}</td>
-          </tr></tbody>
-        </table></div>
-        <details><summary>原表文本与来源（{{ book.features.length }} 条）</summary>
-          <div v-for="f in book.features" :key="f.row" class="event">第 {{ f.row }} 行 · {{ f.month }} · {{ f.description }} <a v-if="safe(f.url)" :href="f.url" target="_blank" rel="noopener noreferrer">原始链接 ↗</a><p class="muted">{{ f.note }}</p></div>
+        <div class="table-wrap series">
+          <table>
+            <thead>
+              <tr>
+                <th>月份</th>
+                <th>预测结果行号</th>
+                <th>教师实绩</th>
+                <th>项目销量</th>
+                <th>外部销量</th>
+                <th>核验状态</th>
+                <th>外部发布日期</th>
+                <th>年累计复算 / 公布</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in [...book.checks].reverse()" :key="r.month">
+                <td>{{ r.month }}</td>
+                <td>{{ r.row }}</td>
+                <td>{{ fmt(r.teacher) }}</td>
+                <td>{{ fmt(r.project) }}</td>
+                <td>
+                  <a v-if="safe(r.source)" :href="r.source" target="_blank" rel="noopener noreferrer"
+                    >{{ fmt(r.external) }} ↗</a
+                  ><span v-else>{{ fmt(r.external) }}</span>
+                </td>
+                <td>{{ r.status }}</td>
+                <td>{{ r.published || '—' }}</td>
+                <td>{{ fmt(r.reconstructed) }} / {{ fmt(r.year_total) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <details>
+          <summary>原表文本与来源（{{ book.features.length }} 条）</summary>
+          <div v-for="f in book.features" :key="f.row" class="event">
+            第 {{ f.row }} 行 · {{ f.month }} · {{ f.description }}
+            <a v-if="safe(f.url)" :href="f.url" target="_blank" rel="noopener noreferrer">原始链接 ↗</a>
+            <p class="muted">{{ f.note }}</p>
+          </div>
         </details>
       </section>
       <section class="panel stack">
         <h2>档案与补证</h2>
-        <div class="hash"><strong>{{ book.name }}</strong><p class="muted">{{ book.sheets.join(' · ') }}</p>SHA-256 · {{ book.key }}</div>
-        <p class="muted">清单 {{ currentVersion }} · {{ archive.checked }} · {{ archive.supplement_count }} 条记录。外部补证保存为独立批次，不更新正式销量。可在数据资产页提交修订工作簿。</p>
-        <div class="toolbar"><RouterLink to="/datasets">数据资产 ↗</RouterLink><button v-if="session.admin" :disabled="busy" @click="collect(false)">归档随包补证</button></div>
-        <details v-if="session.admin"><summary>从公开月报新建候选批次</summary>
-          <p class="muted">在所选版本上补采单月。支持 NE 时代、第一财经的装车月报，汽车流通协会的乘用车分析和工信部的产销月报。提交前核对月份与口径，失败可在任务中心重试。</p>
+        <div class="hash">
+          <strong>{{ book.name }}</strong>
+          <p class="muted">{{ book.sheets.join(' · ') }}</p>
+          SHA-256 · {{ book.key }}
+        </div>
+        <p class="muted">
+          清单 {{ currentVersion }} · {{ archive.checked }} ·
+          {{ archive.supplement_count }}
+          条记录。外部补证保存为独立批次，不更新正式销量。可在数据资产页提交修订工作簿。
+        </p>
+        <div class="toolbar">
+          <RouterLink to="/datasets">数据资产 ↗</RouterLink
+          ><button v-if="session.admin" :disabled="busy" @click="collect(false)">归档随包补证</button>
+        </div>
+        <details v-if="session.admin">
+          <summary>从公开月报新建候选批次</summary>
+          <p class="muted">
+            在所选版本上补采单月。支持 NE
+            时代、第一财经的装车月报，汽车流通协会的乘用车分析和工信部的产销月报。提交前核对月份与口径，失败可在任务中心重试。
+          </p>
           <form class="toolbar" @submit.prevent="collect(true)">
-            <label>数据类别<select v-model="fetchForm.domain"><option value="battery">装车量</option><option value="structure">乘用车批发与结构</option><option value="industry">全行业产销</option></select></label>
-            <label>观测月份<input v-model="fetchForm.month" type="month" required/></label>
-            <label class="grow">月报原文<input v-model.trim="fetchForm.url" type="url" required maxlength="300" placeholder="https://"/></label>
+            <label
+              >数据类别<select v-model="fetchForm.domain">
+                <option value="battery">装车量</option>
+                <option value="structure">乘用车批发与结构</option>
+                <option value="industry">全行业产销</option>
+              </select></label
+            >
+            <label>观测月份<input v-model="fetchForm.month" type="month" required /></label>
+            <label class="grow"
+              >月报原文<input
+                v-model.trim="fetchForm.url"
+                type="url"
+                required
+                maxlength="300"
+                placeholder="https://"
+            /></label>
             <button :disabled="busy">采集并核验</button>
           </form>
         </details>
@@ -249,12 +586,39 @@ function collect(remote:boolean) {
   </div>
 </template>
 <style scoped>
-.series{max-height:350px}
-.interval{display:block;background:#edf2fa;height:7px;border-radius:6px;margin-top:10px;position:relative}
-.interval>span{position:absolute;display:block;min-width:2px;height:100%;background:#06836b;border-radius:6px}
-.hash,.event{overflow-wrap:anywhere}
-.event{margin-top:12px}
-.grow{flex:1 1 260px}
-label{max-width:100%}
-input[type=number]{width:110px}
+.series {
+  max-height: 350px;
+}
+.interval {
+  display: block;
+  background: #edf2fa;
+  height: 7px;
+  border-radius: 6px;
+  margin-top: 10px;
+  position: relative;
+}
+.interval > span {
+  position: absolute;
+  display: block;
+  min-width: 2px;
+  height: 100%;
+  background: #06836b;
+  border-radius: 6px;
+}
+.hash,
+.event {
+  overflow-wrap: anywhere;
+}
+.event {
+  margin-top: 12px;
+}
+.grow {
+  flex: 1 1 260px;
+}
+label {
+  max-width: 100%;
+}
+input[type='number'] {
+  width: 110px;
+}
 </style>

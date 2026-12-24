@@ -13,14 +13,20 @@ const emit = defineEmits<{ run: [kind: string]; resume: [taskId: number] }>()
 const base = '/api/update-center/history'
 const { data, loading, error, load } = useLoad<HistorySummary>()
 const { busy, problem, perform } = useAction()
-const { data: html, loading: opening, error: previewError, load: fetchPreview, reset } = useLoad<string>()
+const {
+  data: html,
+  loading: opening,
+  error: previewError,
+  load: fetchPreview,
+  reset,
+} = useLoad<string>()
 const opened = ref(false)
 const facts = computed(() => data.value?.data)
 const refresh = () => load(base)
-const save = (path: string, name: string) => perform(signal => download(base + path, name, signal))
+const save = (path: string, name: string) => perform((signal) => download(base + path, name, signal))
 function preview() {
   opened.value = true
-  return fetchPreview(async signal => (await request(base + '/file/-1', { signal })).text())
+  return fetchPreview(async (signal) => (await request(base + '/file/-1', { signal })).text())
 }
 function openWindow() {
   if (!html.value) return
@@ -39,26 +45,62 @@ function openWindow() {
   popup.document.body.append(frame)
 }
 watch(() => props.revision, refresh, { immediate: true })
+
+function closePreview() {
+  opened.value = false
+  reset()
+}
 </script>
 
 <template>
   <Feedback :loading="loading" :error="error" :on-retry="refresh" />
   <template v-if="data && facts">
     <div class="kpis">
-      <div class="kpi hero"><small>全目录车系</small><b>{{ fmt(facts.series) }}</b><span>已访问 {{ fmt(facts.touched) }} 个</span></div>
-      <div class="kpi"><small>车型目录编号</small><b>{{ fmt(facts.directory_ids) }}</b><span>实采配置 {{ fmt(facts.configs) }} 款</span></div>
-      <div class="kpi"><small>教师原表</small><b>{{ fmt(facts.teacher) }} 行</b><span>已核验 {{ fmt(facts.verified) }} 行</span></div>
-      <div class="kpi"><small>清洗后主表</small><b>{{ fmt(facts.clean?.rows) }} 款</b><span>{{ fmt(facts.clean?.columns) }} 列 · {{ fmt(facts.clean?.metrics?.cells) }} 个有效单元格</span></div>
+      <div class="kpi hero">
+        <small>全目录车系</small><b>{{ fmt(facts.series) }}</b
+        ><span>已访问 {{ fmt(facts.touched) }} 个</span>
+      </div>
+      <div class="kpi">
+        <small>车型目录编号</small><b>{{ fmt(facts.directory_ids) }}</b
+        ><span>实采配置 {{ fmt(facts.configs) }} 款</span>
+      </div>
+      <div class="kpi">
+        <small>教师原表</small><b>{{ fmt(facts.teacher) }} 行</b
+        ><span>已核验 {{ fmt(facts.verified) }} 行</span>
+      </div>
+      <div class="kpi">
+        <small>清洗后主表</small><b>{{ fmt(facts.clean?.rows) }} 款</b
+        ><span
+          >{{ fmt(facts.clean?.columns) }} 列 · {{ fmt(facts.clean?.metrics?.cells) }} 个有效单元格</span
+        >
+      </div>
     </div>
     <section class="panel stack">
-      <header class="section-head"><h2>{{ data.bundled ? '随包基线' : '最近核验结果' }} · 年款覆盖</h2><small>{{ dateTime(facts.computed) }}</small></header>
+      <header class="section-head">
+        <h2>{{ data.bundled ? '随包基线' : '最近核验结果' }} · 年款覆盖</h2>
+        <small>{{ dateTime(facts.computed) }}</small>
+      </header>
       <dl class="facts">
-        <div v-for="(n,k) in facts.coverage" :key="k"><dt>{{ k }}</dt><dd>{{ fmt(n) }} 行</dd></div>
+        <div v-for="(n, k) in facts.coverage" :key="k">
+          <dt>{{ k }}</dt>
+          <dd>{{ fmt(n) }} 行</dd>
+        </div>
       </dl>
-      <p class="muted">清洗主表 SHA-256 · <code>{{ facts.clean?.sha256 || '—' }}</code></p>
+      <p class="muted">
+        清洗主表 SHA-256 · <code>{{ facts.clean?.sha256 || '—' }}</code>
+      </p>
       <div class="toolbar">
-        <button id="runHistoryBtn" class="primary" :disabled="locked" @click="data.resume_task_id ? emit('resume',data.resume_task_id) : emit('run','full')">{{ data.resume_task_id ? '从断点继续核验' : '全目录联网核验' }}</button>
-        <button id="transferHistoryBtn" :disabled="locked" @click="emit('run','transfer')">投递在售记录</button>
+        <button
+          id="runHistoryBtn"
+          class="primary"
+          :disabled="locked"
+          @click="data.resume_task_id ? emit('resume', data.resume_task_id) : emit('run', 'full')"
+        >
+          {{ data.resume_task_id ? '从断点继续核验' : '全目录联网核验' }}
+        </button>
+        <button id="transferHistoryBtn" :disabled="locked" @click="emit('run', 'transfer')">
+          投递在售记录
+        </button>
         <RouterLink to="/updates" class="push">任务与参数管理 →</RouterLink>
       </div>
       <p class="muted">历史年款用于对照。投递仅筛选符合条件的在售记录，需通过参数校验后方可入库。</p>
@@ -68,24 +110,44 @@ watch(() => props.revision, refresh, { immediate: true })
         <h2>核验报告与证据</h2>
         <div class="toolbar">
           <button id="openHistoryReportBtn" @click="preview">预览报告</button>
-          <button :disabled="busy" @click="save('/file/-1','全目录与历史年款核验.html')">下载报告</button>
-          <button :disabled="busy" @click="save('/clean','汽车之家_清洗主表.csv')">下载系统清洗主表</button>
+          <button :disabled="busy" @click="save('/file/-1', '全目录与历史年款核验.html')">
+            下载报告
+          </button>
+          <button :disabled="busy" @click="save('/clean', '汽车之家_清洗主表.csv')">
+            下载系统清洗主表
+          </button>
         </div>
       </header>
       <p v-if="problem" class="error">{{ problem }}</p>
-      <div class="table-wrap"><table>
-        <thead><tr><th>文件名</th><th>操作</th></tr></thead>
-        <tbody><tr v-for="(f,i) in data.files" :key="f">
-          <td class="wrap">{{ f }}</td><td><button :disabled="busy" @click="save('/file/' + i,f)">下载文件</button></td>
-        </tr></tbody>
-      </table></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>文件名</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(f, i) in data.files" :key="f">
+              <td class="wrap">{{ f }}</td>
+              <td><button :disabled="busy" @click="save('/file/' + i, f)">下载文件</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
-    <Modal v-if="opened" title="全目录与历史年款核验" @close="opened = false; reset()">
+    <Modal v-if="opened" title="全目录与历史年款核验" @close="closePreview">
       <Feedback :loading="opening" :error="previewError" :on-retry="preview" />
       <button v-if="html" @click="openWindow">新窗口打开</button>
       <p v-if="problem" class="error">{{ problem }}</p>
       <!-- 随包报告自带离线搜索和字段解压脚本。隔离来源，禁止访问父页及凭据。 -->
-      <iframe v-if="html" title="核验报告预览" :srcdoc="html" sandbox="allow-scripts" style="width:100%;height:66vh;border:none"></iframe>
+      <iframe
+        v-if="html"
+        title="核验报告预览"
+        :srcdoc="html"
+        sandbox="allow-scripts"
+        style="width: 100%; height: 66vh; border: none"
+      ></iframe>
     </Modal>
   </template>
 </template>

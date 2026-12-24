@@ -39,7 +39,8 @@ def _missing(requirements: str) -> list[str]:
 def _environment(command: str) -> None:
     if not PY.exists() and command in {"start", "install"}:
         print("正在创建 .venv …", flush=True)
-        venv.create(ENV, with_pip=True)
+        # 与 python -m venv 一致，保留依赖解释器相对路径查找动态库的 Python 安装。
+        venv.create(ENV, with_pip=True, symlinks=os.name != "nt")
     if PY.is_file() and Path(sys.prefix).resolve() != ENV.resolve():
         args = [str(PY), str(BASE / "start.py"), *sys.argv[1:]]
         if os.name == "nt":

@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { ArrowRight, BadgeCheck, Compass, KeyRound, LockKeyhole, UserRound } from '@lucide/vue'
 import { useSession } from '../stores/session'
 import { continueAfterLogin } from '../router'
+import { ApiError, post } from '../api'
 import { useAction } from '../api/view'
 import Modal from './Modal.vue'
 
@@ -30,6 +31,27 @@ function switchMode() {
 function close() {
   if (!busy.value) session.closeAuth()
 }
+
+async function createAccount() {
+  if (!/^[A-Za-z0-9_]{3,24}$/.test(username.value)) {
+    firstInput.value?.focus()
+    throw new Error('用户名需为 3 至 24 位，只能使用英文字母、数字或下划线。')
+  }
+  if (Array.from(password.value).length < 8) throw new Error('密码至少需要 8 位。')
+  try {
+    await post('/api/auth/register', { username: username.value, password: password.value })
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409)
+      throw new Error('用户名已被使用，请换一个用户名。如果是你的账号，请返回登录。', {
+        cause: error,
+      })
+    throw error
+  }
+  // 账号已创建。自动登录若中断，下一次提交只重试登录。
+  register.value = false
+  session.authNotice = '注册成功。请使用刚注册的账号登录。'
+}
+
 function submit() {
   return perform(async () => {
     if (session.user) {
@@ -37,7 +59,8 @@ function submit() {
       if (newPassword.value === password.value) throw new Error('新密码不能与当前密码相同')
       await session.changePassword(password.value, newPassword.value)
     } else {
-      await session.login(username.value, password.value, register.value)
+      if (register.value) await createAccount()
+      await session.login(username.value, password.value)
       await continueAfterLogin()
     }
   })
@@ -47,7 +70,7 @@ void nextTick(() => firstInput.value?.focus())
 
 <template>
   <Modal compact class="access-dialog" :title="title" @close="close">
-    <form class="stack" @submit.prevent="submit">
+    <form class="stack" @submit.prevent="submit" @input="problem = ''">
       <p v-if="session.authNotice" role="status" class="notice">{{ session.authNotice }}</p>
       <template v-if="session.user">
         <p class="guide">
@@ -89,7 +112,12 @@ void nextTick(() => firstInput.value?.focus())
         ></label>
       </template>
       <template v-else>
-        <p class="guide">注册后可阅读已发布报告。使用预测工具需由管理员授予分析权限。</p>
+        <p v-if="register" class="guide">
+          用户名使用 3 至 24 位英文字母、数字或下划线，密码至少 8 位。注册后可阅读已发布报告。
+        </p>
+        <p v-else class="guide">
+          使用已有账号登录。新用户请先注册，使用预测工具需由管理员授予分析权限。
+        </p>
         <label
           >用户名<span class="field"
             ><UserRound :size="17" /><input
@@ -97,8 +125,11 @@ void nextTick(() => firstInput.value?.focus())
               ref="firstInput"
               v-model.trim="username"
               required
+              :readonly="busy"
               autocomplete="username"
-              placeholder="3 至 24 位字母、数字或下划线" /></span
+              autocapitalize="none"
+              spellcheck="false"
+              :placeholder="register ? '例如 sales_2026' : '请输入用户名'" /></span
         ></label>
         <label
           >密码<span class="field"
@@ -107,9 +138,10 @@ void nextTick(() => firstInput.value?.focus())
               v-model="password"
               required
               type="password"
+              :readonly="busy"
               :minlength="register ? 8 : undefined"
               :autocomplete="register ? 'new-password' : 'current-password'"
-              placeholder="不少于 8 位" /></span
+              :placeholder="register ? '不少于 8 位' : '请输入密码'" /></span
         ></label>
       </template>
       <p v-if="problem" class="error" role="alert">{{ problem }}</p>

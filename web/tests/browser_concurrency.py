@@ -160,10 +160,61 @@ def task_controls(tab, baseline):
         tab.unroute(prefix, dispatch)
 
 
+def registration_recovery(tab):
+    tab.locator("#openAuthBtn").click()
+    tab.locator("#registerTab").click()
+    name = tab.locator("#authUsername")
+    password = tab.locator("#authPassword")
+    submit = tab.locator("#authSubmitBtn")
+    error = tab.locator("dialog [role=alert]")
+    name.fill("带空格 test")
+    password.fill(secrets.token_urlsafe(18))
+    submit.click()
+    expect(error).to_contain_text("英文字母、数字或下划线")
+    name.fill("race_admin")
+    password.fill("短密码")
+    submit.click()
+    assert password.evaluate("input => input.validity.tooShort")
+    assert count(tab, "/api/auth/register") == 0
+    password.fill(secrets.token_urlsafe(18))
+    with tab.expect_response("**/api/auth/register") as duplicate:
+        submit.click()
+    assert duplicate.value.status == 409
+    expect(error).to_contain_text("返回登录")
+    assert count(tab, "/api/auth/login") == 0
+    tab.locator("#loginTab").click()
+    expect(password).to_have_value("")
+    expect(error).to_have_count(0)
+
+    # 保留真实注册写入，模拟紧随其后的自动登录请求失败。
+    tab.locator("#registerTab").click()
+    username = "retry_" + secrets.token_hex(6)
+    name.fill(username)
+    password.fill(secrets.token_urlsafe(18))
+    tab.route(
+        "**/api/auth/login",
+        lambda route: route.fulfill(status=401, json={"detail": "自动登录中断"}),
+        times=1,
+    )
+    with tab.expect_response("**/api/auth/register") as created:
+        submit.click()
+    assert created.value.ok
+    expect(error).to_contain_text("自动登录中断")
+    expect(tab.locator("dialog [role=status]")).to_contain_text("注册成功")
+    expect(submit).to_contain_text("立即登录")
+    submit.click()
+    expect(tab.locator(".identity b")).to_have_text(username)
+    assert count(tab, "/api/auth/register") == 2
+    assert count(tab, "/api/auth/login") == 2
+    logout(tab)
+    print("PASS 注册格式提示、同名冲突及自动登录中断后只重试登录")
+
+
 def run(tab, url, admin):
     tab.add_init_script(GATE)
     tab.goto(url + "/")
     tab.locator("#kpiTotal").wait_for()
+    registration_recovery(tab)
     account(tab, "race_admin", admin, register=False)
     # Enter the admin page directly. The summary already carries both versions.
     tab.goto(url + "/web/#/updates")
@@ -338,6 +389,20 @@ def stale_quality_page(tab):
     print("PASS 明细摘要冲突后自动重读并从第一页核对")
 
 
+def incompatible_quality_summary(tab, payload):
+    def old_summary(route):
+        route.fulfill(status=200, json=payload)
+
+    tab.route("**/api/data-quality", old_summary, times=1)
+    btn(tab, "重新读取").click()
+    alert = tab.locator("main [role=alert]")
+    expect(alert).to_contain_text("重启本机服务")
+    expect(tab.locator("#qualityGrid")).to_have_count(0)
+    alert.get_by_role("button", name="重试").click()
+    expect(tab.locator("#qualityGrid")).to_contain_text("48,161 / 71,717")
+    expect(alert).to_have_count(0)
+
+
 def quality_display(tab, payload):
     diff = payload["version_diff"]
     expect(tab.locator("#historyScope,#versionDifference,#liveValidation")).to_have_count(0)
@@ -391,6 +456,10 @@ def quality_display(tab, payload):
     release(tab)
     tab.wait_for_load_state("networkidle")
     expect(tab.locator("#qualityGrid")).to_contain_text("48,161 / 71,717")
+
+    for missing in ({"coverage", "field_quality", "usability", "continuity"}, {"usability"}):
+        incompatible_quality_summary(tab, {k: v for k, v in payload.items() if k not in missing})
+    print("PASS 旧服务返回不完整质量摘要时提示重启，重试可恢复真实数据")
 
     def empty_quality(route):
         coverage = {k: 0 for k in payload["coverage"] if k.endswith("_rows")}
@@ -746,7 +815,12 @@ def main():
             lambda r: errors.append((r.status, urlsplit(r.url).path)) if r.status >= 400 else None,
         )
         run(tab, url, admin)
-        assert errors == [(409, "/api/data-quality/issues"), (401, "/api/forecast-runs")], errors
+        assert errors == [
+            (409, "/api/auth/register"),
+            (401, "/api/auth/login"),
+            (409, "/api/data-quality/issues"),
+            (401, "/api/forecast-runs"),
+        ], errors
         context.close()
         account_lifecycle(browser, url, admin)
         browser.close()

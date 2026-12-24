@@ -115,8 +115,7 @@ export const useSession = defineStore('session', () => {
     notify(authNotice.value, 'error')
   }
 
-  async function login(username: string, password: string, register: boolean) {
-    if (register) await post('/api/auth/register', { username, password })
+  async function login(username: string, password: string) {
     const result = await post<{ user: User; token: string }>('/api/auth/login', { username, password })
     endRequests()
     localStorage.setItem(TOKEN_KEY, result.token)

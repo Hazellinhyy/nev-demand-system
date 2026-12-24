@@ -7,6 +7,8 @@ import os
 import shutil
 import socket
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -19,6 +21,24 @@ from backend.db import migrator
 def _write(file: Path, text: str) -> None:
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(text, encoding="utf-8")
+
+
+def test_fresh_launcher_creates_runnable_interpreter(tmp_path):
+    # 仅测试首次创建解释器与 pip 引导，在空目录中禁止联网安装项目依赖。
+    script = tmp_path / "start.py"
+    shutil.copyfile(operations.cfg.ROOT / "start.py", script)
+    for filename in ("requirements.txt", "requirements-optional.txt"):
+        _write(tmp_path / filename, "")
+    env = {**os.environ, "PIP_NO_INDEX": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
+    subprocess.run([sys.executable, str(script), "install"], cwd=tmp_path, env=env, check=True)
+    venv = tmp_path / ".venv"
+    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if os.name != "nt":
+        assert python.is_symlink()
+    prefix = subprocess.check_output(
+        [python, "-I", "-c", "import pip, sys; print(sys.prefix)"], text=True
+    )
+    assert Path(prefix.strip()).resolve() == venv.resolve()
 
 
 def _sha(file: Path) -> str:
@@ -414,7 +434,6 @@ def test_upgrade_0005_rollback_and_restore(tmp_path, monkeypatch):
 
 def test_init_admin_command_stopped_service_only(tmp_path, monkeypatch, capsys):
     import getpass
-    import sys
     from argparse import Namespace
 
     db = tmp_path / "local.db"

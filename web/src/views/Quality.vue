@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { ChevronRight, CircleHelp, RefreshCw } from '@lucide/vue'
+import { api } from '../api'
 import { fmt, pct, useLoad } from '../api/view'
 import { monthLabel, versionTitle } from '../api/terms'
 import type { DataQuality } from '../api/market'
@@ -65,7 +66,24 @@ const reconcile = computed(() => {
 })
 
 function refresh() {
-  return load('/api/data-quality')
+  return load(async (signal) => {
+    const summary = await api<DataQuality>('/api/data-quality', { signal })
+    if (
+      !summary?.provenance ||
+      !summary.continuity ||
+      !summary.usability ||
+      !summary.field_quality?.missing_by_field ||
+      !Array.isArray(summary.coverage?.monthly) ||
+      !Array.isArray(summary.coverage.missing_months) ||
+      !Array.isArray(summary.coverage.top_vehicles) ||
+      !Array.isArray(summary.anomalies) ||
+      !Array.isArray(summary.ingestion?.stages) ||
+      !Array.isArray(summary.version_diff?.added_months)
+    ) {
+      throw new Error('数据质量信息不完整，请重启本机服务后重试或刷新页面。')
+    }
+    return summary
+  })
 }
 function versionChanged() {
   changed.value = true

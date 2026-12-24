@@ -1,0 +1,119 @@
+"""应用装配、生命周期、静态回退和迁移的集成约束。"""
+
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import threading
+from contextlib import closing
+
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+
+from backend import app as application
+from backend import spec_center
+from backend.core import config
+from backend.db import migrator
+from backend.services import scheduler_service
+
+
+def _operations(routes):
+    for route in routes:
+        # FastAPI 既支持展开后的 APIRoute，也支持延迟装配的子路由。
+        if isinstance(route, APIRoute) and route.path.startswith("/api/"):
+            for method in route.methods:
+                yield route.path, method.lower()
+        elif hasattr(route, "original_router"):
+            yield from _operations(route.original_router.routes)
+
+
+def test_app_factory_and_lifecycle(isolated_local_db, monkeypatch):
+    calls = []
+    initialize = application.init_update_db
+
+    def tracked_init():
+        calls.append(config.get_db_file())
+        initialize()
+
+    monkeypatch.setattr(application, "init_update_db", tracked_init)
+    first, second = application.create_app(), application.create_app()
+    assert first is not second and not calls
+    for app in (first, second):
+        paths = app.openapi()["paths"]
+        actual = list(_operations(app.routes))
+        assert len(paths) == 58
+        assert len(actual) == len(set(actual)) == 60
+        assert set(actual) == {(path, method) for path, item in paths.items() for method in item}
+
+    def workers():
+        return [t for t in threading.enumerate() if t.name == "nev-scheduler"]
+
+    try:
+        with TestClient(first) as a:
+            assert len(workers()) == 1
+            with TestClient(second) as b:
+                scheduler_service.start_scheduler_worker()
+                assert len(workers()) == 1
+                assert a.get("/api/versions").json() == b.get("/api/versions").json()
+            assert len(workers()) == 1
+            assert calls == [isolated_local_db]
+        assert workers() == []
+    finally:
+        spec_center.STOP_SWEEP.clear()
+
+
+def test_imports_do_not_touch_database(tmp_path):
+    db = tmp_path / "untouched.db"
+    subprocess.run(
+        [
+            sys.executable, "-c",
+            "import backend.services.scheduler_service, backend.services.history_service, "
+            "backend.spec_center, backend.update_center, backend.main",
+        ],
+        env={**os.environ, "NEV_DB_FILE": str(db)},
+        cwd=config.ROOT,
+        check=True,
+    )
+    assert not db.exists()
+
+
+def test_missing_web_build_serves_legacy(tmp_path, monkeypatch):
+    monkeypatch.setattr(application, "ROOT", tmp_path)
+    client = TestClient(application.create_app())
+    for url in ("/", "/legacy", "/static/index.html"):
+        assert client.get(url).content == (config.FRONTEND / "index.html").read_bytes()
+    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/web/").status_code == 404
+
+
+def test_upgrade_0004_copy_to_research_schema(tmp_path, monkeypatch):
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    for path in migrator.MIGRATIONS_DIR.glob("000[1-4]_*.sql"):
+        shutil.copyfile(path, migrations / path.name)
+    source = tmp_path / "old.db"
+    with monkeypatch.context() as old:
+        old.setattr(migrator, "MIGRATIONS_DIR", migrations)
+        assert len(migrator.run_migrations(source)) == 4
+    with closing(sqlite3.connect(source)) as conn, conn:
+        conn.execute(
+            "INSERT INTO users(username,password_hash,salt,role,created_at) "
+            "VALUES('legacy','test','test','viewer','2026-01-01')"
+        )
+        conn.execute(
+            "INSERT INTO forecast_runs(user_id,vehicle,horizon,algorithm,result_json,created_at) "
+            "VALUES(1,'Model Y',5,'SARIMA','{}','2026-01-02')"
+        )
+    target = tmp_path / "upgrade.db"
+    shutil.copyfile(source, target)
+    assert migrator.run_migrations(target) == ["0005_research.sql"]
+    assert migrator.run_migrations(target) == []
+    with closing(sqlite3.connect(target)) as conn:
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone() == (5,)
+        assert conn.execute("SELECT COUNT(*) FROM research_releases").fetchone() == (0,)
+        assert conn.execute(
+            "SELECT username,role,vehicle,horizon,result_json FROM users u "
+            "JOIN forecast_runs r ON u.id=r.user_id"
+        ).fetchall() == [("legacy", "viewer", "Model Y", 5, "{}")]

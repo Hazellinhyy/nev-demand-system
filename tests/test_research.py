@@ -2,13 +2,14 @@
 
 import hashlib
 import io
-import shutil
 
 import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import main, update_center
+from backend import update_center
+from backend.core import config
+from backend.main import app
 from backend.core.config import RESEARCH_DIR
 from backend.core.database import db_conn
 from backend.domain.research import STAGES, _features, _scenario, score
@@ -21,7 +22,7 @@ def ok(response):
 
 
 def login(name):
-    client = TestClient(main.app, headers={"X-NEV-Version": "extended"})
+    client = TestClient(app, headers={"X-NEV-Version": "extended"})
     data = dict(username=name, password="TestPass123")
     ok(client.post("/api/auth/register", json=data))
     auth = ok(client.post("/api/auth/login", json=data))
@@ -30,11 +31,7 @@ def login(name):
 
 
 @pytest.fixture
-def api(tmp_path, monkeypatch):
-    db = tmp_path / "test.db"
-    shutil.copyfile(main.DB_FILE, db)
-    monkeypatch.setattr(main, "DB_FILE", db)
-    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path / "archives")
+def api(isolated_local_db):
     return login("lab_admin")[0]
 
 
@@ -51,7 +48,7 @@ def post_book(api, book, **kwargs):
 def test_role_matrix_and_versions(api):
     viewer, user = login("lab_viewer")
     url = "/api/research/overview"
-    assert TestClient(main.app).get(url).status_code == 401
+    assert TestClient(app).get(url).status_code == 401
     assert viewer.get(url).status_code == 403
     ok(api.patch(f"/api/admin/users/{user['id']}", json={"role": "analyst"}))
     assert viewer.post("/api/research/sync").status_code == 403
@@ -94,7 +91,7 @@ def test_five_uploads_idempotent_with_archive_details(api):
         assert detail["row_count"] in (39, 53)
         assert detail["sha256"] == hashlib.sha256(content).hexdigest()
         assert detail["columns"] == first["columns"]
-    assert len(list(main.UPLOAD_DIR.iterdir())) == 5
+    assert len(list(config.UPLOAD_DIR.iterdir())) == 5
     assert len(ok(api.get("/api/datasets"))["items"]) == 5
 
 

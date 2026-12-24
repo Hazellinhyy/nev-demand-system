@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 import pytest
 
-from backend import main
+from backend.main import app
 from backend.core import config
 from backend.db import migrator
 from backend.services import research_assets, research_collection
@@ -26,15 +26,13 @@ def _select(monkeypatch, directory):
     monkeypatch.setenv("NEV_DB_FILE", str(db))
     monkeypatch.setenv("NEV_UPLOAD_DIR", str(uploads))
     monkeypatch.setenv("NEV_RESEARCH_DIR", str(research))
-    # 测试进程在收集阶段已加载应用，同时切换其运行路径。
-    for module in (main, config):
-        monkeypatch.setattr(module, "DB_FILE", db)
-        monkeypatch.setattr(module, "UPLOAD_DIR", uploads)
+    monkeypatch.setattr(config, "DB_FILE", db)
+    monkeypatch.setattr(config, "UPLOAD_DIR", uploads)
     monkeypatch.setattr(research_assets, "RESEARCH_DIR", research)
     return db, uploads, research
 
 
-def test_offline_research_snapshot_roundtrip(tmp_path, monkeypatch):
+def test_offline_research_snapshot_roundtrip(tmp_path, monkeypatch, seed_db):
     src, dst = tmp_path / "source", tmp_path / "restore"
     db, uploads, research = _select(monkeypatch, src)
     shutil.copytree(config.ROOT / "data/research", research)
@@ -44,7 +42,7 @@ def test_offline_research_snapshot_roundtrip(tmp_path, monkeypatch):
         pytest.fail("归档和重跑必须可以离线完成")
 
     monkeypatch.setattr(socket.socket, "connect", block_network)
-    api = TestClient(main.app, headers={"X-NEV-Version": "extended"})
+    api = TestClient(app, headers={"X-NEV-Version": "extended"})
     credentials = {"username": "restore_admin", "password": "test-session-only"}
     assert _json(api.post("/api/auth/register", json=credentials))["role"] == "admin"
     auth = _json(api.post("/api/auth/login", json=credentials))

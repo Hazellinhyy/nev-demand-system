@@ -1,7 +1,6 @@
-"""阶段九报告。只在 pytest 的临时 SQLite 中保存实验。"""
+"""实验报告。只在 pytest 的临时 SQLite 中保存实验。"""
 
 import json
-import shutil
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -11,27 +10,26 @@ import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from backend import main
+from backend.core.database import db_conn
+from backend.domain import forecasting
+from backend.main import app
 from backend.services import experiment_service as experiments
 
-client = TestClient(main.app)
+client = TestClient(app)
 runs = "/api/forecast-runs"
 
 
 @pytest.fixture()
-def accounts(tmp_path, monkeypatch):
-    db = tmp_path / "reports.db"
-    shutil.copyfile(main.DB_FILE, db)
-    monkeypatch.setattr(main, "DB_FILE", db)
+def accounts(isolated_local_db, monkeypatch):
     monkeypatch.setattr(
-        main, "_predict_named", lambda values, steps, name, issues: np.full(steps, 2.75)
+        forecasting, "_predict_named", lambda values, steps, name, issues: np.full(steps, 2.75)
     )
     result = {}
     for role in ("admin", "analyst", "viewer", "other"):
         payload = {"username": f"report_{role}", "password": "TestPass123"}
         assert client.post("/api/auth/register", json=payload).status_code == 200
         if role in {"analyst", "other"}:
-            with main.db_conn() as conn:
+            with db_conn() as conn:
                 conn.execute(
                     "UPDATE users SET role='analyst' WHERE username=?", (payload["username"],)
                 )
@@ -97,7 +95,7 @@ def test_snapshot_is_bound_to_execution_and_replay_ignores_current_version(accou
         experiments, "_capture_inputs", lambda *args: pytest.fail("历史记录读了当前数据")
     )
     monkeypatch.setattr(
-        main, "_predict_named", lambda values, steps, name, issues: np.full(steps, 5.25)
+        forecasting, "_predict_named", lambda values, steps, name, issues: np.full(steps, 5.25)
     )
     shifted = {**h, "X-NEV-Version": "extended"}
     assert client.get(url + "/report.md", headers=shifted).content == report
@@ -116,7 +114,7 @@ def test_snapshot_is_bound_to_execution_and_replay_ignores_current_version(accou
     publish = f"/api/admin/forecast-runs/{rid}/publish"
     admin = accounts["admin"]
     assert client.patch(publish, json={"published": True}, headers=admin).status_code == 200
-    with main.db_conn() as conn:
+    with db_conn() as conn:
         conn.execute(
             "UPDATE forecast_runs SET result_json=json_set(result_json, "
             "'$.comparison.history_values[0]', -10) WHERE id=?",
@@ -218,7 +216,7 @@ def test_catalog_matches_live_presets_and_optional_dependency(accounts, monkeypa
     monkeypatch.setattr(catalog, "import_module", without_xgb)
     assert client.get("/api/algorithms").status_code == 401
     rows = client.get("/api/algorithms", headers=accounts["viewer"]).json()["items"]
-    assert [r["name"] for r in rows if r["kind"] == "compare"] == main.ALGORITHM_NAMES
+    assert [r["name"] for r in rows if r["kind"] == "compare"] == forecasting.ALGORITHM_NAMES
     by_name = {r["name"]: r for r in rows}
     assert by_name["SARIMA"]["parameters"]["seasonal_order"] == [1, 1, 1, 12]
     assert not by_name["XGBoost"]["available"] and "xgboost" in by_name["XGBoost"]["reason"]

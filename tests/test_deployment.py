@@ -1,4 +1,4 @@
-"""阶段十一的所有写操作仅落在 pytest 临时目录。"""
+"""部署、备份和恢复测试仅在临时目录中写入。"""
 
 import asyncio
 import hashlib
@@ -89,7 +89,6 @@ def test_backup_rollback_drill(tmp_path, bundle, source):
 
 
 def test_restored_report_without_network(tmp_path, bundle, monkeypatch):
-    from backend import main  # noqa: F401  先按实际入口装配依赖，仅使用 conftest 临时库
     from backend.repositories.experiment_repository import search_experiment_runs
     from backend.services.report_service import saved_markdown_response
 

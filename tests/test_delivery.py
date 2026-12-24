@@ -37,3 +37,13 @@ def test_offline_downloads_and_integrity():
             for buf in iter(lambda: fp.read(2**20), b""):
                 checksum.update(buf)
         assert checksum.hexdigest() == meta["sha256"]
+
+
+def test_history_archive_is_materialized():
+    path = BASE / "evidence/full/历史存档_教师列.csv"
+    assert path.stat().st_size == 106287480, "请先运行 git lfs pull"
+    checksum = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    assert checksum.hexdigest() == "186617ecf6843aec10b04de1d07f118e66a75f41c0b2cdc3190c0739e644bd9c"

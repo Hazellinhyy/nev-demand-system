@@ -1,8 +1,45 @@
-"""加载应用时也使用独立库，避免检查误触本机采集任务。"""
+"""在导入应用前隔离运行目录。收集测试不会建库或启动调度器。"""
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
+import pytest
+
 _init = tempfile.TemporaryDirectory()
-os.environ["NEV_DB_FILE"] = str(Path(_init.name) / "initial.db")
+_root = Path(_init.name)
+for key, name in {
+    "DB_FILE": "seed.db",
+    "UPLOAD_DIR": "uploads",
+    "UPDATES_DIR": "updates",
+    "BACKUP_DIR": "backups",
+    "LOG_DIR": "logs",
+}.items():
+    os.environ["NEV_" + key] = str(_root / name)
+
+
+@pytest.fixture(scope="session")
+def seed_db():
+    from backend.core import config
+    from backend.update_center import init_update_db
+
+    assert config.get_db_file() == _root / "seed.db"
+    init_update_db()
+    return config.get_db_file()
+
+
+@pytest.fixture
+def isolated_local_db(seed_db, tmp_path, monkeypatch):
+    from backend.core import config
+    from backend.services import market_service
+
+    db = tmp_path / "test.db"
+    shutil.copyfile(seed_db, db)
+    for key in ("EXTENDED", "APPROVED_SPEC_COUNT", "SPEC_REV"):
+        monkeypatch.setattr(market_service, key, getattr(market_service, key))
+    monkeypatch.setattr(config, "DB_FILE", db)
+    monkeypatch.setattr(config, "UPLOAD_DIR", tmp_path / "uploads")
+    config.UPLOAD_DIR.mkdir()
+    yield db
+    db.unlink(missing_ok=True)

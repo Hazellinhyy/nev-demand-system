@@ -1,6 +1,6 @@
 import pytest
 
-from backend import update_center
+from backend.services import update_worker as update_center
 from backend.core.database import db_conn
 
 AH = "/api/update-center/autohome"
@@ -9,7 +9,7 @@ AH = "/api/update-center/autohome"
 def test_actual_autohome_capture_and_original_csv():
     from collections import Counter
 
-    from backend import param_data as params
+    from backend.domain import param_data as params
 
     assert not hasattr(params, "audit_hash")
     assert not (params.BASE / "evidence/full/pairs.jsonl.gz").exists()
@@ -38,8 +38,8 @@ def test_actual_autohome_capture_and_original_csv():
 
 
 def test_autohome_history_and_price_semantics():
-    from backend import param_data as p
-    from backend import spec_center as sc
+    from backend.domain import param_data as p
+    from backend.services import spec_service as sc
 
     hist = p.load_fixture("historical")[0]
     records = list(p.project(hist))
@@ -88,7 +88,7 @@ def test_auto_export_same_header(client, register_login):
     import csv
     import io
 
-    from backend.param_data import HEAD, read_clean
+    from backend.domain.param_data import HEAD, read_clean
 
     _, admin = register_login()
     d = client.get("/api/update-center/summary", headers=admin).json()["parameters"]
@@ -124,7 +124,7 @@ def test_auto_export_same_header(client, register_login):
 
 
 def test_active_has_only_eligible_records():
-    from backend import spec_center as sc
+    from backend.services import spec_service as sc
 
     with db_conn() as c:
         assert all(sc.classify(x)[0] == "新增候选" for x in sc.active(c))
@@ -138,8 +138,8 @@ def test_active_has_only_eligible_records():
 
 
 def test_combined_fetch_succeeds_when_ranking_empty(monkeypatch):
-    from backend import spec_center as sc
-    from backend.audit import BUNDLE, load_json
+    from backend.services import spec_service as sc
+    from backend.verification.audit import BUNDLE, load_json
 
     calls = []
 
@@ -165,7 +165,7 @@ def test_combined_fetch_succeeds_when_ranking_empty(monkeypatch):
 def test_specs_unavailable_does_not_delete_old_page(monkeypatch):
     from contextlib import nullcontext
 
-    from backend import spec_center as sc
+    from backend.services import spec_service as sc
 
     def failed(page, sid):
         raise ValueError("HTTP 503")
@@ -195,7 +195,7 @@ def test_rotation_skip_and_stop(monkeypatch):
     from contextlib import nullcontext
     from datetime import datetime, timedelta
 
-    from backend import spec_center as sc
+    from backend.services import spec_service as sc
 
     with db_conn() as c:
         first = sc.plan(c, 8, None)

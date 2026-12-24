@@ -7,7 +7,7 @@ import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import update_center
+from backend.services import update_worker as update_center
 from backend.core import config
 from backend.core.config import RESEARCH_DIR
 from backend.core.database import db_conn

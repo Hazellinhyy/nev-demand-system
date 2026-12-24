@@ -9,14 +9,14 @@ from typing import Optional
 import pandas as pd
 from fastapi import HTTPException
 
-from ..audit import BASEHASH
+from ..verification.audit import BASEHASH
 from ..core.config import DATA, ROOT, get_sales_file, get_specs_file
 from ..core.files import cached_sha256
 from ..core.version_context import is_extended_version
-from ..energy import label
-from ..energy import series_key as clean_name
-from ..history_clean import baseline
-from ..may_reconcile import OLD_NAMES
+from ..domain.energy import label
+from ..domain.energy import series_key as clean_name
+from ..domain.history_clean import baseline
+from ..domain.may_reconcile import OLD_NAMES
 
 NEV_TYPES = {"纯电动", "插电式混合动力", "增程式", "氢燃料", "新能源（多种动力）"}
 KNOWN_ENERGY = NEV_TYPES | {

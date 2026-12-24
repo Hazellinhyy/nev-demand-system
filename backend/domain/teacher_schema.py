@@ -9,7 +9,7 @@ import unicodedata
 from collections import Counter
 from functools import lru_cache
 
-from .core.config import ROOT, get_specs_file
+from ..core.config import ROOT, get_specs_file
 
 BASE_DIR = ROOT / "evidence/full"
 ORIGINAL_SHA = "371cc4a048b0aa6d8a0b92b5f9a5ffd311b15cb8e5ccfb2f43418a85010476f1"

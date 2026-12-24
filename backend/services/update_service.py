@@ -8,15 +8,15 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
-from .. import spec_center as sc
-from .. import update_center as uc
-from ..audit import compare, comparison_csv, csv_data, match_models, stats
+from . import spec_service as sc
+from . import update_worker as uc
+from ..verification.audit import compare, comparison_csv, csv_data, match_models, stats
 from ..core.config import get_db_file
 from ..core.database import db_conn
 from ..db.migrator import DEFAULT_BACKUP_ROOT, get_migration_status
-from ..history_clean import EVIDENCE as HISTORY_CHECK
-from ..may_reconcile import EVIDENCE
-from ..oweidata import CST, FIELDS, SITE
+from ..domain.history_clean import EVIDENCE as HISTORY_CHECK
+from ..domain.may_reconcile import EVIDENCE
+from ..collection.oweidata import CST, FIELDS, SITE
 from ..repositories.snapshot_repository import (
     get_snapshot_body,
     get_verification_pair,

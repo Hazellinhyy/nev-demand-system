@@ -7,7 +7,7 @@ import json
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 
-from .full_catalog import read
+from ..collection.full_catalog import read
 from .teacher_schema import (
     BASE_DIR,
     EMPTY,

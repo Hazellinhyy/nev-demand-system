@@ -22,7 +22,7 @@ for key, name in {
 @pytest.fixture(scope="session")
 def seed_db():
     from backend.core import config
-    from backend.update_center import init_update_db
+    from backend.services.update_worker import init_update_db
 
     assert config.get_db_file() == _root / "seed.db"
     init_update_db()

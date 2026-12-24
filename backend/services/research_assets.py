@@ -17,7 +17,7 @@ from ..core.config import RESEARCH_DIR, ROOT, get_upload_dir
 from ..core.database import db_conn
 from ..core.files import cached_sha256
 from ..domain.teacher_books import LABELS, MAKERS, inspect_template, month_at
-from ..oweidata import now
+from ..collection.oweidata import now
 from ..repositories import research_repository as repo
 from ..repositories.task_repository import (
     create_task_run,
@@ -25,7 +25,7 @@ from ..repositories.task_repository import (
     update_task_progress,
 )
 from ..repositories.user_repository import record_audit_log
-from ..update_center import LOCK
+from .update_worker import LOCK
 from .market_service import MarketSnapshot
 
 

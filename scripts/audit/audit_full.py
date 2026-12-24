@@ -5,10 +5,10 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from backend.clean_specs import rebuild
-from backend.full_report import REPORT, report
-from backend.history_audit import archive_export, audit, crosswalk
-from backend.teacher_schema import BASE_DIR
+from backend.domain.clean_specs import rebuild
+from backend.verification.full_report import REPORT, report
+from backend.verification.history_audit import archive_export, audit, crosswalk
+from backend.domain.teacher_schema import BASE_DIR
 from scripts.paths import RECHECKS, add_report_dir
 
 if __name__ == "__main__":

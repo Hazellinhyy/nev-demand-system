@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 from scripts.paths import RECHECKS
-from backend.vault_reader import VAULT_REF, archive_directory, compact_archive, create_index
+from backend.collection.vault_reader import VAULT_REF, archive_directory, compact_archive, create_index
 
 
 def main():

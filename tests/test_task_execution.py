@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import update_center
+from backend.services import update_worker as update_center
 from backend.core.database import db_conn
 from backend.repositories import task_repository as tasks
 from backend.services import scheduler_service as scheduler
@@ -195,7 +195,7 @@ def test_registration_or_confirmation_failure_prevents_collection(monkeypatch, p
 
 
 def test_duplicate_scheduler_start_and_stop(monkeypatch):
-    from backend import spec_center
+    from backend.services import spec_service as spec_center
 
     entered = threading.Event()
     monkeypatch.setattr(spec_center, "STOP_SWEEP", threading.Event())

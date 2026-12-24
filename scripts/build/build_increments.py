@@ -5,10 +5,10 @@ import gzip
 import hashlib
 from pathlib import Path
 
-from backend.param_data import load_fixture
+from backend.domain.param_data import load_fixture
 from backend.services.history_service import active_pages
-from backend.spec_center import shape
-from backend.teacher_schema import BASE_DIR, compact
+from backend.services.spec_service import shape
+from backend.domain.teacher_schema import BASE_DIR, compact
 from scripts.paths import RECHECKS
 
 

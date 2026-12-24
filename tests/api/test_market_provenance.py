@@ -9,7 +9,7 @@ import numpy as np
 import openpyxl
 import pytest
 
-from backend import update_center
+from backend.services import update_worker as update_center
 from backend.core import config
 from backend.core.database import db_conn
 from backend.domain import forecasting

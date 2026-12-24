@@ -10,7 +10,7 @@ from ..domain.forecasting import (
     compute_time_scope,
     extract_last_contiguous_series,
 )
-from ..teacher_schema import key
+from ..domain.teacher_schema import key
 from .market_service import (
     MarketSnapshot,
     current_snapshot,

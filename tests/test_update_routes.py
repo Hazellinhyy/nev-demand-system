@@ -7,9 +7,10 @@ import threading
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import main, update_center
+from backend import main
+from backend.services import update_worker as update_center
 from backend.api.dependencies import current_user
-from backend.param_data import HEAD
+from backend.domain.param_data import HEAD
 
 pytestmark = pytest.mark.usefixtures("isolated_local_db")
 
@@ -115,7 +116,7 @@ def test_snapshot_exports_and_busy_lock(admin_api):
 
 
 def test_sweep_stop_retry_and_audit(admin_api, monkeypatch):
-    from backend import spec_center
+    from backend.services import spec_service as spec_center
     from backend.core.database import db_conn
     from backend.repositories.task_repository import create_task_run, finish_task_run
 
@@ -185,7 +186,7 @@ def wait_for_task():
 
 @pytest.mark.parametrize("kind,sid,limit", [("specs", "123", 3), ("specs", None, 15), ("both", None, 24)])
 def test_retry_replays_exact_parameters(admin_api, monkeypatch, kind, sid, limit):
-    from backend import spec_center
+    from backend.services import spec_service as spec_center
 
     calls = []
 
@@ -275,8 +276,8 @@ def test_snapshot_history_follows_task_id_even_for_repeated_empty_months(admin_a
 def test_spec_capture_links_only_new_pages(admin_api, monkeypatch):
     from contextlib import nullcontext
 
-    from backend import spec_center
-    from backend.param_data import load_fixture
+    from backend.services import spec_service as spec_center
+    from backend.domain.param_data import load_fixture
 
     pg = load_fixture("current")[0]
     sid = pg["series_id"]
@@ -297,9 +298,9 @@ def test_spec_capture_links_only_new_pages(admin_api, monkeypatch):
 def test_retry_keeps_frozen_targets_and_skips_verified_pages(admin_api, monkeypatch, kind):
     from contextlib import nullcontext
 
-    from backend import spec_center as sc
+    from backend.services import spec_service as sc
     from backend.core.database import db_conn
-    from backend.param_data import load_fixture
+    from backend.domain.param_data import load_fixture
 
     pages = {page["series_id"]: page for page in load_fixture("current")}
     original = list(pages)[:3]

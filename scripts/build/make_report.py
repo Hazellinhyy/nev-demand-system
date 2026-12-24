@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from backend.core.files import file_sha256
-from backend.audit import (
+from backend.verification.audit import (
     BASEHASH,
     BOOK,
     BUNDLE,
@@ -22,7 +22,7 @@ from backend.audit import (
     stats,
     teacher,
 )
-from backend.oweidata import save_json
+from backend.collection.oweidata import save_json
 from scripts.paths import RECHECKS, add_report_dir, directory_url, report_path
 
 

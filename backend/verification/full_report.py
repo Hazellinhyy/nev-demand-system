@@ -7,9 +7,9 @@ import gzip
 import json
 from pathlib import Path
 
-from .clean_specs import CLEAN
-from .full_catalog import read
-from .teacher_schema import BASE_DIR, HEAD, ROOT, compact
+from ..domain.clean_specs import CLEAN
+from ..collection.full_catalog import read
+from ..domain.teacher_schema import BASE_DIR, HEAD, ROOT, compact
 
 REPORT_DIR = ROOT / "reports"
 REPORT = "00_全目录与历史年款核验.html"

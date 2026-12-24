@@ -1,6 +1,6 @@
 import pytest
 
-from backend import update_center
+from backend.services import update_worker as update_center
 from backend.core.database import db_conn
 from backend.core.version_context import ACTIVE
 from backend.services import forecast_service
@@ -11,8 +11,8 @@ def test_may_before_after_and_unchanged_history(client, register_login):
     import csv
     import io
 
-    from backend.audit import history_rows, teacher
-    from backend.may_reconcile import certificate, repair_history
+    from backend.verification.audit import history_rows, teacher
+    from backend.domain.may_reconcile import certificate, repair_history
 
     rows, moves = certificate()
     raw = history_rows()
@@ -66,8 +66,8 @@ def test_may_detail_download_and_roles(client, register_login):
 
 
 def test_independent_may_visible_columns():
-    from backend.audit import BUNDLE, load_json, teacher
-    from backend.may_reconcile import EVIDENCE, certificate, independent
+    from backend.verification.audit import BUNDLE, load_json, teacher
+    from backend.domain.may_reconcile import EVIDENCE, certificate, independent
 
     copy = load_json(EVIDENCE / "2026-05_独立复采.json")
     web = independent(copy)
@@ -83,8 +83,8 @@ def test_independent_may_visible_columns():
 
 
 def test_tie_cannot_hide_repeated_models():
-    from backend.audit import BUNDLE, load_json, teacher
-    from backend.may_reconcile import prepare, same_allocation
+    from backend.verification.audit import BUNDLE, load_json, teacher
+    from backend.domain.may_reconcile import prepare, same_allocation
 
     rows = load_json(BUNDLE / "2026-05.json")["rows"]
     assert same_allocation(rows)
@@ -112,8 +112,8 @@ def test_prior_alias_query_and_new_month_kept_distinct():
 
 
 def test_future_ties_detected_without_manual_review():
-    from backend.audit import BUNDLE, load_json
-    from backend.may_reconcile import boundary_duplicates
+    from backend.verification.audit import BUNDLE, load_json
+    from backend.domain.may_reconcile import boundary_duplicates
 
     snap = load_json(BUNDLE / "2026-09.json")
     assert boundary_duplicates(snap) == [(399, 401), (597, 601), (598, 602)]

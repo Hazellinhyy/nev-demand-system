@@ -10,9 +10,10 @@ from collections import Counter, defaultdict
 
 import aiohttp
 
+from .retry import transient
 from .full_catalog import read, save
 from .oweidata import digest, now
-from .param_data import catalog_map, key, load_fixture, read_clean
+from ..domain.param_data import catalog_map, key, load_fixture, read_clean
 
 
 def directory(folder):
@@ -84,7 +85,7 @@ def url(kind, i):
     return f"https://car.autohome.com.cn/config/{kind}/{i}.html"
 
 
-from .retry import transient
+
 
 
 def pending_page(folder, k, i):

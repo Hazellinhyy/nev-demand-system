@@ -3,9 +3,9 @@
 from collections import Counter
 from functools import lru_cache
 
-from .core.files import file_sha256
-from .audit import BASEHASH, BOOK, BUNDLE, check_source, load_json, teacher
-from .oweidata import digest, validate
+from ..core.files import file_sha256
+from ..verification.audit import BASEHASH, BOOK, BUNDLE, check_source, load_json, teacher
+from ..collection.oweidata import digest, validate
 
 MAY = "2026-05"
 APR = "2026-04"

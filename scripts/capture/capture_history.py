@@ -4,8 +4,8 @@ import argparse, csv, math, re
 from pathlib import Path
 from collections import defaultdict
 from playwright.sync_api import sync_playwright
-from backend import oweidata as ow
-from backend.audit import ROOT, load_json
+from backend.collection import oweidata as ow
+from backend.verification.audit import ROOT, load_json
 
 INPUT = ROOT / "evidence/历史核验输入.csv"
 

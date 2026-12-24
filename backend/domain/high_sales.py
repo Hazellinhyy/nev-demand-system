@@ -1,8 +1,8 @@
 """极值修订只作用于已核验的历史输入。按销量降序，量相同时沿用原序。"""
 
 from functools import lru_cache
-from .audit import ROOT, load_json
-from .oweidata import digest
+from ..verification.audit import ROOT, load_json
+from ..collection.oweidata import digest
 
 DIR = ROOT / "evidence/high_sales"
 EXPECTED = "1e0c09a85e77305620a211bfa1c792cf7ec518b49b9a41f52ac2ce612468049c"
@@ -30,7 +30,7 @@ def rerank(rows, patch):
         if not r or r[1] != edit["rank"] or r[3] != edit["old"] or key in values:
             raise ValueError("无效的销量变更")
         v = edit["new"]
-        if v is not None and (type(v) != int or v <= 0):
+        if v is not None and (type(v) is not int or v <= 0):
             raise ValueError("销量只允许正整数")
         delta += (v or 0) - r[3]
         values[key] = v

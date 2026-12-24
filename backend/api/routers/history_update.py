@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from ...clean_specs import CLEAN
+from ...domain.clean_specs import CLEAN
 from ...core.config import get_specs_file
 from ...services.history_service import download_path, history_overview
 from ..dependencies import require_admin

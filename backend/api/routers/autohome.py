@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
-from ... import spec_center
+from ...services import spec_service as spec_center
 from ..dependencies import require_admin
 
 router = APIRouter(prefix="/api/update-center/autohome")

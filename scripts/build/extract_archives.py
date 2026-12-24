@@ -4,8 +4,8 @@ import argparse, csv, hashlib, json
 from collections import defaultdict
 from pathlib import Path
 from openpyxl import load_workbook
-from backend.audit import ROOT
-from backend.oweidata import digest
+from backend.verification.audit import ROOT
+from backend.collection.oweidata import digest
 from scripts.capture.capture_history import targets
 
 BLUE = "eacac939fe85fd8913755ff4cc61f2e0b77f6187"

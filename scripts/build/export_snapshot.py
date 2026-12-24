@@ -16,16 +16,16 @@ from scripts.snapshot import isolated_snapshot
 def generate(out):
     from backend.services import market_service as m
     from backend.services.quality_service import get_data_quality
-    from backend import spec_center as sc
+    from backend.services import spec_service as sc
     from backend.services.update_service import history_csv
-    from backend.teacher_schema import HEAD, compact, writer
-    from backend.audit import FIELDS
-    from backend.history_clean import notes
-    from backend.may_reconcile import ALIASES, certificate
+    from backend.domain.teacher_schema import HEAD, compact, writer
+    from backend.verification.audit import FIELDS
+    from backend.domain.history_clean import notes
+    from backend.domain.may_reconcile import ALIASES, certificate
 
     aliases = {v[0]: " ".join(k) for k, v in ALIASES.items()}
     revised = certificate()[0]
-    from backend.param_data import key
+    from backend.domain.param_data import key
 
     out.mkdir(exist_ok=True, parents=True)
     files = {}

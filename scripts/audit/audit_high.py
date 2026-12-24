@@ -4,10 +4,10 @@ import argparse, calendar, json, base64
 from pathlib import Path
 from scripts.paths import add_report_dir, report_path
 from collections import Counter
-from backend.high_sales import DIR, rerank
-from backend.audit import csv_data, load_json, ROOT
-from backend.oweidata import digest, save_json
-from backend.history_clean import check_unique
+from backend.domain.high_sales import DIR, rerank
+from backend.verification.audit import csv_data, load_json, ROOT
+from backend.collection.oweidata import digest, save_json
+from backend.domain.history_clean import check_unique
 from scripts.audit.audit_groups import original
 from scripts.capture.capture_high import manifest, require
 

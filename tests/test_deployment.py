@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from backend import operations
+from backend import cli as operations
 from backend.db import migrator
 
 

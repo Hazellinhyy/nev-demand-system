@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import app as application
-from backend import operations
+from backend import cli as operations
 from backend.core import config
 
 

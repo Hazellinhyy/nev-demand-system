@@ -7,7 +7,7 @@ import json
 from collections import Counter
 from openpyxl import load_workbook
 from scripts.paths import RECHECKS, add_report_dir, report_path
-from backend.audit import (
+from backend.verification.audit import (
     BOOK,
     BUNDLE,
     FIELDS,
@@ -19,7 +19,7 @@ from backend.audit import (
     read_sheet,
     teacher,
 )
-from backend.may_reconcile import (
+from backend.domain.may_reconcile import (
     APR,
     MAY,
     EVIDENCE,

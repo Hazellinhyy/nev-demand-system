@@ -8,9 +8,10 @@ from typing import Any, Dict
 
 from fastapi import HTTPException
 
-from .. import spec_center, update_center
+from . import spec_service as spec_center
+from . import update_worker as update_center
 from ..core.database import db_conn
-from ..oweidata import CST
+from ..collection.oweidata import CST
 from ..repositories.task_repository import (
     get_scheduler_config,
     list_recent_task_runs,

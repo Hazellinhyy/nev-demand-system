@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from scripts.paths import add_report_dir, report_path
 from backend.core.files import file_sha256
-from backend.audit import (
+from backend.verification.audit import (
     ROOT,
     BASEHASH,
     BOOK,
@@ -15,9 +15,9 @@ from backend.audit import (
     csv_data,
     check_source,
 )
-from backend import oweidata as ow
-from backend.may_reconcile import repair_history, ALIASES
-from backend.history_clean import EVIDENCE as E, execute
+from backend.collection import oweidata as ow
+from backend.domain.may_reconcile import repair_history, ALIASES
+from backend.domain.history_clean import EVIDENCE as E, execute
 from scripts.capture.capture_history import targets, CATEGORIES, INPUT
 
 

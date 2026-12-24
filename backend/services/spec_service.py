@@ -8,11 +8,11 @@ from functools import lru_cache
 
 from fastapi import HTTPException
 
-from . import autohome as ah
-from .core.database import db_conn
-from .core.files import file_sha256
-from .oweidata import CST, digest, now
-from .param_data import (
+from ..collection import autohome as ah
+from ..core.database import db_conn
+from ..core.files import file_sha256
+from ..collection.oweidata import CST, digest, now
+from ..domain.param_data import (
     HEAD,
     catalog_map,
     classify,
@@ -22,12 +22,12 @@ from .param_data import (
     load_fixture,
     project,
 )
-from .repositories import spec_repository as specs
-from .repositories.snapshot_repository import get_active_autohome_specs as active
-from .repositories.snapshot_repository import latest_sales_rows
-from .repositories.task_repository import get_task_run_by_id, save_completed
-from .services import market_service as market
-from .teacher_schema import BASE_DIR, compact, jsonlines
+from ..repositories import spec_repository as specs
+from ..repositories.snapshot_repository import get_active_autohome_specs as active
+from ..repositories.snapshot_repository import latest_sales_rows
+from ..repositories.task_repository import get_task_run_by_id, save_completed
+from . import market_service as market
+from ..domain.teacher_schema import BASE_DIR, compact, jsonlines
 
 LIMIT = 8
 STOP_SWEEP = threading.Event()

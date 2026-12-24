@@ -16,8 +16,8 @@ from functools import lru_cache
 
 import zstandard
 
-from .param_data import originals
-from .teacher_schema import compact, convert, dumpjson, key, read_clean, safe, writer, year_series
+from ..domain.param_data import originals
+from ..domain.teacher_schema import compact, convert, dumpjson, key, read_clean, safe, writer, year_series
 
 VAULT_REF = "5d791c2241a1e48f3be9251b913e41e500563f99"
 VAULT_SOURCE = "https://github.com/swoiow/autohome/tree/" + VAULT_REF + "/vaults"

@@ -8,11 +8,11 @@ import shutil
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 
-from .core.config import get_specs_file
-from .full_catalog import read
-from .oweidata import digest, now
-from .param_data import KEYS, catalog_map, key, load_fixture, project, read_clean
-from .teacher_schema import (
+from ..core.config import get_specs_file
+from ..collection.full_catalog import read
+from ..collection.oweidata import digest, now
+from ..domain.param_data import KEYS, catalog_map, key, load_fixture, project, read_clean
+from ..domain.teacher_schema import (
     BASE_DIR,
     EMPTY,
     HEAD,

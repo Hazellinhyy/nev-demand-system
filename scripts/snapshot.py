@@ -26,7 +26,7 @@ def isolated_snapshot(version: str = "baseline"):
                 setattr(config, key, value)
             if config.get_db_file() != paths["DB_FILE"]:
                 raise RuntimeError("无法切换到临时数据库，已取消复核")
-            from backend.update_center import init_update_db
+            from backend.services.update_worker import init_update_db
 
             init_update_db()
             yield

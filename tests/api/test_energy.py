@@ -1,4 +1,4 @@
-from backend import update_center
+from backend.services import update_worker as update_center
 from backend.services import forecast_service
 from backend.services import market_service as market
 from backend.services.quality_service import get_data_quality
@@ -17,7 +17,7 @@ def test_energy_label_is_time_and_maker_gated():
             energy_type=["未匹配", "未匹配", "未匹配", "汽油"],
         )
     )
-    from backend.energy import label
+    from backend.domain.energy import label
 
     data["vehicle"] = data.base_name
     specs = pd.DataFrame(
@@ -77,7 +77,7 @@ def test_baseline_timeline_and_evidence():
 def test_before_launch_and_mixed_energy():
     import pandas as pd
 
-    from backend.energy import label
+    from backend.domain.energy import label
 
     data = pd.DataFrame(
         {
@@ -117,7 +117,7 @@ def test_before_launch_and_mixed_energy():
 
 
 def test_approved_parameters_recompute_existing_months(monkeypatch):
-    from backend import spec_center as sc
+    from backend.services import spec_service as sc
 
     u = market.RAW_SALES[
         (market.RAW_SALES.energy_type == "未匹配") & (market.RAW_SALES.month == "2026-05")

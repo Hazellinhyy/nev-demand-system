@@ -12,7 +12,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from backend import app as application
-from backend import spec_center
+from backend.services import spec_service as spec_center
 from backend.core import config
 from backend.db import migrator
 from backend.services import scheduler_service
@@ -69,7 +69,7 @@ def test_imports_do_not_touch_database(tmp_path):
         [
             sys.executable, "-c",
             "import backend.services.scheduler_service, backend.services.history_service, "
-            "backend.spec_center, backend.update_center, backend.main",
+            "backend.services.spec_service, backend.services.update_worker, backend.main",
         ],
         env={**os.environ, "NEV_DB_FILE": str(db)},
         cwd=config.ROOT,

@@ -4,9 +4,9 @@ import argparse
 import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright, Error
-from backend.retry import transient
-from backend import oweidata as ow
-from backend.audit import ROOT
+from backend.collection.retry import transient
+from backend.collection import oweidata as ow
+from backend.verification.audit import ROOT
 
 SOURCES = {
     "奕泽IZOA": "https://www.pcauto.com.cn/jxwd/4729/47291464.html",

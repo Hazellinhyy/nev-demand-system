@@ -10,15 +10,15 @@ from threading import Event
 import pandas as pd
 from fastapi import HTTPException
 
-from . import spec_center as sc
-from .audit import BUNDLE, acceptance, check_source, load_json, match_models
-from .core.database import db_conn
-from .db.migrator import run_migrations
-from .history_clean import baseline, check_unique, clean_month
-from .may_reconcile import boundary_duplicates, same_allocation
-from .oweidata import CST, TARGETS, collect, digest, now
-from .repositories import snapshot_repository as snapshots
-from .repositories.task_repository import (
+from . import spec_service as sc
+from ..verification.audit import BUNDLE, acceptance, check_source, load_json, match_models
+from ..core.database import db_conn
+from ..db.migrator import run_migrations
+from ..domain.history_clean import baseline, check_unique, clean_month
+from ..domain.may_reconcile import boundary_duplicates, same_allocation
+from ..collection.oweidata import CST, TARGETS, collect, digest, now
+from ..repositories import snapshot_repository as snapshots
+from ..repositories.task_repository import (
     advance_started_schedule,
     create_task_run,
     finish_task_run,
@@ -29,9 +29,9 @@ from .repositories.task_repository import (
     schedule_due,
     update_task_progress,
 )
-from .repositories.user_repository import record_audit_log
-from .schemas.tasks import task_parameters
-from .services import market_service as market
+from ..repositories.user_repository import record_audit_log
+from ..schemas.tasks import task_parameters
+from . import market_service as market
 
 LOCK = threading.Lock()
 
@@ -283,7 +283,7 @@ def execute(idx, kind, actor, sid=None, limit=8):
         if kind in ("both", "next", "verify"):
             outcomes.append(sales_job(idx, "next" if kind == "both" else kind, actor))
         if kind in ("full", "transfer"):
-            from .services.history_service import run_full, transfer
+            from .history_service import run_full, transfer
 
             with db_conn() as c:
                 context = get_task_run_by_id(c, idx)["context"]
@@ -367,7 +367,7 @@ def _register(c, kind, actor, sid, limit, parent_task_id, schedule):
         if kind in ("next", "both"):
             context["sales_cutoff"] = datetime.now(CST).strftime("%Y-%m")
         if kind == "transfer":
-            from .services.history_service import current
+            from .history_service import current
 
             context["release"] = current().name
         if schedule is not None:

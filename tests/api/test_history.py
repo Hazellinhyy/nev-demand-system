@@ -27,9 +27,9 @@ def test_history_access_and_no_path_injection(client, register_login):
 def test_full_reconciliation():
     import json
 
-    from backend.full_catalog import read
-    from backend.history_audit import decision, state
-    from backend.teacher_schema import BASE_DIR, HEAD
+    from backend.collection.full_catalog import read
+    from backend.verification.history_audit import decision, state
+    from backend.domain.teacher_schema import BASE_DIR, HEAD
 
     d = json.loads((BASE_DIR / "facts.json").read_text(encoding="utf-8"))
     rows = read(BASE_DIR / "checks.json.gz")
@@ -54,8 +54,8 @@ def test_full_reconciliation():
 def test_verified_master_cells_and_uniqueness():
     import csv
 
-    from backend.param_data import HEAD, key, read_clean
-    from backend.teacher_schema import BASE_DIR, EMPTY
+    from backend.domain.param_data import HEAD, key, read_clean
+    from backend.domain.teacher_schema import BASE_DIR, EMPTY
 
     original = read_clean()
     assert next(original) == HEAD
@@ -93,9 +93,9 @@ def test_full_task_stop_keeps_previous_report(tmp_path, monkeypatch):
 def test_real_measurements_and_no_restore():
     import csv
 
-    from backend.full_catalog import read
-    from backend.param_data import read_clean
-    from backend.teacher_schema import BASE_DIR, ROOT
+    from backend.collection.full_catalog import read
+    from backend.domain.param_data import read_clean
+    from backend.domain.teacher_schema import BASE_DIR, ROOT
 
     assert all(not x[6] for x in read(BASE_DIR / "checks.json.gz"))
     assert not (ROOT / "02_汽车之家参数核验.html").exists()
@@ -109,7 +109,7 @@ def test_config_cache_and_secondary_id(tmp_path):
     import gzip
     import hashlib
 
-    from backend.year_capture import alternatives, digest, pending_page, save, url
+    from backend.collection.year_capture import alternatives, digest, pending_page, save, url
 
     page = tmp_path / "spec_123.html.gz"
 
@@ -136,7 +136,7 @@ def test_config_cache_and_secondary_id(tmp_path):
 def test_transient_retry_and_no_retry_for_access_control(monkeypatch):
     import time
 
-    from backend import oweidata as ow
+    from backend.collection import oweidata as ow
 
     monkeypatch.setattr(time, "sleep", lambda s: None)
     seq = []

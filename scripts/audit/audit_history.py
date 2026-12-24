@@ -7,7 +7,7 @@ from collections import defaultdict
 
 from openpyxl import load_workbook
 
-from backend.audit import BOOK, csv_data, read_sheet
+from backend.verification.audit import BOOK, csv_data, read_sheet
 from scripts.paths import RECHECKS
 
 

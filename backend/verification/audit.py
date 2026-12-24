@@ -6,13 +6,13 @@ import re
 from collections import Counter
 from functools import lru_cache
 from io import StringIO
-from pathlib import Path
 
 from openpyxl import load_workbook
 
-from .oweidata import FIELDS, SITE, TARGETS, digest, validate
+from ..collection.oweidata import FIELDS, SITE, TARGETS, digest, validate
 
-ROOT = Path(__file__).resolve().parents[1]
+from ..core.config import ROOT
+
 BUNDLE = ROOT / "evidence" / "live"
 RAW = ROOT / "data" / "raw"
 BOOK = RAW / "monthly_vehicle_sales.xlsx"
@@ -172,7 +172,8 @@ def match_models(rows):
     ref = teacher()
     by_rank = {r[1]: r for r in rows}
     pairs = {}
-    key = lambda r: (r[0], r[2], r[4], r[3])
+    def key(r):
+        return r[0], r[2], r[4], r[3]
     for r in ref:
         got = by_rank.get(r[1])
         if got and key(got) == key(r):

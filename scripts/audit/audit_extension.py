@@ -14,10 +14,10 @@ from scripts.snapshot import isolated_snapshot
 
 
 def experiment(out):
-    from backend import spec_center as sc
+    from backend.services import spec_service as sc
     from backend.services import market_service as m
     from backend.services.quality_service import get_data_quality
-    from backend.teacher_schema import dumpjson, writer
+    from backend.domain.teacher_schema import dumpjson, writer
 
     out.mkdir(parents=True, exist_ok=True)
     examples = [

@@ -84,7 +84,7 @@ def _health() -> dict:
 
 def _check() -> bool:
     """返回是否存在待应用的迁移。检查期间不创建或升级数据库。"""
-    from .audit import BASEHASH
+    from .verification.audit import BASEHASH
 
     print(f"{cfg.PROFILE} · Python {sys.version.split()[0]} · SQLite {sqlite3.sqlite_version} · 依赖版本通过")
     print(f"数据库 {cfg.DB_FILE}\n上传 {cfg.UPLOAD_DIR}\n版本 {cfg.UPDATES_DIR}\n"

@@ -41,7 +41,7 @@ def test_resolved_history_in_model_and_download(client, register_login):
     import csv
     import io
 
-    from backend.history_clean import baseline
+    from backend.domain.history_clean import baseline
 
     _, a = register_login()
     data = client.get("/api/update-center/history.csv", headers=a)
@@ -87,8 +87,8 @@ def test_distinct_codes_not_summed():
 
 
 def test_wrong_snapshot_cannot_receive_old_repair():
-    from backend.audit import BUNDLE, load_json
-    from backend.history_clean import clean_month
+    from backend.verification.audit import BUNDLE, load_json
+    from backend.domain.history_clean import clean_month
 
     rows = load_json(BUNDLE / "2026-09.json")["rows"]
     saved = [r[:] for r in rows]
@@ -99,7 +99,7 @@ def test_wrong_snapshot_cannot_receive_old_repair():
 
 
 def test_duplicate_inside_page_and_invalid_volumes():
-    from backend.history_clean import check_unique
+    from backend.domain.history_clean import check_unique
 
     row = ["2027-02", 1, "车系A", 19, "厂商", "3 - 9", ""]
     for car, n in [("车系A", 18), ("车系a ", 19), ("", 1), ("车系B", 0), ("车系B", -2)]:
@@ -109,8 +109,8 @@ def test_duplicate_inside_page_and_invalid_volumes():
 
 
 def test_rebuild_all_groups_from_frozen_evidence(tmp_path):
-    from backend.history_clean import EVIDENCE, PLAN_HASH
-    from backend.oweidata import digest
+    from backend.domain.history_clean import EVIDENCE, PLAN_HASH
+    from backend.collection.oweidata import digest
     from scripts.audit.audit_groups import build
 
     data = build(tmp_path)
@@ -126,8 +126,8 @@ def test_rebuild_all_groups_from_frozen_evidence(tmp_path):
 
 
 def test_release_input_and_evidence_completeness():
-    from backend.audit import load_json
-    from backend.history_clean import EVIDENCE
+    from backend.verification.audit import load_json
+    from backend.domain.history_clean import EVIDENCE
 
     snaps = [load_json(p) for p in EVIDENCE.glob("????-??.json")]
     assert len(snaps) == 36

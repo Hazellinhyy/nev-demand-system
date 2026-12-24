@@ -16,7 +16,7 @@ from .core import config
 from .core.version_context import version_scope_middleware
 from .core.web_build import require_web_build, web_build_issue
 from .services import scheduler_service
-from .update_center import init_update_db
+from .services.update_worker import init_update_db
 
 _lifecycle_lock = Lock()
 _active_apps = 0

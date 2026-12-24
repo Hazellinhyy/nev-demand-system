@@ -3,8 +3,8 @@
 import argparse, os, re, json, hashlib, calendar, time
 from pathlib import Path
 from lxml import html
-from backend.audit import ROOT
-from backend.oweidata import now, digest, save_json
+from backend.verification.audit import ROOT
+from backend.collection.oweidata import now, digest, save_json
 
 SOURCE = ROOT / "evidence/high_sales"
 

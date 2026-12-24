@@ -12,7 +12,7 @@ from lxml import html
 
 from .autohome import CONFIG
 from .oweidata import digest, now
-from .param_data import catalog_map, key, load_fixture, read_clean
+from ..domain.param_data import catalog_map, key, load_fixture, read_clean
 
 SALE = "https://www.autohome.com.cn/{}/sale.html"
 

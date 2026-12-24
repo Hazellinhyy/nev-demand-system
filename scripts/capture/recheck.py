@@ -5,9 +5,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from backend.audit import acceptance, compare, comparison_csv, csv_data, stats
+from backend.verification.audit import acceptance, compare, comparison_csv, csv_data, stats
 from scripts.paths import RECHECKS
-from backend.oweidata import CST, FIELDS, TARGETS, collect, save_json
+from backend.collection.oweidata import CST, FIELDS, TARGETS, collect, save_json
 
 
 def run(folder):

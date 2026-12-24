@@ -6,22 +6,22 @@ import re
 import shutil
 import time
 
-from .. import autohome as ah
-from .. import spec_center as sc
-from ..brand_index import fetch_brands
-from ..clean_specs import CLEAN, rebuild
+from ..collection import autohome as ah
+from . import spec_service as sc
+from ..collection.brand_index import fetch_brands
+from ..domain.clean_specs import CLEAN, rebuild
 from ..core.config import UPDATES_DIR
 from ..core.database import db_conn
-from ..full_catalog import read, walk
-from ..full_report import REPORT, REPORT_DIR, report
-from ..history_audit import audit, crosswalk, package, pages
-from ..oweidata import digest
-from ..param_data import catalog_map, key
-from ..read_configs import renderer, replay
+from ..collection.full_catalog import read, walk
+from ..verification.full_report import REPORT, REPORT_DIR, report
+from ..verification.history_audit import audit, crosswalk, package, pages
+from ..collection.oweidata import digest
+from ..domain.param_data import catalog_map, key
+from ..collection.read_configs import renderer, replay
 from ..repositories.spec_repository import ensure_catalog_entry, latest_page
 from ..repositories.task_repository import pending_full_tasks, save_context
-from ..teacher_schema import BASE_DIR, dumpjson, year_series
-from ..year_capture import alternatives, collect_config, directory, plan
+from ..domain.teacher_schema import BASE_DIR, dumpjson, year_series
+from ..collection.year_capture import alternatives, collect_config, directory, plan
 
 STORE = UPDATES_DIR / "full"
 FILES = [

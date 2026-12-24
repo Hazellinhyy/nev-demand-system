@@ -1,11 +1,11 @@
 import pytest
 
-from backend import update_center
+from backend.services import update_worker as update_center
 from backend.core.database import db_conn
 
 
 def test_source_integrity():
-    from backend.audit import BUNDLE, check_source, load_json
+    from backend.verification.audit import BUNDLE, check_source, load_json
 
     for month in ["2026-10", "2026-05"]:
         data = load_json(BUNDLE / (month + ".json"))
@@ -13,7 +13,7 @@ def test_source_integrity():
         data["rows"][0][3] += 1
         with pytest.raises(ValueError):
             check_source(data, month)
-    from backend.oweidata import parse_row
+    from backend.collection.oweidata import parse_row
 
     with pytest.raises(ValueError):
         parse_row(["1", "星愿", "1", "吉利汽车", "0.00", "2026年6月"], "2026-05")
@@ -23,7 +23,7 @@ def test_all_live_files_and_extension(client, register_login):
     import csv
     import io
 
-    from backend.audit import BUNDLE, check_source, load_json
+    from backend.verification.audit import BUNDLE, check_source, load_json
 
     _, admin = register_login()
     status = client.get("/api/update-center/summary", headers=admin).json()
@@ -55,8 +55,8 @@ def test_all_live_files_and_extension(client, register_login):
 
 
 def test_crawler_replay_real_pages():
-    from backend.audit import BUNDLE, check_source, load_json
-    from backend.oweidata import SITE, read_month
+    from backend.verification.audit import BUNDLE, check_source, load_json
+    from backend.collection.oweidata import SITE, read_month
 
     # 使用真实快照回放网页翻页动作。独立的实测证据位于 evidence/live。
     class Element:
@@ -147,7 +147,7 @@ def test_crawler_replay_real_pages():
 
 
 def test_empty_result_is_not_a_zero_sale_or_network_failure(monkeypatch, client, register_login):
-    from backend.audit import BUNDLE, load_json
+    from backend.verification.audit import BUNDLE, load_json
 
     _, admin = register_login()
 

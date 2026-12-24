@@ -1,4 +1,4 @@
-from backend import update_center
+from backend.services import update_worker as update_center
 from backend.core.database import db_conn
 from backend.core.version_context import ACTIVE
 from backend.services import forecast_service, scheduler_service
@@ -56,7 +56,7 @@ def test_automatic_sales_chain_and_restart(client, register_login):
 
 
 def test_live_job_auto_applies_and_does_not_overwrite(monkeypatch):
-    from backend.audit import BUNDLE, load_json
+    from backend.verification.audit import BUNDLE, load_json
 
     with db_conn() as c:
         c.execute("DELETE FROM ev_snapshots WHERE month='2026-10' AND state='已入库'")
@@ -93,7 +93,7 @@ def test_live_job_auto_applies_and_does_not_overwrite(monkeypatch):
 
 
 def test_corrupt_month_is_not_applied(monkeypatch):
-    from backend.audit import BUNDLE, load_json
+    from backend.verification.audit import BUNDLE, load_json
 
     def bad(month, cb):
         data = load_json(BUNDLE / "2026-10.json")

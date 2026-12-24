@@ -5,10 +5,10 @@ import csv
 from collections import Counter
 
 from backend.core.files import file_sha256
-from backend.audit import load_json
-from backend.clean_specs import CLEAN
+from backend.verification.audit import load_json
+from backend.domain.clean_specs import CLEAN
 from backend.core.config import get_specs_file
-from backend.param_data import (
+from backend.domain.param_data import (
     HEAD,
     classify,
     key,
@@ -16,7 +16,7 @@ from backend.param_data import (
     project,
     read_clean,
 )
-from backend.teacher_schema import BASE_DIR, consistency
+from backend.domain.teacher_schema import BASE_DIR, consistency
 
 if __name__ == "__main__":
     argparse.ArgumentParser(description=__doc__).parse_args()

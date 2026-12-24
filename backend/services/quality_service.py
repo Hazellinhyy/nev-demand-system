@@ -10,9 +10,9 @@ import pandas as pd
 from ..core.config import ROOT
 from ..core.database import db_conn
 from ..core.version_context import is_extended_version
-from ..oweidata import FIELDS
+from ..collection.oweidata import FIELDS
 from ..repositories.snapshot_repository import quality_counts
-from ..teacher_schema import key
+from ..domain.teacher_schema import key
 from . import market_service as market
 
 

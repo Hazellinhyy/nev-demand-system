@@ -81,7 +81,7 @@ def main() -> None:
     os.chdir(BASE)
     _environment(args.command)
     if args.command != "install":
-        from backend.operations import execute
+        from backend.cli import execute
 
         execute(args)
 

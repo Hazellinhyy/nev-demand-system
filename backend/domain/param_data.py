@@ -7,9 +7,9 @@ import re
 from collections import Counter, defaultdict
 from functools import lru_cache
 
-from .autohome import verify
-from .core.config import ROOT as BASE
-from .oweidata import digest
+from ..collection.autohome import verify
+from ..core.config import ROOT as BASE
+from ..collection.oweidata import digest
 from .teacher_schema import EMPTY, HEAD, INDEX, consistency, convert, key, normalized, read_clean, safe
 
 FOLDER = BASE / "evidence/autohome"

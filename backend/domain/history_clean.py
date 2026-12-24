@@ -2,11 +2,11 @@
 
 from collections import defaultdict
 from functools import lru_cache
-from .core.files import file_sha256
-from .audit import ROOT, history_rows, load_json, BOOK, BASEHASH
+from ..core.files import file_sha256
+from ..verification.audit import ROOT, history_rows, load_json, BOOK, BASEHASH
 from .may_reconcile import repair_history
 from .high_sales import apply as apply_sales, evidence_labels
-from .oweidata import digest, validate
+from ..collection.oweidata import digest, validate
 
 EVIDENCE = ROOT / "evidence/history_check"
 PLAN_HASH = "4ed8d2d86bbb68652182c885249154944c3fd5209a7172f56c72a05a0a80b811"
@@ -31,7 +31,7 @@ def check_unique(rows):
         if (
             any(x in ("", "-", "未知厂商") for x in ident)
             or r[3] <= 0
-            or type(r[3]) != int
+            or type(r[3]) is not int
         ):
             raise ValueError(f"{r[0]} 第{r[1]}名车系、厂商或销量无效")
         if ident in seen:

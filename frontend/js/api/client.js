@@ -86,10 +86,13 @@ export async function request(url, options = {}) {
   }
 }
 
-export async function downloadWithAuth(url, fallbackFilename) {
+export async function fileWithAuth(url) {
+  if (!url.startsWith("/api/")) throw new Error("仅支持本站文件接口");
+  const token = authToken;
   const res = await fetch(url, {
+    redirect: "error",
     headers: {
-      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       "X-NEV-Version": getActiveVersion(),
     },
   });
@@ -97,7 +100,7 @@ export async function downloadWithAuth(url, fallbackFilename) {
     const data = await res.json().catch(() => ({}));
     if (
       res.status === 401 &&
-      authToken &&
+      token && token === authToken &&
       typeof unauthorizedHandler === "function"
     ) {
       unauthorizedHandler();
@@ -105,12 +108,18 @@ export async function downloadWithAuth(url, fallbackFilename) {
     throw new Error(data.detail || `导出失败 (${res.status})`);
   }
   const blob = await res.blob();
+  if (token !== authToken) throw new Error("登录状态已变化，请重试");
+  return blob;
+}
+
+export async function downloadWithAuth(url, fallbackFilename) {
+  const blob = await fileWithAuth(url);
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = fallbackFilename;
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(link.href);
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   showToast(`已导出 ${fallbackFilename}`, "success");
 }

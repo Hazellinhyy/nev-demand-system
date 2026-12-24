@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { ref, watch, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { PanelLeftOpen, PanelLeftClose, Menu, X, ExternalLink, LogOut, LogIn, Layers, ChevronRight } from '@lucide/vue'
+import { useSession, roleName } from '../stores/session'
+import { sections, allowed } from '../router'
+import Auth from '../components/Auth.vue'
+
+const session = useSession()
+const route = useRoute()
+const router = useRouter()
+const collapsed = ref(localStorage.getItem('nev_sidebar_collapsed') === '1')
+const drawer = ref(false)
+const visible = computed(() => sections.filter(s => allowed(s.access)))
+const groups = computed(() => [...new Set(visible.value.map(s => s.group))])
+const showEnergy = computed(() => ['/', '/analysis', '/forecast', '/compare'].includes(route.path))
+
+watch(collapsed, value => localStorage.setItem('nev_sidebar_collapsed', value ? '1' : '0'))
+watch(() => route.path, () => { drawer.value = false })
+watch(() => session.user, () => {
+  if (!allowed(route.meta.access)) void router.replace('/')
+})
+</script>
+
+<template>
+  <div class="shell" :class="{ collapsed, drawer }" @keydown.esc="drawer = false">
+    <button v-if="drawer" aria-label="收起导航" class="scrim" @click="drawer = false"></button>
+    <aside class="rail">
+      <header class="brand">
+        <svg viewBox="0 0 36 36" width="34" height="34" fill="none" aria-hidden="true">
+          <rect rx="10" width="36" height="36" fill="#47dfba" />
+          <path d="M8 26V10h3l14 16h3V10M8 26l7-8m6 0 7-8" stroke="#10253c" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <b>NEV <span>Intelligence</span></b>
+        <button class="mobile icon" aria-label="关闭导航" @click="drawer = false"><X :size="18"/></button>
+      </header>
+      <nav aria-label="主导航">
+        <div v-for="group in groups" :key="group" class="rail-group">
+          <small>{{ group }}</small>
+          <RouterLink v-for="s in visible.filter(v => v.group === group)" :key="s.path" :to="s.path" :title="s.title" @click="drawer = false">
+            <component :is="s.icon" :size="18" :stroke-width="1.8" /><span>{{ s.title }}</span>
+          </RouterLink>
+        </div>
+      </nav>
+      <footer>
+        <a href="/legacy" title="切换至旧版"><ExternalLink :size="17" /><span>切换至旧版</span></a>
+        <button class="desktop" @click="collapsed = !collapsed" :title="collapsed ? '展开导航' : '折叠导航'">
+          <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" :size="17" /><span>折叠导航</span>
+        </button>
+      </footer>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <button class="mobile icon" aria-label="打开导航" @click="drawer = true"><Menu :size="20" /></button>
+        <div class="breadcrumbs desktop">{{ route.meta.group }} <ChevronRight :size="14"/> <b>{{ route.meta.title }}</b></div>
+        <div class="version">
+          <Layers :size="16"/>
+          <select id="dataVersion" aria-label="数据版本" v-model="session.version">
+            <option value="extended">自动更新版</option>
+            <option value="baseline">清洗主表</option>
+          </select>
+          <small v-if="session.cutoff">{{ session.cutoff }}</small>
+        </div>
+        <template v-if="session.user">
+          <div class="identity" :title="session.user.username"><b>{{ session.user.username }}</b><small>{{ roleName[session.user.role] }}</small></div>
+          <button id="logoutBtn" class="icon" title="退出登录" @click="session.logout"><LogOut :size="16"/></button>
+        </template>
+        <button v-else id="openAuthBtn" class="primary" @click="session.authOpen = true"><LogIn :size="15"/>登录</button>
+      </header>
+      <main>
+        <div class="section-head page-title">
+          <h1>{{ route.meta.title }}</h1>
+          <select id="energyFilter" v-if="showEnergy" v-model="session.energy" aria-label="能源类型">
+            <option v-for="t in (session.filters.length ? session.filters : [session.energy])" :key="t">{{ t }}</option>
+          </select>
+        </div>
+        <p v-if="session.configError" class="error">版本信息读取失败 · {{ session.configError }} <button @click="session.updateConfig">重试</button></p>
+        <RouterView v-if="allowed(route.meta.access)" :key="[route.path, session.version, session.user?.id, session.user?.role, showEnergy && session.energy].join('-')" />
+      </main>
+    </div>
+    <Auth v-if="session.authOpen" />
+    <div v-if="session.toast" role="status" class="toast" :class="session.toast.kind">{{ session.toast.message }}</div>
+  </div>
+</template>

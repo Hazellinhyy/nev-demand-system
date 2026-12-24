@@ -73,9 +73,12 @@ export async function refreshDashboard() {
     { name: `${energy}月销量`, values: monthly.values, color: "#2563EB" },
   ]);
 
-  const maxEnergy = Math.max(...(dist.items || []).map((x) => x.sales), 1);
+  const energyItems = dist.items ?? (dist.labels || []).map((energy_type, i) => ({
+    energy_type, sales: dist.sales[i], vehicles: dist.vehicles?.[i],
+  }));
+  const maxEnergy = Math.max(...energyItems.map((x) => x.sales), 1);
   if ($("energyBars")) {
-    $("energyBars").innerHTML = (dist.items || [])
+    $("energyBars").innerHTML = energyItems
       .slice(0, 7)
       .map((item) => {
         const pct = ((item.sales / maxEnergy) * 100).toFixed(1);

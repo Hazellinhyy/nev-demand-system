@@ -1,0 +1,55 @@
+export const TOKEN_KEY = 'nev_auth_token'
+export const VERSION_KEY = 'nev-version'
+export const activeVersion = () => sessionStorage.getItem(VERSION_KEY) === 'baseline' ? 'baseline' : 'extended'
+export const message = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+export function query(params: Record<string, unknown>): string {
+  const pairs = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value != null && value !== '') pairs.set(key, String(value))
+  }
+  return pairs.size ? '?' + pairs.toString() : ''
+}
+
+export async function request(url: string, options: RequestInit = {}): Promise<Response> {
+  if (!url.startsWith('/api/')) throw new Error('请求地址超出本地接口范围')
+  const headers = new Headers(options.headers)
+  const token = localStorage.getItem(TOKEN_KEY)
+  headers.set('X-NEV-Version', activeVersion())
+  if (token) headers.set('Authorization', 'Bearer ' + token)
+  if (typeof options.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  const res = await fetch(url, { ...options, headers, redirect: 'error' })
+  if (token !== localStorage.getItem(TOKEN_KEY)) throw new Error('登录状态变更，请刷新重试')
+  if (!res.ok) {
+    if (token && res.status === 401 && url !== '/api/auth/login') {
+      window.dispatchEvent(new Event('nev:unauthorized'))
+    }
+    const detail = (await res.json().catch(() => ({}))).detail
+    const reason = Array.isArray(detail) ? detail.map(v => v.msg).join(' / ') : detail
+    throw new Error(reason || '请求失败 (' + res.status + ')')
+  }
+  return res
+}
+
+export async function api<T = any>(url: string, options?: RequestInit): Promise<T> {
+  const response = await request(url, options)
+  return response.status === 204 ? undefined as T : response.json()
+}
+
+export const post = <T = any>(url: string, body?: unknown) =>
+  api<T>(url, { method: 'POST', body: JSON.stringify(body) })
+
+export const patch = <T = any>(url: string, body: unknown) =>
+  api<T>(url, { method: 'PATCH', body: JSON.stringify(body) })
+
+export async function download(url: string, filename: string) {
+  const blob = await (await request(url)).blob()
+  const link = document.createElement('a')
+  const objectUrl = URL.createObjectURL(blob)
+  link.href = objectUrl
+  link.download = filename
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 30000)
+}

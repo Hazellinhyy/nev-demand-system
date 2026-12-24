@@ -4,6 +4,16 @@ import sqlite3
 from typing import Dict, List, Optional
 
 TASK_KIND_META: Dict[str, Dict[str, str]] = {
+    "research": {
+        "label": "教师档案与补证批次核验",
+        "source": "本地教师原件与已核对公开数据包",
+        "impact_scope": "仅研究档案，不更新市场版本",
+    },
+    "research_fetch": {
+        "label": "行业月报补采",
+        "source": "指定来源的公开月报",
+        "impact_scope": "新建独立研究批次，保留先前版本",
+    },
     "both": {
         "label": "双表联合检查与增量更新",
         "source": "鸥维数据销量榜 + 汽车之家配置页",

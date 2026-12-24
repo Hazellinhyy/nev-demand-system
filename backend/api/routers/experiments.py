@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import Optional
+from datetime import date
+from typing import Annotated, Literal, Optional
+
 from fastapi import APIRouter, Depends, Query
 
 from ...schemas.experiments import (
@@ -8,8 +10,11 @@ from ...schemas.experiments import (
     PublishForecastRunResponse,
     SaveForecastRunResponse,
 )
+from ...services.algorithm_catalog import algorithm_catalog
 from ...services.experiment_service import (
+    experiment_detail,
     list_experiment_runs,
+    rerun_experiment,
     run_compare_models,
     save_experiment_run,
     set_experiment_run_publish_state,
@@ -26,9 +31,12 @@ def compare_models(
     energy_type: Optional[str] = None,
     user=Depends(require_analyst),
 ):
-    return run_compare_models(
-        vehicle=vehicle, horizon=horizon, energy_type=energy_type
-    )
+    return run_compare_models(vehicle=vehicle, horizon=horizon, energy_type=energy_type, user=user)
+
+
+@router.get("/api/algorithms")
+def algorithms(user=Depends(current_user)):
+    return algorithm_catalog()
 
 
 @router.post("/api/forecast-runs", response_model=SaveForecastRunResponse)
@@ -37,15 +45,49 @@ def save_forecast_run(payload: dict, user=Depends(require_analyst)):
 
 
 @router.get("/api/forecast-runs")
-def forecast_runs(user=Depends(current_user)):
-    return list_experiment_runs(user)
+def forecast_runs(
+    user=Depends(current_user),
+    vehicle: str = "",
+    energy_type: str = "",
+    algorithm: str = "",
+    username: str = "",
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+    version: str = "",
+    kind: Literal["", "compare", "rolling", "battery"] = "",
+    compact: bool = False,
+    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+    page_size: Annotated[Optional[int], Query(ge=1, le=200)] = None,
+):
+    return list_experiment_runs(
+        user,
+        vehicle=vehicle,
+        energy_type=energy_type,
+        algorithm=algorithm,
+        username=username,
+        date_from=date_from,
+        date_to=date_to,
+        version=version,
+        kind=kind,
+        page=page,
+        page_size=page_size,
+        compact=compact,
+    )
+
+
+@router.get("/api/forecast-runs/{run_id}")
+def forecast_run_detail(run_id: int, user=Depends(current_user)):
+    return experiment_detail(run_id, user)
+
+
+@router.post("/api/forecast-runs/{run_id}/rerun", response_model=SaveForecastRunResponse)
+def rerun_forecast_run(run_id: int, user=Depends(require_analyst)):
+    return rerun_experiment(run_id, user)
 
 
 @router.patch(
     "/api/admin/forecast-runs/{run_id}/publish",
     response_model=PublishForecastRunResponse,
 )
-def publish_forecast_run(
-    run_id: int, payload: dict, user=Depends(require_admin)
-):
+def publish_forecast_run(run_id: int, payload: dict, user=Depends(require_admin)):
     return set_experiment_run_publish_state(run_id, payload, user)

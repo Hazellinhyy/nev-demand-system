@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from typing import Optional
+
 from fastapi import APIRouter, Depends, Query
 
+from ...services.experiment_service import experiment_detail
 from ...services.report_service import (
     build_experiment_excel_response,
     build_experiment_markdown_response,
+    saved_excel_response,
+    saved_markdown_response,
 )
-from ..dependencies import require_analyst
+from ..dependencies import current_user, require_analyst
 
 router = APIRouter(tags=["reports"])
 
@@ -34,3 +38,13 @@ def experiment_report(
     return build_experiment_markdown_response(
         vehicle=vehicle, horizon=horizon, energy_type=energy_type
     )
+
+
+@router.get("/api/forecast-runs/{run_id}/export.xlsx")
+def export_saved_experiment(run_id: int, user=Depends(current_user)):
+    return saved_excel_response(experiment_detail(run_id, user))
+
+
+@router.get("/api/forecast-runs/{run_id}/report.md")
+def saved_experiment_report(run_id: int, user=Depends(current_user)):
+    return saved_markdown_response(experiment_detail(run_id, user))

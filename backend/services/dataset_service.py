@@ -21,6 +21,8 @@ from ..core.config import (
     get_upload_dir,
 )
 from ..core.database import db_conn
+from ..domain.teacher_books import LABELS, inspect_template
+from .research_assets import teacher_catalog
 from ..repositories.dataset_repository import (
     SOURCE_CATEGORIES,
     USAGE_SCOPE_TEXT,
@@ -210,10 +212,17 @@ def _read_stored_dataset_frame(
     return df, "XLSX (OOXML Binary)"
 
 
+def _usage_scope(source_type: str) -> str:
+    if source_type in LABELS.values():
+        return "审核通过后可在研究页按文件摘要单独选择，不覆盖正式销量和教师原件"
+    return USAGE_SCOPE_TEXT
+
+
 def get_datasets_list(user: dict) -> Dict[str, object]:
     items = list_datasets_rows()
     for item in items:
         item["version"] = f"archive-v{item['id']}"
+        item["usage_scope"] = _usage_scope(item["source_type"])
     if user["role"] != "admin":
         items = [
             x
@@ -222,10 +231,10 @@ def get_datasets_list(user: dict) -> Dict[str, object]:
         ]
     return {
         "items": items,
-        "system_assets": build_system_assets_catalog(),
+        "system_assets": build_system_assets_catalog() + teacher_catalog(),
         "active_sources": [SALES_FILE.name, SPECS_FILE.name],
         "source_categories": SOURCE_CATEGORIES,
-        "note": "上传文件先进入待审核区，仅作为归档与核验材料，不会自动覆盖当前正式分析数据源。",
+        "note": "普通上传文件只用于归档与核验。教师模板审核通过后可在研究页选择，不覆盖正式销量。",
     }
 
 
@@ -263,15 +272,15 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
 
     encoding_label = "UTF-8 / UTF-8-SIG" if suffix == ".csv" else "XLSX (OOXML)"
     time_range = "未包含时间列"
+    research = None
     if stored_path.is_file():
         try:
-            frame, encoding_label = _read_stored_dataset_frame(
-                stored_path, suffix
-            )
-            cols_meta = [str(c) for c in frame.columns[:50]]
-            time_range, quality_report = _inspect_dataframe_Frame(
-                frame, str(row["status"])
-            )
+            if row["source_type"] in LABELS.values():
+                research = inspect_template(stored_path.read_bytes())
+            else:
+                frame, encoding_label = _read_stored_dataset_frame(stored_path, suffix)
+                cols_meta = [str(c) for c in frame.columns[:50]]
+                time_range, quality_report = _inspect_dataframe_Frame(frame, str(row["status"]))
             sha_val = (
                 row["sha256"]
                 or hashlib.sha256(stored_path.read_bytes()).hexdigest()
@@ -298,6 +307,17 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
         quality_report["sample_rows_checked"] = int(row["row_count"] or 0)
 
     source_type = str(row["source_type"] or "上传归档")
+    if research:
+        if research["sha256"] != sha_val:
+            raise HTTPException(409, "归档内容和登记摘要不符")
+        time_range = research["time_range"]
+        cols_meta = research["sheets"]
+        frame = pd.json_normalize(research["rows"]).map(lambda x: str(x) if isinstance(x,list) else x)
+        _, quality_report = _inspect_dataframe_Frame(frame, str(row["status"]))
+        quality_report.update(field_mapping_ready=True, matched_standard_fields=cols_meta,
+                              missing_standard_fields=[], switch_approval_status="独立研究模板，审核后可手动选择")
+    elif source_type in LABELS.values():
+        raise HTTPException(409, "教师归档无法复核，请检查原件")
     return {
         "id": int(row["id"]),
         "original_name": str(row["original_name"]),
@@ -314,7 +334,7 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
         "sha256": str(sha_val),
         "columns": cols_meta,
         "source_description": SOURCE_CATEGORIES.get(source_type, USAGE_SCOPE_TEXT),
-        "usage_scope": USAGE_SCOPE_TEXT,
+        "usage_scope": _usage_scope(source_type),
         "reviewed_by": row["reviewed_by"],
         "reviewed_at": row["reviewed_at"],
         "quality_report": quality_report,
@@ -331,6 +351,10 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
         raise HTTPException(400, "文件为空或超过50MB限制")
 
     sha256_digest = hashlib.sha256(content).hexdigest()
+    try:
+        teacher = inspect_template(content) if suffix == ".xlsx" else None
+    except Exception as exc:
+        raise HTTPException(400, f"模板校验失败：{str(exc)[:160]}") from exc
     stored = (
         f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{secrets.token_hex(4)}{suffix}"
     )
@@ -344,18 +368,36 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
     encoding_label = "UTF-8"
     time_range = "未包含时间列"
     try:
-        frame, encoding_label = _read_stored_dataset_frame(target, suffix)
-        rows = int(len(frame))
-        columns = [str(c) for c in frame.columns[:30]]
-        time_range, _ = _inspect_dataframe_Frame(frame, "待审核")
+        if teacher:
+            encoding_label = "XLSX (OOXML)"
+            rows = len(teacher["rows"])
+            columns = teacher["sheets"]
+            time_range = teacher["time_range"]
+        else:
+            frame, encoding_label = _read_stored_dataset_frame(target, suffix)
+            rows = int(len(frame))
+            columns = [str(c) for c in frame.columns[:30]]
+            time_range, _ = _inspect_dataframe_Frame(frame, "待审核")
         status = "待审核"
     except Exception as exc:
         target.unlink(missing_ok=True)
         raise HTTPException(400, f"文件读取失败：{str(exc)[:180]}")
 
     uploaded_at = datetime.now(timezone.utc).isoformat()
-    source_type = "上传归档"
+    source_type = LABELS[teacher["kind"]] if teacher else "上传归档"
     with db_conn() as conn:
+        if teacher:
+            conn.execute("BEGIN IMMEDIATE")
+            old = conn.execute(
+                "SELECT * FROM datasets WHERE uploaded_by=? AND sha256=? AND source_type=? ORDER BY id LIMIT 1",
+                (user["id"], sha256_digest, source_type),
+            ).fetchone()
+            if old:
+                target.unlink(missing_ok=True)
+                return dict(id=old["id"],filename=old["original_name"],original_name=old["original_name"],
+                            file_type=suffix,size_bytes=len(content),rows=rows,row_count=rows,columns=columns,
+                            sha256=sha256_digest,version=f"archive-v{old['id']}",encoding=encoding_label,
+                            time_range=time_range,source_type=source_type,usage_note="已归档，未重复写入",status=old["status"])
         did = insert_dataset(
             original_name=name,
             stored_name=stored,
@@ -395,7 +437,7 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
         "encoding": encoding_label,
         "time_range": time_range,
         "source_type": source_type,
-        "usage_note": USAGE_SCOPE_TEXT,
+        "usage_note": _usage_scope(source_type),
         "status": status,
     }
 

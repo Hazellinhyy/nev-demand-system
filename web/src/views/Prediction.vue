@@ -1,0 +1,199 @@
+<script setup lang="ts">
+import { computed, ref, onScopeDispose, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ChartNoAxesCombined, FileDown, Save } from '@lucide/vue'
+import { download, post, query } from '../api'
+import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
+import { useSession } from '../stores/session'
+import Feedback from '../components/Feedback.vue'
+import LineChart from '../components/LineChart.vue'
+
+interface Result {
+  algorithm: string; status: string; mae: number | null; rmse: number | null; mape: number | null; smape: number | null
+  validation_forecast: number[]; forecast: number[]
+}
+interface Prediction {
+  vehicle: string; energy_type: string; maker?: string; history_labels: string[]; history_values: number[]
+  forecast_labels: string[]; forecast_values: number[]; observations: Record<string, string | number | null>[]
+  version: string; spec_revision: string; source_digest: string; last_observation: string; as_of: string
+  stale: boolean; date_note: string; note?: string; model?: string
+  metrics?: { validation_model: string; test_months: number; mae: number; rmse: number; mape: number | null }
+  results?: Result[]; executed_at?: string; test_months: number; train_months: number
+  protocol?: string; best_by_rmse?: string; snapshot_token?: string
+}
+const session = useSession()
+const route = useRoute()
+const compare = route.path === '/compare'
+const vehicle = ref(String(route.query.vehicle || 'Model Y'))
+const horizon = ref(6)
+const saved = ref<number>()
+const validating = ref(false)
+const model = ref('')
+const { data, loading, error, load, reset } = useLoad<Prediction>()
+const { data: options, error: optionsError, load: search } = useLoad<{ items: { vehicle: string; maker: string }[] }>()
+const { busy, problem, perform } = useAction()
+const params = computed(() => query({ vehicle: vehicle.value.trim(), horizon: horizon.value, energy_type: session.energy }))
+const candidates = computed(() => (data.value?.results || [])
+  .filter(r => r.status === '成功' && r.rmse != null)
+  .sort((a, b) => a.rmse! - b.rmse!))
+const models = computed(() => model.value
+  ? data.value?.results?.filter(r => r.algorithm === model.value) || []
+  : candidates.value.slice(0, 3))
+const display = computed(() => {
+  const d = data.value
+  if (!d) return null
+  const start = validating.value ? d.train_months : d.history_values.length
+  const months = validating.value ? d.history_labels.slice(start) : d.forecast_labels
+  const row = (r: Result) => ({ name: r.algorithm, values: validating.value ? r.validation_forecast : r.forecast })
+  const rows = compare
+    ? (d.results || []).map(row)
+    : [{ name: '预测', values: d.forecast_values }]
+  const series = (compare ? models.value.map(row) : rows).filter(r => r.values?.length)
+    .map(r => ({ name: r.name, values: [...Array(start - 1).fill(null), d.history_values[start - 1], ...r.values], dash: true, anchor: start - 1 }))
+  return {
+    labels: [...d.history_labels.slice(0, start), ...months],
+    series: [{ name: '实际销量', values: d.history_values }, ...series],
+    rows, months, start,
+  }
+})
+
+let timer: number
+function suggest(q = '') {
+  return search('/api/vehicles' + query({ energy_type: session.energy, q, limit: 120 }))
+}
+watch([vehicle, horizon], () => {
+  reset()
+  saved.value = undefined
+  problem.value = ''
+  window.clearTimeout(timer)
+  timer = window.setTimeout(() => suggest(vehicle.value), 280)
+})
+onScopeDispose(() => window.clearTimeout(timer))
+void suggest().then(() => {
+  if (!route.query.vehicle && vehicle.value === 'Model Y' && !options.value?.items.some(v => v.vehicle === vehicle.value)) {
+    vehicle.value = options.value?.items[0]?.vehicle || vehicle.value
+  }
+})
+
+async function run() {
+  if (busy.value || loading.value || !vehicle.value.trim()) return
+  saved.value = undefined
+  problem.value = ''
+  model.value = ''
+  await load((compare ? '/api/compare' : '/api/forecast') + params.value)
+  validating.value = !!data.value?.stale
+}
+function save() {
+  if (!data.value?.snapshot_token || saved.value) return
+  return perform(async () => {
+    const result = await post<{id:number}>('/api/forecast-runs', { comparison: data.value })
+    saved.value = result.id
+    session.notify('实验已保存到报告中心', 'success')
+  })
+}
+function exportFile(ext: 'xlsx'|'md') {
+  const base = saved.value ? '/api/forecast-runs/' + saved.value : '/api/experiment'
+  const path = ext === 'xlsx' ? '/export.xlsx' : '/report.md'
+  return perform(() => download(base + path + (saved.value ? '' : params.value),
+    vehicle.value + '_模型对比' + (saved.value ? '_' + saved.value : '') + '.' + ext))
+}
+</script>
+
+<template>
+  <div class="stack">
+    <section class="panel stack">
+      <form class="toolbar" @submit.prevent="run">
+        <label>车型名称
+          <input v-model="vehicle" required :disabled="busy" list="vehicleList" :id="compare ? 'compareVehicleInput' : 'vehicleInput'" placeholder="输入或选择车型" />
+          <datalist id="vehicleList"><option v-for="(v,i) in options?.items" :key="i" :value="v.vehicle">{{ v.maker }}</option></datalist>
+        </label>
+        <label>外推期数
+          <select :id="compare ? 'compareHorizonSelect' : 'horizonSelect'" v-model="horizon" :disabled="busy">
+            <option v-for="n in 12" :key="n" :value="n">{{ n }} 个月</option>
+          </select>
+        </label>
+        <button class="primary" :id="compare ? 'compareBtn' : 'forecastBtn'" :disabled="loading || busy || !vehicle.trim()">
+          <ChartNoAxesCombined :size="16" />{{ compare ? '运行对比' : '开始预测' }}
+        </button>
+        <RouterLink class="push" :to="{ path: compare ? '/forecast' : '/compare', query: { vehicle } }">{{ compare ? '单车预测' : '多模型对比' }} →</RouterLink>
+      </form>
+      <p v-if="optionsError" class="error">车型候选加载失败 · {{ optionsError }}</p>
+      <p class="muted">从最后一段连续月销量起算，至少需要 {{ compare ? '22 个月。过期序列仅做回测' : '8 个月。过期序列可在多模型对比中回测' }}。预测值为统计估计。</p>
+    </section>
+    <Feedback :error="error" :loading="loading" :on-retry="run" label="正在拟合模型、计算验证误差…" />
+    <template v-if="data && display">
+      <div class="kpis">
+        <div class="kpi hero"><small>{{ data.energy_type }}</small><b>{{ data.vehicle }}</b><span>{{ data.maker || data.version }}</span></div>
+        <div class="kpi"><small>连续样本</small><b>{{ data.history_values.length }} 个月</b><span>{{ data.history_labels[0] }} 至 {{ data.last_observation }}</span></div>
+        <div class="kpi"><small>{{ compare ? '本次测试期最低 RMSE' : '外推模型' }}</small><b class="metric">{{ data.best_by_rmse || data.model || '没有合格模型' }}</b><span v-if="compare">训练 {{ data.train_months }} 个月 · 测试 {{ data.test_months }} 个月</span></div>
+        <div class="kpi"><small>外推区间</small><b>{{ data.stale ? '仅回测' : data.forecast_labels.length + ' 个月' }}</b><span v-if="!data.stale">{{ data.forecast_labels[0] }} 至 {{ data.forecast_labels.at(-1) }}</span><span v-else>停止外推</span></div>
+      </div>
+      <section class="panel">
+        <header class="section-head">
+          <h2>{{ validating ? '测试期回测' : '历史销量与预测' }}</h2>
+          <div v-if="compare" class="toolbar">
+            <select v-model="model" aria-label="图表模型">
+              <option value="">按测试 RMSE 取前三</option>
+              <option v-for="r in data.results" :key="r.algorithm" :disabled="!r.validation_forecast.length">{{ r.algorithm }}</option>
+            </select>
+            <button :disabled="data.stale" @click="validating = !validating">{{ validating ? '查看外推' : '查看回测' }}</button>
+          </div>
+        </header>
+        <LineChart :id="compare ? 'compareChart' : 'forecastChart'" :labels="display.labels" :series="display.series" />
+        <p class="notice">{{ data.date_note }}</p>
+      </section>
+      <section v-if="compare" class="panel stack">
+        <header class="section-head">
+          <h2>验证指标</h2>
+          <small>测试集 {{ data.history_labels[data.train_months] }} 至 {{ data.last_observation }} · {{ dateTime(data.executed_at) }}</small>
+        </header>
+        <div class="table-wrap"><table>
+          <thead><tr><th>算法</th><th>MAE</th><th>RMSE</th><th>MAPE</th><th>sMAPE</th><th>运行状态</th></tr></thead>
+          <tbody><tr v-for="r in data.results" :key="r.algorithm">
+            <td>{{ r.algorithm }} <span v-if="r.algorithm === data.best_by_rmse" class="tag good">本次最低</span></td>
+            <td>{{ fmt(r.mae) }}</td><td>{{ fmt(r.rmse) }}</td><td>{{ pct(r.mape) }}</td><td>{{ pct(r.smape) }}</td>
+            <td class="wrap"><span :class="['tag', r.status === '成功' ? 'good' : 'warn']">{{ r.status }}</span></td>
+          </tr></tbody>
+        </table></div>
+        <p class="muted">{{ data.protocol }}</p>
+        <div class="toolbar">
+          <button id="saveRunBtn" class="primary" :disabled="busy || !!saved || !data.snapshot_token" @click="save"><Save :size="16"/>{{ saved ? '已保存 #' + saved : '保存实验' }}</button>
+          <button id="exportXlsxBtn" :disabled="busy" @click="exportFile('xlsx')"><FileDown :size="16"/>导出 Excel</button>
+          <button id="exportMdBtn" :disabled="busy" @click="exportFile('md')">导出 Markdown</button>
+          <RouterLink to="/reports" class="push">查看报告中心 →</RouterLink>
+        </div>
+        <small>{{ saved ? '导出使用已保存的实验快照。' : '直接导出将重新计算。先保存实验可按本次结果导出。' }}</small>
+        <p v-if="problem" class="error">{{ problem }}</p>
+      </section>
+      <section v-else-if="data.metrics" class="panel">
+        <h2>留出验证 · {{ data.metrics.test_months }} 个月</h2>
+        <dl class="facts">
+          <div><dt>验证模型</dt><dd>{{ data.metrics.validation_model }}</dd></div>
+          <div><dt>MAE</dt><dd>{{ fmt(data.metrics.mae) }}</dd></div>
+          <div><dt>RMSE</dt><dd>{{ fmt(data.metrics.rmse) }}</dd></div>
+          <div><dt>MAPE</dt><dd>{{ pct(data.metrics.mape) }}</dd></div>
+        </dl>
+      </section>
+      <section class="panel">
+        <h2>{{ validating ? '逐月回测' : '逐月预测' }} · 辆</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>月份</th><th v-if="validating">实际销量</th><th v-for="r in display.rows" :key="r.name">{{ r.name }}</th></tr></thead>
+          <tbody id="forecastPoints"><tr v-for="(month, i) in display.months" :key="month">
+            <td>{{ month }}</td><td v-if="validating">{{ fmt(data.history_values[display.start + i]) }}</td>
+            <td v-for="r in display.rows" :key="r.name">{{ fmt(r.values[i]) }}</td>
+          </tr></tbody>
+        </table></div>
+      </section>
+      <details class="panel">
+        <summary>样本明细与能源依据 · {{ data.observations.length }} 条</summary>
+        <p class="muted">{{ data.version }} · 参数版本 {{ data.spec_revision || '—' }} · 来源摘要 {{ data.source_digest }}</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>月份</th><th>排名</th><th>厂商</th><th>销量</th><th>能源类别</th><th>依据及生效月</th></tr></thead>
+          <tbody><tr v-for="(r,i) in data.observations" :key="i">
+            <td>{{ r.月份 }}</td><td>{{ r.排名 ?? '—' }}</td><td>{{ r.厂商 }}</td><td>{{ r.销量 }}</td><td>{{ r.能源类别 }}</td><td class="wrap">{{ r.依据及生效月 }}</td>
+          </tr></tbody>
+        </table></div>
+      </details>
+    </template>
+  </div>
+</template>

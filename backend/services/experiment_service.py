@@ -1,91 +1,132 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
+import secrets
 import sys
 from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 from fastapi import HTTPException
+from fastapi.encoders import jsonable_encoder
+from pydantic import ValidationError
 
-from ..audit import BASEHASH
+from ..core.config import get_sales_file
 from ..core.database import db_conn
-from ..domain.forecasting import (
-    ALGORITHM_NAMES,
-    _metrics as _domain_metrics,
-    _predict_named as _domain_predict_named,
-)
+from ..core.version_context import get_active_version
+from ..domain.forecasting import ALGORITHM_NAMES
+from ..domain.forecasting import _metrics as _domain_metrics
+from ..domain.forecasting import _predict_named as _domain_predict_named
+from ..domain.forecasting.registry import compare_parameters
 from ..repositories.experiment_repository import (
     get_experiment_run_by_id,
     insert_experiment_run,
-    query_experiment_runs_for_user,
+    search_experiment_runs,
+    snapshot_digest,
     update_experiment_run_status,
 )
 from ..repositories.user_repository import record_audit_log
-from .forecast_service import (
-    _series_for_vehicle,
-    observation_log,
-    time_scope,
-)
-from .market_service import SPEC_REV, data_label, month_text
+from ..schemas.experiments import CompareModelsResponse
+from .algorithm_catalog import library_versions
+from .forecast_service import _series_for_vehicle, observation_log, time_scope
+from .market_service import data_label, get_raw_sales, get_spec_rev, month_text
+
+# 仅用于核实浏览器回传的对比结果。已归档实验的读取与重跑不依赖进程密钥。
+_COMPARE_KEY = secrets.token_bytes(32)
 
 
-def _resolve_predict_named():
-    """支持测试中对 backend.main._predict_named 的 monkeypatch。"""
-    main_mod = sys.modules.get("backend.main")
-    if main_mod is not None and hasattr(main_mod, "_predict_named"):
-        return getattr(main_mod, "_predict_named")
-    return _domain_predict_named
+def _json_bytes(obj) -> bytes:
+    return json.dumps(
+        obj, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":")
+    ).encode()
 
 
-def _resolve_metrics():
-    main_mod = sys.modules.get("backend.main")
-    if main_mod is not None and hasattr(main_mod, "_metrics"):
-        return getattr(main_mod, "_metrics")
-    return _domain_metrics
+def _token(user_id: int, comparison: dict) -> str:
+    return hmac.new(_COMPARE_KEY, _json_bytes([user_id, comparison]), "sha256").hexdigest()
 
 
-def _resolve_spec_rev() -> str:
-    main_mod = sys.modules.get("backend.main")
-    if main_mod is not None and hasattr(main_mod, "SPEC_REV"):
-        return str(getattr(main_mod, "SPEC_REV") or "")
-    return str(SPEC_REV or "")
+def _comparison_fields(value: dict) -> dict:
+    # 先归一化 API 中的可空字段与数字，兼容浏览器将 1.0 回传为 1。
+    return CompareModelsResponse.model_validate(value).model_dump(
+        mode="json", exclude={"snapshot_token"}, exclude_none=False
+    )
 
 
-def run_compare_models(
-    vehicle: str,
-    horizon: int = 6,
-    energy_type: Optional[str] = None,
-) -> dict:
+@lru_cache(maxsize=4)
+def _file_digest(path: Path, mtime_ns: int) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _capture_inputs(vehicle: str, horizon: int, energy_type: Optional[str]) -> dict:
     series = _series_for_vehicle(vehicle, energy_type)
     scope = time_scope(series)
-    values = series.to_numpy(dtype=float)
-    test_size = min(12, max(3, len(values) // 5))
+    size = len(series)
+    test_size = min(12, max(3, size // 5))
+    history = month_text(pd.Series(series.index))
+    future = pd.date_range(
+        series.index.max() + pd.offsets.MonthBegin(1), periods=horizon, freq="MS"
+    )
+    sales_file = get_sales_file()
+    digest = _file_digest(sales_file, sales_file.stat().st_mtime_ns)
+    base_end = get_raw_sales().month.max().strftime("%Y-%m")
+    inputs = {
+        "version": data_label(),
+        "version_key": get_active_version(),
+        "spec_revision": get_spec_rev(),
+        "source_digest": digest[:12],
+        "base_file_digest": digest,
+        "added_months": [month for month in history if month > base_end],
+        "energy_type": energy_type,
+        "vehicle": vehicle,
+        "horizon": horizon,
+        "test_months": test_size,
+        "train_months": size - test_size,
+        "history_months": size,
+        "history_labels": history,
+        "history_values": [int(x) for x in series],
+        "observations": observation_log(vehicle, energy_type, series),
+        **scope,
+        "extrapolation_enabled": not scope["stale"],
+        "forecast_labels": [] if scope["stale"] else month_text(pd.Series(future)),
+    }
+    # 提示含当前日历月，样本摘要只对业务输入负责。
+    stable = {k: v for k, v in inputs.items() if k != "date_note"}
+    inputs["input_digest"] = hashlib.sha256(_json_bytes(stable)).hexdigest()
+    return inputs
+
+
+def _evaluate(inputs: dict) -> dict:
+    """仅用冻结输入和切分，不查当前市场版本。"""
+    values = np.asarray(inputs["history_values"], dtype=float)
+    test_size = inputs["test_months"]
     if len(values) - test_size < 18:
         raise HTTPException(
-            400,
-            scope["date_note"]
-            + "历史数据不足，至少需要22个连续月份记录才能进行统一算法对比",
+            400, inputs["date_note"] + "历史数据不足，至少需要22个连续月份记录才能进行统一算法对比"
         )
     train, actual = values[:-test_size], values[-test_size:]
-    predict_fn = _resolve_predict_named()
-    metrics_fn = _resolve_metrics()
+    main_mod = sys.modules.get("backend.main")
+    predict_fn = getattr(main_mod, "_predict_named", _domain_predict_named)
+    metrics_fn = getattr(main_mod, "_metrics", _domain_metrics)
     results = []
     for name in ALGORITHM_NAMES:
         try:
             issues = []
             pred = predict_fn(train, test_size, name, issues)
-            m = metrics_fn(actual, pred)
-            future = (
-                []
-                if scope["stale"]
-                else predict_fn(values, horizon, name, issues)
-            )
+            metrics = metrics_fn(actual, pred)
+            future = [] if inputs["stale"] else predict_fn(values, inputs["horizon"], name, issues)
             results.append(
                 {
                     "algorithm": name,
-                    **m,
+                    **metrics,
                     "forecast": [int(round(x)) for x in future],
+                    "forecast_raw": [float(x) for x in future],
                     "validation_forecast": [int(round(x)) for x in pred],
+                    "validation_forecast_raw": [float(x) for x in pred],
                     "status": "拟合未收敛，仅展示" if issues else "成功",
                 }
             )
@@ -99,148 +140,276 @@ def run_compare_models(
                     "smape": None,
                     "forecast": [],
                     "validation_forecast": [],
+                    "forecast_raw": [],
+                    "validation_forecast_raw": [],
                     "status": f"不可用：{str(exc)[:90]}",
                 }
             )
     valid = [x for x in results if x["mae"] is not None and x["status"] == "成功"]
     best = min(valid, key=lambda x: x["rmse"]) if valid else None
-    labels = month_text(
-        pd.Series(
-            pd.date_range(
-                series.index.max() + pd.offsets.MonthBegin(1),
-                periods=horizon,
-                freq="MS",
-            )
-        )
-    )
     return {
-        "version": data_label(),
-        "spec_revision": _resolve_spec_rev(),
-        "source_digest": BASEHASH[:12],
-        "energy_type": energy_type,
-        "vehicle": vehicle,
-        "horizon": horizon,
-        "test_months": test_size,
-        "history_months": len(values),
-        "history_labels": month_text(pd.Series(series.index)),
-        "history_values": [int(x) for x in values],
-        "observations": observation_log(vehicle, energy_type, series),
-        **scope,
-        "forecast_labels": [] if scope["stale"] else labels,
+        **inputs,
+        "executed_at": datetime.now(timezone.utc).isoformat(),
         "results": results,
         "best_by_rmse": best["algorithm"] if best else None,
-        "protocol": scope["date_note"]
-        + "按时间顺序留出最近月份作为测试集；所有算法使用相同训练/测试切分；MAE、RMSE越低越好，MAPE仅对真实值非零月份计算，另报告sMAPE。明确报告未收敛的模型仅展示，不参与选择。",
+        "protocol": inputs["date_note"] + "按时间顺序留出最近月份作为测试集。所有算法采用相同切分。"
+        "用未取整预测计算误差，MAE、RMSE 越低越好。MAPE 排除实际销量为零的月份。"
+        "sMAPE 使用两倍绝对误差除以真实值与预测值的绝对值之和，分母加 1e-9。"
+        "未收敛的模型仅展示，不参与本次测试区间的 RMSE 选优。",
     }
 
 
-def save_experiment_run(payload: dict, user: dict) -> dict:
-    if (
-        not isinstance(payload.get("comparison", {}), dict)
-        or payload.get("comparison", {}).get("version", data_label()) != data_label()
-    ):
-        raise HTTPException(409, "数据版本已变化，请重新对比")
-    if not isinstance(payload.get("metrics", {}), dict):
-        raise HTTPException(400, "模型指标格式错误")
-    comp = payload.get("comparison", {})
-    model = payload.get("vehicle", "")
-    energy = payload.get("energy_type")
-    steps = payload.get("horizon", 6)
-    if not isinstance(steps, int) or not 1 <= steps <= 12:
-        raise HTTPException(400, "外推期数应为1至12")
-    series = _series_for_vehicle(model, energy)
-    scope = time_scope(series)
-    expected = (
-        []
-        if scope["stale"]
-        else [
-            (series.index.max() + pd.offsets.MonthBegin(i + 1)).strftime("%Y-%m")
-            for i in range(steps)
-        ]
-    )
-    if comp and (
-        comp.get("vehicle") != model
-        or comp.get("energy_type") != energy
-        or comp.get("forecast_labels") != expected
-        or comp.get("history_labels") != month_text(pd.Series(series.index))
-        or comp.get("mode") != scope["mode"]
-    ):
-        raise HTTPException(409, "车型、筛选或月份已变更，请重新对比")
-    if scope["stale"] and (
-        not comp
-        or payload.get("metrics", {}).get("forecast")
-        or any(
-            x.get("forecast")
-            for x in comp.get("results", [])
-            if isinstance(x, dict)
-        )
-    ):
-        raise HTTPException(409, scope["date_note"])
+def run_compare_models(
+    vehicle: str,
+    horizon: int = 6,
+    energy_type: Optional[str] = None,
+    *,
+    user: Optional[dict] = None,
+) -> dict:
+    result = _evaluate(_capture_inputs(vehicle, horizon, energy_type))
+    if isinstance(user, dict):
+        result["snapshot_token"] = _token(user["id"], _comparison_fields(result))
+    return result
 
-    current_version = data_label()
-    current_spec_rev = _resolve_spec_rev()
-    test_size = min(12, max(3, len(series) // 5))
-    run_config = {
-        "vehicle": model,
-        "energy_type": energy,
-        "horizon": int(steps),
-        "algorithm": payload.get("algorithm", ""),
-        "mode": scope["mode"],
-        "first_observation": series.index.min().strftime("%Y-%m"),
-        "last_observation": scope.get("last_observation"),
-        "as_of": scope.get("as_of"),
-        "history_months": len(series),
-        "test_months": test_size,
-        "data_version": current_version,
-        "spec_revision": current_spec_rev,
+
+def _store(user: dict, config: dict, metrics: dict, payload: dict) -> int:
+    config = jsonable_encoder({**config, "executed_by": user["username"]})
+    snapshot = payload.get("comparison") or payload.get("research")
+    if snapshot:
+        config["snapshot_digest"] = snapshot_digest(snapshot)
+    result = {
+        **payload,
+        "config": config,
+        "version": config["data_version"],
+        "spec_revision": config["spec_revision"],
+        "metrics": metrics,
+        **{k: config[k] for k in ("vehicle", "energy_type", "algorithm", "horizon")},
     }
-    payload.update(scope)
-    payload["version"] = current_version
-    payload["spec_revision"] = current_spec_rev
-    payload["config"] = run_config
-    created_at = datetime.now(timezone.utc).isoformat()
-
     with db_conn() as conn:
         rid = insert_experiment_run(
             user_id=user["id"],
-            vehicle=model,
-            energy_type=energy,
-            horizon=int(steps),
-            algorithm=str(payload.get("algorithm", "")),
-            metrics_dict=payload.get("metrics", {}),
-            result_payload=payload,
-            data_version=current_version,
-            spec_revision=current_spec_rev,
-            config_dict=run_config,
-            created_at=created_at,
+            vehicle=config["vehicle"],
+            energy_type=config["energy_type"],
+            horizon=config["horizon"],
+            algorithm=config["algorithm"],
+            metrics_dict=metrics,
+            result_payload=result,
+            data_version=config["data_version"],
+            spec_revision=config["spec_revision"],
+            config_dict=config,
+            created_at=datetime.now(timezone.utc).isoformat(),
             conn=conn,
         )
         record_audit_log(
             actor_id=user["id"],
             actor_username=user["username"],
-            action="experiment.save",
+            action="experiment.rerun" if config.get("parent_id") else "experiment.save",
             target_type="forecast_run",
             target_id=str(rid),
             result="saved",
-            detail=f"保存实验 #{rid}（车型={model}，算法={payload.get('algorithm', '')}，版本={current_version}，参数版本={current_spec_rev}）",
+            detail=f"保存实验 #{rid} {config['title']}，数据版本 {config['data_version']}，"
+            f"原实验 {config.get('parent_id') or '无'}",
             conn=conn,
         )
+    return rid
+
+
+def _store_comparison(user: dict, comp: dict, parent_id: Optional[int] = None) -> int:
+    labels = comp["history_labels"]
+    size = comp["test_months"]
+    algorithm = comp["best_by_rmse"] or ""
+    metrics = next((r for r in comp["results"] if r["algorithm"] == algorithm), {})
+    scope = {k: comp[k] for k in ("mode", "as_of", "stale", "date_note", "last_observation")}
+    config = {
+        "snapshot_schema": 1,
+        "kind": "compare",
+        "title": f"{comp['vehicle']} 销量对比",
+        "parent_id": parent_id,
+        "algorithm": algorithm,
+        **scope,
+        **{
+            k: comp[k]
+            for k in (
+                "vehicle",
+                "energy_type",
+                "horizon",
+                "history_months",
+                "test_months",
+                "train_months",
+                "version_key",
+                "spec_revision",
+                "base_file_digest",
+                "added_months",
+                "executed_at",
+            )
+        },
+        "first_observation": labels[0],
+        "train_start": labels[0],
+        "train_end": labels[-size - 1],
+        "test_start": labels[-size],
+        "test_end": labels[-1],
+        "data_version": comp["version"],
+        "source_digest": comp["input_digest"],
+        "parameters": compare_parameters(),
+        "libraries": library_versions(),
+    }
+    return _store(user, config, metrics, {"comparison": comp, **scope})
+
+
+def save_experiment_run(payload: dict, user: dict) -> dict:
+    comp = payload.get("comparison", {})
+    if not isinstance(comp, dict):
+        raise HTTPException(409, "对比数据无效，请重新运行")
+    model = payload.get("vehicle", comp.get("vehicle"))
+    energy = payload.get("energy_type", comp.get("energy_type"))
+    steps = payload.get("horizon", comp.get("horizon", 6))
+    if not isinstance(model, str) or (energy is not None and not isinstance(energy, str)):
+        raise HTTPException(400, "车型或能源筛选不正确")
+    if type(steps) is not int or not 1 <= steps <= 12:
+        raise HTTPException(400, "外推期数应为1至12")
+    metrics = payload.get("metrics", {})
+    if not isinstance(metrics, dict):
+        raise HTTPException(400, "模型指标格式错误")
+    inputs = _capture_inputs(model, steps, energy)
+    if inputs["stale"] and (not comp or metrics.get("forecast")):
+        raise HTTPException(409, inputs["date_note"])
+    if comp:
+        try:
+            verified = _comparison_fields(comp)
+            expected = _token(user["id"], verified)
+        except (ValidationError, ValueError) as exc:
+            raise HTTPException(409, "对比结果不完整，请重新运行") from exc
+        token = comp.get("snapshot_token")
+        if (
+            not isinstance(token, str)
+            or not token.isascii()
+            or not hmac.compare_digest(token, expected)
+            or verified["input_digest"] != inputs["input_digest"]
+        ):
+            raise HTTPException(409, "对比结果、数据、筛选或版本已变化，请重新对比")
+        rid = _store_comparison(user, verified)
+    else:
+        # 兼容旧客户端的纯摘要提交。绝不将其标记为后端执行过的完整实验。
+        try:
+            _json_bytes(metrics)
+        except ValueError as exc:
+            raise HTTPException(400, "指标不能包含无效数字") from exc
+        config = {
+            "kind": "compare",
+            "title": f"{model} 销量对比（仅摘要）",
+            "data_version": inputs["version"],
+            "algorithm": str(payload.get("algorithm", "")),
+            **{
+                k: inputs[k]
+                for k in (
+                    "vehicle",
+                    "energy_type",
+                    "horizon",
+                    "mode",
+                    "version_key",
+                    "spec_revision",
+                    "as_of",
+                )
+            },
+        }
+        rid = _store(user, config, metrics, {"mode": inputs["mode"]})
     return {"id": rid, "saved": True}
 
 
-def list_experiment_runs(user: dict) -> dict:
-    return {"items": query_experiment_runs_for_user(user)}
+def save_research_snapshot(
+    user: dict, kind: str, title: str, result: dict, parent_id: int | None = None
+) -> int:
+    """仅供服务端研究流程调用。研究明细原样保存，不套用单车销量切分。"""
+    if kind not in {"rolling", "battery"} or not isinstance(result, dict) or not result:
+        raise ValueError("研究实验类型或结果无效")
+    research = jsonable_encoder(result)
+    inputs = research.get("inputs") or research
+    digest = hashlib.sha256(_json_bytes(inputs)).hexdigest()
+    config = {
+        "snapshot_schema": 1,
+        "kind": kind,
+        "title": title,
+        "parent_id": parent_id,
+        "vehicle": str(research.get("vehicle") or title),
+        "energy_type": research.get("energy_type"),
+        "algorithm": str(research.get("algorithm") or ""),
+        "horizon": int(research.get("horizon") or 0),
+        "data_version": str(research.get("version") or "未知"),
+        "version_key": research.get("version_key") or research.get("version"),
+        "spec_revision": str(research.get("spec_revision") or ""),
+        "executed_at": research.get("executed_at") or datetime.now(timezone.utc).isoformat(),
+        "source_digest": research.get("source_digest") or digest,
+        "input_digest": digest,
+        "libraries": library_versions(),
+        **{
+            key: research.get(key)
+            for key in ("parameters", "as_of", "train_start", "train_end", "test_start", "test_end")
+        },
+    }
+    return _store(user, config, research.get("metrics") or {}, {"research": research})
+
+
+def list_experiment_runs(user: dict, **filters) -> dict:
+    if (
+        filters.get("date_from")
+        and filters.get("date_to")
+        and filters["date_from"] > filters["date_to"]
+    ):
+        raise HTTPException(400, "开始日期不能晚于结束日期")
+    return search_experiment_runs(user, **filters)
+
+
+def experiment_detail(run_id: int, user: dict) -> dict:
+    items = search_experiment_runs(user, run_id=run_id)["items"]
+    if not items:
+        raise HTTPException(404, "实验记录不存在或无权查看")
+    if items[0].get("integrity_error"):
+        raise HTTPException(409, "实验快照校验失败，请联系管理员检查归档")
+    return items[0]
+
+
+def rerun_experiment(run_id: int, user: dict) -> dict:
+    run = experiment_detail(run_id, user)
+    if not run["can_rerun"]:
+        raise HTTPException(409, "旧实验缺少已核实的完整输入，无法按原样本重跑")
+    source = run["result"]["comparison" if run["kind"] == "compare" else "research"]
+    if run["kind"] == "compare":
+        # 不读当前市场数据，也不沿用父记录的输出、执行人或选优结论。
+        inputs = {
+            k: v
+            for k, v in source.items()
+            if k
+            not in {
+                "executed_at",
+                "results",
+                "best_by_rmse",
+                "protocol",
+                "best_model",
+                "models",
+                "snapshot_token",
+            }
+        }
+        rid = _store_comparison(user, _evaluate(inputs), run_id)
+    else:
+        from .research_service import rerun_research_snapshot
+
+        rid = rerun_research_snapshot(user, run["kind"], source, run_id)
+    return {"id": rid, "saved": True}
 
 
 def set_experiment_run_publish_state(
     run_id: int, payload: dict, user: Optional[dict] = None
 ) -> dict:
-    published = bool(payload.get("published", True))
+    published = payload.get("published", True)
+    if not isinstance(published, bool):
+        raise HTTPException(400, "published 必须为布尔值")
     status = "published" if published else "private"
     with db_conn() as conn:
         row = get_experiment_run_by_id(run_id, conn)
         if not row:
             raise HTTPException(404, "实验记录不存在")
+        if published and row.get("integrity_error"):
+            raise HTTPException(409, "实验快照校验失败，不可发布")
         update_experiment_run_status(run_id, status, conn)
         record_audit_log(
             actor_id=user["id"] if user else None,

@@ -1,0 +1,20 @@
+2026-12-23T22:39:07+08:00    python start.py check
+local · Python 3.12.12 · SQLite 3.50.4 · 依赖版本通过
+数据库 ./data/system.db
+上传 ./data/uploads
+版本 ./data/updates
+教师资料 ./data/research
+备份 ./data/backups
+日志 ./data/logs
+五份教师工作簿和补证资料摘要校验通过
+SQLite 检查通过，启动前将备份并迁移
+127.0.0.1:8000 可用
+
+2026-12-23T22:39:46+08:00    只读打开现有本机库，SQLite backup 到独立目录，运行 create_backup_bundle、verify_backup_bundle、restore_backup_bundle 和 run_migrations
+Read-only backup on isolated copy: SQLite quick_check OK, original business tables 12
+Temporary backup, manifest and attachments OK
+Restored copy: all original table counts and row digests match
+New migrations on disposable target: ['0005_research.sql']
+Original business table counts and row digests unchanged after migration. New tables: ['research_releases', 'research_sources']
+Second migration applied nothing
+Source database bytewise SHA256 unchanged. Temporary copies removed.

@@ -1,0 +1,339 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { BookOpen, Download, FileStack, RotateCcw, Search } from '@lucide/vue'
+import { download, patch, post, query } from '../api'
+import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
+import { useSession } from '../stores/session'
+import Feedback from '../components/Feedback.vue'
+import Modal from '../components/Modal.vue'
+import LineChart from '../components/LineChart.vue'
+
+const types = { compare: '销量对比', rolling: '滚动回测', battery: '电池需求' }
+type Kind = keyof typeof types
+type Row = Record<string, unknown>
+interface Algorithm {
+  name: string; kind: Kind; family: string; implementation: string; parameters: Row
+  available: boolean; dependencies: string[]; reason: string; min_train_months: number
+  libraries: Record<string, string>
+}
+interface Config {
+  executed_at?: string; executed_by?: string; version_key?: string; as_of?: string
+  train_start?: string; train_end?: string; test_start?: string; test_end?: string
+  parameters?: Row; libraries?: Row; added_months?: string[]; source_digest?: string
+  base_file_digest?: string; input_digest?: string; stale?: boolean; mode?: string
+}
+interface RecordItem {
+  id: number; title: string; kind: Kind; config: Config; status: 'private'|'published'
+  username: string; created_at: string; parent_id?: number; vehicle: string
+  summary_only: boolean; can_rerun: boolean; integrity_error?: boolean; data_version?: string; spec_revision?: string
+  energy_type?: string; algorithm: string; horizon: number; metrics: Row
+}
+interface Comparison {
+  protocol: string; results: Row[]; best_by_rmse?: string; observations: Row[]
+  history_values: number[]; history_labels: string[]; forecast_labels: string[]; test_months: number
+}
+interface Research {
+  protocol: string; series: Row[]; scores: Row[]; details: Row[]; checks?: Row[]
+  events?: Row[]; vehicles?: Row[]; later?: Row[]; reference?: Row[]
+  inputs?: { book?: { name: string; sha256: string }; supplement_hash?: string; release_id?: number }
+}
+interface Detail extends RecordItem { result: {comparison?: Comparison; research?: Research} }
+
+const session = useSession()
+const route = useRoute()
+const router = useRouter()
+const base = '/api/forecast-runs'
+const catalog = ref(false)
+const { data: index, load: list, loading, error } = useLoad<{items: RecordItem[]; total: number}>()
+const { data: algorithms, load: getAlgorithms, loading: reading, error: directoryError } = useLoad<{ items: Algorithm[] }>()
+const { data: selected, load: read, loading: opening, error: failed, reset: clear } = useLoad<Detail>()
+const { perform, busy, problem } = useAction()
+const blank = { vehicle: '', energy_type: '', username: '', algorithm: '', version: '', date_from: '', date_to: '', kind: '' }
+const filters = reactive({ ...blank })
+const pageSize = 12
+const page = ref(1)
+const pages = computed(() => Math.max(1, Math.ceil((index.value?.total || 0) / pageSize)))
+const reportId = computed(() => route.query.id == null ? '' : String(route.query.id))
+const unit = (item: RecordItem) => item.kind === 'battery' ? 'GWh' : '辆'
+const range = (start?: string, end?: string) => start && end ? start + ' 至 ' + end : '未记录'
+const scope = computed(() => session.admin ? '全部实验' : session.analyst ? '我的实验' : '已发布实验')
+const version = (r: RecordItem) => r.config.version_key === 'extended' ? '自动更新版' :
+  r.config.version_key === 'baseline' ? '清洗主表' : r.data_version || '版本未知'
+
+function search(n = 1) {
+  page.value = n
+  return list(base + query({ ...filters, compact: true, page_size: pageSize, page: n }))
+}
+function resetFilters() { Object.assign(filters, blank); void search() }
+const refreshAlgorithms = () => getAlgorithms('/api/algorithms')
+function readDetail() {
+  clear()
+  problem.value = ''
+  if (!reportId.value) return
+  if (!/^[1-9]\d{0,14}$/.test(reportId.value)) { failed.value = '实验编号不正确'; return }
+  void read(base + '/' + reportId.value)
+}
+onMounted(() => { void search(); void refreshAlgorithms(); readDetail() })
+watch(reportId, readDetail)
+const open = (id?: number) => router.replace({ path: '/reports', query: id ? { id } : {} })
+
+function saveFile(item: RecordItem, format: 'xlsx'|'md') {
+  const name = format === 'xlsx' ? 'export.xlsx' : 'report.md'
+  void perform(() => download(base + '/' + item.id + '/' + name, 'nev_run_' + item.id + '.' + format))
+}
+function publish(item: RecordItem) {
+  const published = item.status !== 'published'
+  const prompt = published ? '发布后，只读用户可以查看并下载完整报告和输入快照。' : '撤回后，只读用户将无法再访问该报告。'
+  if (!window.confirm('实验 #' + item.id + ' · ' + prompt + '确认继续？')) return
+  void perform(async () => {
+    await patch('/api/admin/forecast-runs/' + item.id + '/publish', { published })
+    session.notify(published ? '报告已发布' : '报告已撤回', 'success')
+    if (selected.value?.id === item.id) readDetail()
+    await search(page.value)
+  })
+}
+function rerun(item: RecordItem) {
+  void perform(async () => {
+    const { id } = await post<{id: number}>(base + '/' + item.id + '/rerun')
+    await open(id)
+    await search()
+    session.notify('重跑完成，已创建私有实验 #' + id, 'success')
+  })
+}
+
+const compare = computed(() => !selected.value?.summary_only && selected.value?.result.comparison || undefined)
+const research = computed(() => !selected.value?.summary_only && selected.value?.result.research || undefined)
+const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null
+function text(value: unknown): string {
+  if (value == null || value === '') return '—'
+  if (Array.isArray(value)) return value.map(text).join('、')
+  if (typeof value === 'object') return Object.entries(value).map(([k, v]) => k + ' = ' + text(v)).join(' · ')
+  if (typeof value === 'boolean') return value ? '是' : '否'
+  return typeof value === 'number' ? fmt(value, 5) : String(value)
+}
+function display(row: Row, key: string) {
+  const n = number(row[key])
+  if (key === 'horizon' && n === 0) return '全部'
+  if (key === 'future') return row.future ? '样本外' : '样本内'
+  if (n != null && ['smape', 'wape', 'mape', 'sMAPE', 'WAPE'].includes(key)) return pct(n * (research.value ? 100 : 1))
+  return text(row[key])
+}
+const labels: Record<string, string> = {
+  algorithm: '算法', status: '运行状态', name: '模型', horizon: '窗口（月）', step: '步序', count: '计分数',
+  mae: 'MAE', rmse: 'RMSE', mape: 'MAPE', smape: 'sMAPE', wape: 'WAPE', mase: '季节 MASE',
+  bias: 'ME 偏差', composite: '综合分', origin: '预测起点', month: '月份', actual: '实绩', scale: '季节尺度',
+  future: '样本区间', stage_one: '系统阶段一', stage_two: '系统阶段二', teacher_one: '教师阶段一',
+  teacher_two: '教师阶段二', forecast: '全国预测', passenger_gwh: '乘用车折算', basis: '容量基准月',
+  source: '来源状态', vehicle: '车系', low: '下限 GWh', high: '上限 GWh', sales: '销量（辆）',
+  observed: '后续实绩', available: '可用月', kind: '类型', value: '数值', unit: '单位', url: '来源链接',
+}
+const chart = computed(() => {
+  const r = research.value
+  const c = compare.value
+  if (r?.series?.length) {
+    const keys = selected.value?.kind === 'battery' ? ['actual', 'forecast'] : ['actual', 'teacher_two', 'stage_two']
+    return {
+      labels: r.series.map(row => String(row.month)),
+      series: keys.map((key, i) => ({name: labels[key], dash: i === 1, values: r.series.map(row => number(row[key]))})),
+    }
+  }
+  if (!c) return
+  const winner = c.results.find(row => row.algorithm === c.best_by_rmse)
+  const history = c.history_values
+  const months = [...c.history_labels, ...c.forecast_labels]
+  const series: {name: string; values: (number|null)[]; dash?: boolean}[] = [
+    { name: '实绩', values: history },
+  ]
+  if (winner && Array.isArray(winner.validation_forecast) && Array.isArray(winner.forecast)) {
+    series.push({ name: c.best_by_rmse + ' · 回测', values: [...Array(history.length - c.test_months).fill(null), ...winner.validation_forecast] })
+    if (winner.forecast.length) series.push({name: '样本外推', values: [...Array(history.length).fill(null), ...winner.forecast], dash: true})
+  }
+  return { labels: months, series }
+})
+const tables = computed(() => {
+  const c = compare.value
+  const r = research.value
+  const sections: { name: string; rows: Row[]; keys: string[] }[] = []
+  const add = (name: string, rows?: Row[], keys?: string[]) => {
+    if (rows?.length) sections.push({ name, rows, keys: keys || [...new Set(rows.flatMap(row => Object.keys(row)))] })
+  }
+  if (c) {
+    add('同一测试区间的算法结果', c.results, ['algorithm', 'status', 'mae', 'rmse', 'mape', 'smape'])
+    const labels = [...c.history_labels.slice(-c.test_months), ...c.forecast_labels]
+    const values = c.history_values.slice(-c.test_months)
+    const paths = c.results.map(row => [
+      ...(Array.isArray(row.validation_forecast_raw) && row.validation_forecast_raw.length ? row.validation_forecast_raw : (row.validation_forecast as number[])),
+      ...(Array.isArray(row.forecast_raw) && row.forecast_raw.length ? row.forecast_raw : (row.forecast as number[])),
+    ])
+    add('测试期与外推期逐月结果（辆）', labels.map((month, i) => ({
+      month, 区间: i < c.test_months ? '测试期' : '外推期', actual: values[i],
+      ...Object.fromEntries(c.results.map((row,j) => [String(row.algorithm), paths[j][i]])),
+    })))
+    add('销量与能源依据', c.observations)
+  } else if (r) {
+    add('滚动回测指标', r.scores)
+    add(selected.value?.kind === 'battery' ? '装车量与乘用车折算（GWh）' : '教师预测与系统复算（辆）', r.series)
+    add('教师原始指标', r.reference)
+    add('样本外实绩核验', r.later)
+    add('车系样本区间', r.vehicles, ['vehicle','month','sales','low','high'])
+    add('每个起点的预测明细', r.details)
+    add('外部特征', r.events)
+    add('逐月对账', r.checks)
+  }
+  return sections
+})
+const metrics = computed(() => Object.keys(selected.value?.metrics || {}).filter(k => typeof selected.value?.metrics[k] === 'number'))
+</script>
+
+<template>
+  <div class="stack">
+    <nav class="toolbar" aria-label="报告视图">
+      <button :class="{primary: !catalog}" :aria-pressed="!catalog" @click="catalog = false"><FileStack :size="16" />{{ scope }}</button>
+      <button :class="{primary: catalog}" :aria-pressed="catalog" @click="catalog = true"><BookOpen :size="16" />算法目录</button>
+      <small class="push">历史报告按保存时的数据版本展示</small>
+    </nav>
+
+    <section v-if="catalog" class="panel stack">
+      <h2>本机算法与预设参数</h2>
+      <p class="muted">可用状态来自当前环境的依赖检查。训练月数门槛针对单个模型，统一对比还需至少 22 个月连续观测。</p>
+      <Feedback :error="directoryError" :loading="reading" :on-retry="refreshAlgorithms" />
+      <div v-if="algorithms" class="table-wrap">
+        <table>
+          <thead><tr><th>算法</th><th>使用场景</th><th>最短训练期</th><th>本机状态</th><th>依赖与版本</th><th>实现及参数</th></tr></thead>
+          <tbody><tr v-for="a in algorithms.items" :key="a.kind+a.name">
+            <td><b>{{ a.name }}</b><br><small>{{ a.family }}</small></td>
+            <td>{{ types[a.kind] }}</td><td>{{ a.min_train_months }} 个月</td>
+            <td><span class="tag" :class="a.available ? 'good' : 'warn'">{{ a.available ? '可用' : '不可用' }}</span><p v-if="a.reason" class="wrap">{{ a.reason }}</p></td>
+            <td><div v-for="dep in a.dependencies" :key="dep">{{ dep }} <small>{{ a.libraries[dep] || '未识别版本' }}</small></div></td>
+            <td class="wrap"><details><summary>查看参数</summary><code>{{ a.implementation }}</code><p>{{ text(a.parameters) }}</p></details></td>
+          </tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <template v-else>
+      <section class="panel">
+        <form class="filters" @submit.prevent="search()">
+          <label>实验类型<select v-model="filters.kind"><option value="">全部类型</option><option v-for="(label, key) in types" :key="key" :value="key">{{ label }}</option></select></label>
+          <label>车型<input v-model.trim="filters.vehicle" placeholder="车型关键字"></label>
+          <label>能源类型<select v-model="filters.energy_type"><option value="">全部筛选范围</option><option v-for="entry in session.filters" :key="entry">{{ entry }}</option></select></label>
+          <label>记录算法<input v-model.trim="filters.algorithm" list="report-choices" placeholder="全部算法"><datalist id="report-choices"><option v-for="a in algorithms?.items" :key="a.name" :value="a.name" /></datalist></label>
+          <label>执行人<input v-model.trim="filters.username" placeholder="用户名"></label>
+          <label>保存日期起<input type="date" v-model="filters.date_from" :max="filters.date_to || undefined"></label>
+          <label>保存日期止<input type="date" v-model="filters.date_to" :min="filters.date_from || undefined"></label>
+          <label>数据版本<input v-model.trim="filters.version" list="report-versions" placeholder="版本标识或完整名称"><datalist id="report-versions"><option value="baseline">清洗主表</option><option value="extended">自动更新版</option></datalist></label>
+          <div class="toolbar"><button class="primary" :disabled="loading"><Search :size="15"/>筛选</button><button type="button" @click="resetFilters">重置</button></div>
+        </form>
+      </section>
+      <section class="panel stack">
+        <header class="section-head">
+          <h2>实验记录 <span class="tag" v-if="index">{{ index.total }} 条</span></h2>
+          <small>时间按北京时间显示 · 下载保留原结果</small>
+        </header>
+        <Feedback :error="error || (!reportId && problem) || ''" :loading="loading" :empty="!index?.items.length" :on-retry="() => search(page)" />
+        <div v-if="index?.items.length" class="table-wrap">
+          <table>
+            <thead><tr><th>编号</th><th>实验名称</th><th>算法</th><th class="num">RMSE</th><th>执行人 / 保存时间</th><th>可见范围</th><th>报告</th></tr></thead>
+            <tbody>
+              <tr v-for="r in index.items" :key="r.id">
+                <td>#{{ r.id }}</td>
+                <td class="wrap">
+                  <template v-if="r.integrity_error">{{ r.title }} <span class="tag warn">快照校验失败</span></template>
+                  <template v-else>
+                    <button class="link title" @click="open(r.id)">{{ r.title }}</button><br>
+                    <small>{{ types[r.kind] }} · {{ r.config.as_of || '截止月未知' }}</small>
+                    <span v-if="r.summary_only" class="tag warn">仅摘要</span>
+                  </template>
+                </td>
+                <td>{{ r.algorithm || '—' }}<br><small>{{ version(r) }}</small></td>
+                <td class="num">{{ fmt(number(r.metrics.rmse)) }} <small>{{ unit(r) }}</small></td>
+                <td>{{ r.username }}<br><small>{{ dateTime(r.created_at) }}</small></td>
+                <td><span class="tag" :class="{good:r.status === 'published'}">{{ r.status === 'published' ? '已发布' : '私有' }}</span></td>
+                <td>
+                  <div v-if="!r.integrity_error" class="toolbar"><button @click="open(r.id)">详情</button><button :disabled="busy" @click="saveFile(r, 'xlsx')"><Download :size="14"/>Excel</button></div>
+                  <button v-else-if="session.admin && r.status === 'published'" :disabled="busy" @click="publish(r)">撤回发布</button>
+                  <small v-else>暂不可用</small>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-if="session.analyst && index?.total === 0" class="muted">
+          可在 <RouterLink to="/compare">多模型对比</RouterLink> 或 <RouterLink to="/research">教师数据与需求预测</RouterLink> 中运行实验并保存报告。
+        </p>
+        <div v-if="pages > 1" class="toolbar compact-controls">
+          <button :disabled="page <= 1 || loading" @click="search(page - 1)">上一页</button>{{ page }} / {{ pages }}
+          <button :disabled="page >= pages || loading" @click="search(page + 1)">下一页</button>
+        </div>
+      </section>
+    </template>
+
+    <Modal v-if="reportId" :key="reportId" :title="'实验 #' + reportId + ' · ' + (selected?.title || '快照详情')" @close="open()">
+      <div class="stack">
+        <Feedback :error="failed" :loading="opening" :on-retry="readDetail" />
+        <template v-if="selected">
+          <div class="toolbar">
+            <span class="tag" :class="{ good: selected.status === 'published' }">{{ selected.status === 'published' ? '已发布' : '私有' }}</span>
+            <button v-if="session.admin" :disabled="busy" @click="publish(selected)">{{ selected.status === 'published' ? '撤回发布' : '发布报告' }}</button>
+            <button v-if="session.analyst && selected.can_rerun" :disabled="busy" @click="rerun(selected)"><RotateCcw :size="15"/>按原输入重跑</button>
+            <button class="push" :disabled="busy" @click="saveFile(selected, 'md')"><Download :size="15"/>Markdown</button>
+            <button class="primary" :disabled="busy" @click="saveFile(selected, 'xlsx')"><Download :size="15"/>Excel</button>
+          </div>
+          <Feedback :error="problem" :loading="busy" label="正在处理报告…" />
+          <p v-if="selected.summary_only" class="notice">仅摘要。该记录没有保留完整实验明细，无法重跑。</p>
+          <p v-else-if="!selected.can_rerun" class="notice">此历史明细缺少完整的输入校验记录，无法重跑。</p>
+          <div v-if="selected.parent_id" class="toolbar">重跑来源 <button class="link" @click="open(selected.parent_id)">实验 #{{ selected.parent_id }}</button></div>
+          <dl class="facts conditions">
+            <div><dt>实验对象 · {{ types[selected.kind] }}</dt><dd>{{ selected.vehicle }} · {{ selected.energy_type || '能源不限' }}</dd></div>
+            <div><dt>执行人 · {{ selected.config.executed_at ? '执行' : '保存' }}时间（北京）</dt><dd>{{ selected.config.executed_by || selected.username }} · {{ dateTime(selected.config.executed_at || selected.created_at) }}</dd></div>
+            <div><dt>市场数据版本</dt><dd>{{ selected.data_version || '未记录' }}</dd></div>
+            <div><dt>{{ research ? '初始训练期' : '训练期' }}</dt><dd>{{ range(selected.config.train_start, selected.config.train_end) }}</dd></div>
+            <div><dt>测试期</dt><dd>{{ range(selected.config.test_start, selected.config.test_end) }}</dd></div>
+            <div><dt>外推期数 · 实验截止月</dt><dd>{{ selected.config.stale ? '仅回测' : selected.horizon + ' 个月' }} · {{ selected.config.as_of || '未记录' }}</dd></div>
+          </dl>
+          <div class="section-head"><h3>{{ compare ? '本次测试区间 RMSE 最低算法' : '记录算法' }} · {{ selected.algorithm || '无' }}</h3><small>MAE 和 RMSE 单位为 {{ unit(selected) }}</small></div>
+          <div class="toolbar" v-if="metrics.length"><span class="tag" v-for="key in metrics" :key="key">{{ labels[key] || key }} {{ display(selected.metrics, key) }}</span></div>
+          <p v-if="compare || research" class="notice">{{ compare?.protocol || research?.protocol }}</p>
+          <LineChart v-if="chart" v-bind="chart" :unit="unit(selected)" />
+          <details v-for="(section, i) in tables" :key="section.name" :open="i === 0">
+            <summary>{{ section.name }} · {{ section.rows.length }} 条</summary>
+            <div class="table-wrap">
+              <table><thead><tr><th v-for="k in section.keys" :key="k">{{ labels[k] || k }}</th></tr></thead>
+                <tbody><tr v-for="(r, n) in section.rows" :key="n">
+                  <td v-for="k in section.keys" :key="k" :class="{wrap: String(r[k]).length>28}">{{ display(r,k) }}</td>
+                </tr></tbody>
+              </table>
+            </div>
+          </details>
+          <details>
+            <summary>模型参数、运行环境与来源摘要</summary>
+            <div class="stack">
+              <p v-if="!selected.config.parameters" class="muted">该记录未保存模型参数。</p>
+              <dl v-else class="facts"><div v-for="(value, key) in selected.config.parameters" :key="key"><dt>{{ key }}</dt><dd><code>{{ text(value) }}</code></dd></div></dl>
+              <p>参数版本 · {{ selected.spec_revision || '未单独记录' }}</p>
+              <p v-if="selected.config.libraries">依赖版本 · {{ text(selected.config.libraries) }}</p>
+              <p v-if="selected.config.added_months?.length">增量月份 · {{ selected.config.added_months.join('、') }}</p>
+              <p v-if="selected.config.base_file_digest">销量主表摘要 · <code>{{ selected.config.base_file_digest }}</code></p>
+              <p v-if="research?.inputs?.book">教师原表 · {{ research.inputs.book.name }}<br><code>{{ research.inputs.book.sha256 }}</code></p>
+              <p v-if="research?.inputs?.supplement_hash">补证摘要 · {{ research.inputs.release_id ? '批次 #' + research.inputs.release_id : '内置核验包' }}<br><code>{{ research.inputs.supplement_hash }}</code></p>
+              <p v-if="selected.config.source_digest && selected.config.source_digest !== selected.config.input_digest">来源摘要 · <code>{{ selected.config.source_digest }}</code></p>
+              <p v-if="selected.config.input_digest">输入摘要 · <code>{{ selected.config.input_digest }}</code></p>
+            </div>
+          </details>
+        </template>
+      </div>
+    </Modal>
+  </div>
+</template>
+
+<style scoped>
+.filters { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(168px,100%),1fr));gap:14px;align-items:end }
+@media (min-width:1230px) { .filters { grid-template-columns:repeat(5, minmax(0,1fr)) } }
+@media (min-width:830px) { .conditions { grid-template-columns:repeat(3,minmax(0,1fr)) } }
+.filters :is(input,select) { width:100%!important }
+.title { white-space:normal;text-align:left;padding-left:0 }
+details { border-top:1px solid var(--line);padding-top:14px }
+td details { padding:0;border:0 }
+summary { color:var(--blue) }
+</style>

@@ -20,8 +20,11 @@
 | `0002` | `0002_add_audit_log.sql` | 新增持久化操作审计表 `audit_logs` 及时间倒序索引 |
 | `0003` | `0003_add_dataset_digest.sql` | 为 `datasets` 表补齐 `sha256`、`source_type`、`columns_json`、`reviewed_by`、`reviewed_at` |
 | `0004` | `0004_add_version_and_task_metadata.sql` | 为 `forecast_runs` 补齐 `data_version`、`spec_revision`、`config_json`；为 `ev_runs` 补齐 `progress_step`、`result_summary`、`error_detail` |
+| `0005` | `0005_research.sql` | `research_releases` 保存独立补证批次，`research_sources` 保存补采任务原参数，增加上传者与摘要的联合索引 |
 
 ## 3. 备份、迁移与恢复步骤
+
+本地用户请按[运维说明](../../../docs/本机部署与备份恢复.md)停服后执行 `start.py backup`、`verify`、`drill` 和 `restore`。新版备份含数据库、上传归档、更新目录与研究附件。以下为开发调用示例，恢复示例仅在隔离库使用。
 
 ### 3.1 备份数据库与上传归档
 ```python

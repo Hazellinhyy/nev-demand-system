@@ -15,7 +15,7 @@ from .api.dependencies import require_admin
 from .app import app
 from .brand_index import fetch_brands
 from .clean_specs import CLEAN, rebuild
-from .core.config import get_specs_file
+from .core.config import UPDATES_DIR, get_specs_file
 from .core.database import db_conn
 from .full_catalog import read, walk
 from .full_report import REPORT, report
@@ -26,7 +26,7 @@ from .read_configs import renderer, replay
 from .teacher_schema import BASE_DIR, ROOT, dumpjson, year_series
 from .year_capture import alternatives, collect_config, directory, plan
 
-STORE = ROOT / "data/updates/full"
+STORE = UPDATES_DIR / "full"
 ROUTE = "/api/update-center/history"
 ADMIN = Depends(require_admin)
 FILES = [

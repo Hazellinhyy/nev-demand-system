@@ -9,7 +9,6 @@ from typing import Any, Dict
 
 from fastapi import HTTPException
 
-from .. import spec_center as sc
 from ..core.database import db_conn
 from ..oweidata import CST
 from ..repositories.task_repository import (
@@ -109,6 +108,7 @@ def start_scheduler_worker() -> None:
 
 
 def stop_scheduler_worker() -> None:
+    from .. import spec_center as sc
     uc = _uc()
     if uc is None:
         return

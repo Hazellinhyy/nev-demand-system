@@ -1,0 +1,1267 @@
+{
+  "checked": "2026-12-23",
+  "items": [
+    {
+      "domain": "battery",
+      "month": "2022-04",
+      "urls": [
+        "https://finance.sina.com.cn/tech/2022-05-11/doc-imcwiwst6811136.shtml"
+      ],
+      "values": {
+        "total": 13.3,
+        "lfp": 8.9,
+        "ncm": 4.4
+      },
+      "published": "2022-05-11",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2022-06",
+      "urls": [
+        "https://www.cqn.com.cn/auto/content/2022-07/12/content_8842131.htm"
+      ],
+      "values": {
+        "total": 27.0,
+        "lfp": 15.4,
+        "ncm": 11.6
+      },
+      "published": "2022-07-12",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2022-07",
+      "urls": [
+        "https://www.ithome.com/0/634/500.htm",
+        "https://file.iyanbao.com/pdf/2fbb9-9a9e105d-8e5c-4d5c-bcfa-1a1a470ac82c.pdf#page=38"
+      ],
+      "values": {
+        "total": 24.2,
+        "lfp": 14.3,
+        "ncm": 9.84
+      },
+      "published": "2022-08-11",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2023-06",
+      "urls": [
+        "https://www.ne-time.cn/web/article/30688"
+      ],
+      "values": {
+        "total": 32.9,
+        "lfp": 22.7,
+        "ncm": 10.1
+      },
+      "published": "2023-07-13",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2023-07",
+      "urls": [
+        "https://www.ne-time.cn/web/article/30985"
+      ],
+      "values": {
+        "total": 32.2,
+        "lfp": 21.7,
+        "ncm": 10.6
+      },
+      "published": "2023-08-10",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2023-08",
+      "urls": [
+        "https://www.ne-time.cn/web/article/31305"
+      ],
+      "values": {
+        "total": 34.9,
+        "lfp": 24.1,
+        "ncm": 10.8
+      },
+      "published": "2023-09-13",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2023-09",
+      "urls": [
+        "https://www.aqsiqauto.com/newcars/info/13307.html"
+      ],
+      "values": {
+        "total": 36.4,
+        "lfp": 24.2,
+        "ncm": 12.2
+      },
+      "published": null,
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2023-10",
+      "urls": [
+        "https://www.ne-time.cn/web/article/31825"
+      ],
+      "values": {
+        "total": 39.2,
+        "lfp": 26.8,
+        "ncm": 12.3
+      },
+      "published": "2023-11-13",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2023-11",
+      "urls": [
+        "https://www.ne-time.cn/web/article/32095"
+      ],
+      "values": {
+        "total": 44.9,
+        "lfp": 29.1,
+        "ncm": 15.7
+      },
+      "published": "2023-12-12",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2023-12",
+      "urls": [
+        "https://file.jgvogel.cn/125/upload/resources/file/465330.pdf#page=15"
+      ],
+      "values": {
+        "total": 47.9,
+        "lfp": 31.3,
+        "ncm": 16.6
+      },
+      "published": null,
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2024-01",
+      "urls": [
+        "https://www.yicai.com/news/101990229.html"
+      ],
+      "values": {
+        "total": 32.3,
+        "lfp": 19.7,
+        "ncm": 12.6
+      },
+      "published": "2024-02-07",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2024-04",
+      "urls": [
+        "https://www.eeo.com.cn/2024/0511/660587.shtml"
+      ],
+      "values": {
+        "total": 35.4,
+        "lfp": 25.5,
+        "ncm": 9.9
+      },
+      "published": null,
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2024-05",
+      "urls": [
+        "https://www.stcn.com/article/detail/1231084.html"
+      ],
+      "values": {
+        "total": 39.9,
+        "lfp": 29.5,
+        "ncm": 10.4
+      },
+      "published": "2024-06-14",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2025-09",
+      "urls": [
+        "https://pdf.dfcfw.com/pdf/H3_AP202510311772703024_1.pdf#page=18"
+      ],
+      "values": {
+        "total": 76.0,
+        "lfp": 62.2,
+        "ncm": 13.8
+      },
+      "published": null,
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2025-10",
+      "urls": [
+        "https://www.jiemian.com/article/13627631.html"
+      ],
+      "values": {
+        "total": 84.1,
+        "lfp": 67.5,
+        "ncm": 16.5
+      },
+      "published": "2025-11-12",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2025-11",
+      "urls": [
+        "https://www.yicai.com/brief/102956382.html"
+      ],
+      "values": {
+        "total": 93.5,
+        "lfp": 75.3,
+        "ncm": 18.2
+      },
+      "published": "2025-12-12",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2026-01",
+      "urls": [
+        "https://finance.sina.com.cn/stock/hkstock/hkstocknews/2026-02-11/doc-inhmmvza3660697.shtml"
+      ],
+      "values": {
+        "total": 42.0,
+        "lfp": 32.7,
+        "ncm": 9.4
+      },
+      "published": "2026-02-11",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2023-03",
+      "urls": [
+        "https://html.cbia.com.cn/www/Home/Infoforum/info_detail/code%3DATH1681435642CUU3.html",
+        "https://www.ndrc.gov.cn/fggz/cyfz/zcyfz/202304/t20230427_1355018.html"
+      ],
+      "values": {
+        "auto": 245.1,
+        "nev": 65.3,
+        "production": 67.4,
+        "share": 26.6
+      },
+      "published": null,
+      "vehicle": null
+    },
+    {
+      "domain": "wholesale",
+      "month": "2023-03",
+      "urls": [
+        "https://www.cada.cn/Trends/info_91_9571.html",
+        "https://data.eastmoney.com/report/zw_industry.jshtml?infocode=AP202304121585346343"
+      ],
+      "values": {
+        "auto": 198.7,
+        "nev": 61.7,
+        "production": 62.9,
+        "share": 31.0
+      },
+      "published": null,
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-01",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/gzdt/art/2024/art_52750b1a088e49feb363e5e81d56269a.html"
+      ],
+      "values": {
+        "auto": 243.9,
+        "nev": 72.9,
+        "production": 78.7,
+        "share": 29.9
+      },
+      "published": "2024-02-22",
+      "vehicle": null
+    },
+    {
+      "domain": "wholesale",
+      "month": "2024-01",
+      "urls": [
+        "https://www.cpcaauto.com/newslist.php?id=3368&types=csjd"
+      ],
+      "values": {
+        "auto": 208.9,
+        "nev": 68.2,
+        "production": 73.4,
+        "share": 32.6
+      },
+      "published": "2024-02-08",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-08",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2025/art_1989f70323ad45578789eedd007d3b0e.html"
+      ],
+      "values": {
+        "auto": 285.7,
+        "nev": 139.5,
+        "production": 139.1,
+        "share": 48.8
+      },
+      "published": "2025-09-15",
+      "vehicle": null
+    },
+    {
+      "domain": "wholesale",
+      "month": "2025-08",
+      "urls": [
+        "https://www.cpcaauto.com/newslist.php?id=3976&types=csjd"
+      ],
+      "values": {
+        "auto": 245.8,
+        "nev": 128.2,
+        "production": 125.6,
+        "share": 52.2
+      },
+      "published": "2025-09-08",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2024-01",
+      "urls": [
+        "https://www.cpcaauto.com/newslist.php?id=3368&types=csjd"
+      ],
+      "values": {
+        "bev": 40.4,
+        "phev": 18.8,
+        "erev": 9.1,
+        "passenger": 68.2
+      },
+      "published": "2024-02-08",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2024-02",
+      "urls": [
+        "https://www.cada.cn/Trends/info_91_9895.html"
+      ],
+      "values": {
+        "bev": 26.9,
+        "phev": 11.7,
+        "erev": 6.1,
+        "passenger": 44.7
+      },
+      "published": "2024-03-11",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2024-03",
+      "urls": [
+        "https://www.cada.cn/Trends/info_91_9931.html"
+      ],
+      "values": {
+        "bev": 50.4,
+        "phev": 22.9,
+        "erev": 7.6,
+        "passenger": 81.0
+      },
+      "published": "2024-04-10",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2024-04",
+      "urls": [
+        "https://www.cada.cn/Trends/info_91_9961.html"
+      ],
+      "values": {
+        "bev": 46.2,
+        "phev": 25.5,
+        "erev": 6.9,
+        "passenger": 78.5
+      },
+      "published": null,
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2024-05",
+      "urls": [
+        "https://www.cada.cn/Trends/info_91_9994.html"
+      ],
+      "values": {
+        "bev": 53.1,
+        "phev": 27.6,
+        "erev": 9.1,
+        "passenger": 89.7
+      },
+      "published": "2024-06-11",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2024-06",
+      "urls": [
+        "https://www.cada.cn/Trends/info_91_10014.html"
+      ],
+      "values": {
+        "bev": 55.9,
+        "phev": 30.8,
+        "erev": 11.6,
+        "passenger": 98.2
+      },
+      "published": "2024-07-08",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2025-08",
+      "urls": [
+        "https://www.cpcaauto.com/newslist.php?id=3976&types=csjd"
+      ],
+      "values": {
+        "bev": 81.5,
+        "phev": 36.8,
+        "erev": 9.9,
+        "passenger": 128.2
+      },
+      "published": "2025-09-08",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2025-10",
+      "urls": [
+        "https://www.cada.cn/Trends/info_91_10369.html"
+      ],
+      "values": {
+        "bev": 102.0,
+        "phev": 48.0,
+        "erev": 12.1,
+        "passenger": 162.1
+      },
+      "published": "2025-11-11",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2026-06",
+      "urls": [
+        "https://www.jiemian.com/article/14775234.html"
+      ],
+      "values": {
+        "total": 76.5,
+        "lfp": 63.7,
+        "ncm": 12.7
+      },
+      "published": "2026-07-16",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2026-06",
+      "urls": [
+        "https://www.xinhuanet.com/20260709/adab526fe8c64da19b27e907fa78393b/c.html",
+        "https://finance.sina.com.cn/roll/2026-07-15/doc-inihwrqy8002544.shtml"
+      ],
+      "values": {
+        "auto": 281.0,
+        "nev": 164.3,
+        "production": 159.8,
+        "share": 58.5
+      },
+      "published": "2026-07-09",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2026-07",
+      "urls": [
+        "https://www.yicai.com/brief/103322643.html"
+      ],
+      "values": {
+        "total": 74.6,
+        "lfp": 63.1,
+        "ncm": 11.1
+      },
+      "published": "2026-08-18",
+      "vehicle": null,
+      "source_sha256": "f9239cf8fcf945472f0c6b1980d329aa0fad3cad63fa4f064109f3e87d8c555a",
+      "source_title": "7月国内动力电池装车量74.6GWh，同比增长33.5%",
+      "checked_at": "2026-12-23T22:30:14+08:00"
+    },
+    {
+      "domain": "industry",
+      "month": "2026-07",
+      "urls": [
+        "https://wap.miit.gov.cn/jgsj/zbys/qcgy/art/2026/art_aab3fa7e02914a33a496501f1380facb.html"
+      ],
+      "values": {
+        "auto": 258.4,
+        "nev": 156.1,
+        "production": 157.6,
+        "share": 60.4
+      },
+      "published": "2026-08-12",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2026-08",
+      "urls": [
+        "https://finance.sina.com.cn/roll/2026-09-15/doc-inirxats8561748.shtml"
+      ],
+      "values": {
+        "total": 79.0,
+        "lfp": 67.6,
+        "ncm": 11.0
+      },
+      "published": "2026-09-15",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2026-08",
+      "urls": [
+        "https://wap.miit.gov.cn/jgsj/zbys/qcgy/art/2026/art_c989fbfba4524a76b50c5d351f64e9b4.html"
+      ],
+      "values": {
+        "auto": 271.2,
+        "nev": 164.3,
+        "production": 165.3,
+        "share": 60.6
+      },
+      "published": "2026-09-10",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2026-09",
+      "urls": [
+        "https://www.ne-time.cn/web/article/40018"
+      ],
+      "values": {
+        "total": 87.2,
+        "lfp": 74.5,
+        "ncm": 12.3
+      },
+      "published": "2026-10-15",
+      "vehicle": null,
+      "source_sha256": "03d7194f5cb24ea3717422be7dd2d4743185a9637a5aeca009dd6508d6875e9a",
+      "source_title": "电池联盟丨2026年9月动力电池月度信息-NE时代",
+      "checked_at": "2026-12-23T22:30:18+08:00"
+    },
+    {
+      "domain": "industry",
+      "month": "2026-09",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2026/art_8a878aeeb8a34a5b88975c5bbe94f7bf.html"
+      ],
+      "values": {
+        "auto": 295.6,
+        "nev": 182.3,
+        "production": 181.4,
+        "share": 61.6
+      },
+      "published": "2026-10-12",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2026-10",
+      "urls": [
+        "https://finance.sina.com.cn/roll/2026-11-19/doc-inizhfac6272340.shtml"
+      ],
+      "values": {
+        "total": 99.4,
+        "lfp": 86.3,
+        "ncm": 12.8
+      },
+      "published": "2026-11-19",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2026-10",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2026/art_e1b7c39634fb435a99ca42ff0e118197.html"
+      ],
+      "values": {
+        "auto": 301.6,
+        "nev": 194.0,
+        "production": 201.7,
+        "share": 64.3
+      },
+      "published": "2026-11-11",
+      "vehicle": null
+    },
+    {
+      "domain": "battery",
+      "month": "2026-11",
+      "urls": [
+        "https://auto.gasgoo.com/news/202612/15I70481105C501.shtml"
+      ],
+      "values": {
+        "total": 123.3,
+        "lfp": 108.8,
+        "ncm": 14.0
+      },
+      "published": "2026-12-15",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2026-11",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2026/art_cb0183be256840ac9bcbba97ece8c751.html"
+      ],
+      "values": {
+        "auto": 309.0,
+        "nev": 205.0,
+        "production": 210.9,
+        "share": 66.4
+      },
+      "published": "2026-12-10",
+      "vehicle": null,
+      "source_sha256": "ca76a36c5378cd45234629ec29054a966e588a7b1b2511dba6e1148cc653c01c",
+      "source_title": "2026年11月汽车工业经济运行情况",
+      "checked_at": "2026-12-23T22:30:20+08:00"
+    },
+    {
+      "domain": "wholesale",
+      "month": "2026-06",
+      "urls": [
+        "https://www.cada.cn/Trends/info_91_10533.html"
+      ],
+      "values": {
+        "auto": 235.8,
+        "nev": 148.1,
+        "production": 143.9,
+        "share": 62.8
+      },
+      "published": "2026-07-14",
+      "vehicle": null,
+      "source_sha256": "dc8c88a802a45442b70e06f1c9ff6851409aeae35b4b1ba57e74bddce4ff1269",
+      "source_title": "2026年6月份全国乘用车市场分析-中国汽车流通协会",
+      "checked_at": "2026-12-23T22:30:21+08:00"
+    },
+    {
+      "domain": "structure",
+      "month": "2026-06",
+      "urls": [
+        "https://www.cada.cn/Trends/info_91_10533.html"
+      ],
+      "values": {
+        "bev": 98.1,
+        "phev": 40.6,
+        "erev": 9.4,
+        "passenger": 148.1
+      },
+      "published": "2026-07-14",
+      "vehicle": null,
+      "source_sha256": "dc8c88a802a45442b70e06f1c9ff6851409aeae35b4b1ba57e74bddce4ff1269",
+      "source_title": "2026年6月份全国乘用车市场分析-中国汽车流通协会",
+      "checked_at": "2026-12-23T22:30:21+08:00"
+    },
+    {
+      "domain": "wholesale",
+      "month": "2026-07",
+      "urls": [
+        "https://www.cpcaauto.com/newslist.php?id=4295&types=csjd"
+      ],
+      "values": {
+        "auto": 225.2,
+        "nev": 144.6,
+        "production": 144.9,
+        "share": 64.2
+      },
+      "published": "2026-08-11",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2026-07",
+      "urls": [
+        "https://www.cpcaauto.com/newslist.php?id=4295&types=csjd"
+      ],
+      "values": {
+        "bev": 95.8,
+        "phev": 38.7,
+        "erev": 10.0,
+        "passenger": 144.6
+      },
+      "published": "2026-08-11",
+      "vehicle": null
+    },
+    {
+      "domain": "wholesale",
+      "month": "2026-08",
+      "urls": [
+        "https://cada.cn/Trends/info_91_10566.html"
+      ],
+      "values": {
+        "auto": 235.3,
+        "nev": 151.0,
+        "production": 152.8,
+        "share": 64.2
+      },
+      "published": "2026-09-09",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2026-08",
+      "urls": [
+        "https://cada.cn/Trends/info_91_10566.html"
+      ],
+      "values": {
+        "bev": 103.2,
+        "phev": 38.6,
+        "erev": 9.3,
+        "passenger": 151.0
+      },
+      "published": "2026-09-09",
+      "vehicle": null
+    },
+    {
+      "domain": "wholesale",
+      "month": "2026-09",
+      "urls": [
+        "https://cada.cn/Trends/info_91_10580.html"
+      ],
+      "values": {
+        "auto": 254.9,
+        "nev": 166.6,
+        "production": 165.5,
+        "share": 65.4
+      },
+      "published": "2026-10-12",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2026-09",
+      "urls": [
+        "https://cada.cn/Trends/info_91_10580.html"
+      ],
+      "values": {
+        "bev": 112.6,
+        "phev": 42.3,
+        "erev": 11.7,
+        "passenger": 166.6
+      },
+      "published": "2026-10-12",
+      "vehicle": null
+    },
+    {
+      "domain": "wholesale",
+      "month": "2026-10",
+      "urls": [
+        "https://cada.cn/Trends/info_91_10597.html"
+      ],
+      "values": {
+        "auto": 263.3,
+        "nev": 177.2,
+        "production": 183.5,
+        "share": 67.3
+      },
+      "published": "2026-11-20",
+      "vehicle": null,
+      "source_sha256": "77720f9eee7e8120568469e3851d2dc02cfec730889d1716fec5649b1b2ac838",
+      "source_title": "2026年10月份全国乘用车市场分析-中国汽车流通协会",
+      "checked_at": "2026-12-23T22:30:23+08:00"
+    },
+    {
+      "domain": "structure",
+      "month": "2026-10",
+      "urls": [
+        "https://cada.cn/Trends/info_91_10597.html"
+      ],
+      "values": {
+        "bev": 119.2,
+        "phev": 42.7,
+        "erev": 15.2,
+        "passenger": 177.2
+      },
+      "published": "2026-11-20",
+      "vehicle": null,
+      "source_sha256": "77720f9eee7e8120568469e3851d2dc02cfec730889d1716fec5649b1b2ac838",
+      "source_title": "2026年10月份全国乘用车市场分析-中国汽车流通协会",
+      "checked_at": "2026-12-23T22:30:23+08:00"
+    },
+    {
+      "domain": "wholesale",
+      "month": "2026-11",
+      "urls": [
+        "https://www.cpcaauto.com/newslist.php?id=4406&types=csjd",
+        "https://m.sohu.com/a/1112013680_253988"
+      ],
+      "values": {
+        "auto": 268.8,
+        "nev": 188.2,
+        "production": 192.9,
+        "share": 70.0
+      },
+      "published": "2026-12-08",
+      "vehicle": null
+    },
+    {
+      "domain": "structure",
+      "month": "2026-11",
+      "urls": [
+        "https://www.cpcaauto.com/newslist.php?id=4406&types=csjd",
+        "https://m.sohu.com/a/1112013680_253988"
+      ],
+      "values": {
+        "bev": 131.9,
+        "phev": 40.7,
+        "erev": 15.6,
+        "passenger": 188.2
+      },
+      "published": "2026-12-08",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-02",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2024/art_36f25d953fde42f495cdcf8d5a59a74c.html"
+      ],
+      "values": {
+        "auto": 158.4,
+        "nev": 47.7,
+        "production": 46.4
+      },
+      "published": "2024-03-14",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-03",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/gzdt/art/2024/art_d6561d64ace747b790cb0b5c44655419.html"
+      ],
+      "values": {
+        "auto": 269.4,
+        "nev": 88.3,
+        "production": 86.3
+      },
+      "published": "2024-04-10",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-04",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/gzdt/art/2024/art_1d060ee243b3429e931b13de6bf505df.html"
+      ],
+      "values": {
+        "auto": 235.9,
+        "nev": 85.0,
+        "production": 87.0
+      },
+      "published": "2024-05-11",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-05",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2024/art_569892b2e91c4deaa8e865025922b276.html"
+      ],
+      "values": {
+        "auto": 241.7,
+        "nev": 95.5,
+        "production": 94.0
+      },
+      "published": "2024-06-14",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-06",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/gzdt/art/2024/art_9b1d98cbfe8d49038cf120d828240422.html"
+      ],
+      "values": {
+        "auto": 255.2,
+        "nev": 104.9,
+        "production": 100.3
+      },
+      "published": "2024-07-10",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-07",
+      "urls": [
+        "https://gxt.jl.gov.cn/gxdt/hyxx/202408/t20240821_3526093.html"
+      ],
+      "values": {
+        "auto": 226.2,
+        "nev": 99.1,
+        "production": 98.4
+      },
+      "published": "2024-08-09",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-08",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2024/art_c88c8739d75a43bea2f6941348941c31.html"
+      ],
+      "values": {
+        "auto": 245.3,
+        "nev": 110.0,
+        "production": 109.2
+      },
+      "published": "2024-09-10",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-09",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/gzdt/art/2024/art_c37c6eb6672a49af83e4cd07e1479dc2.html"
+      ],
+      "values": {
+        "auto": 280.9,
+        "nev": 128.7,
+        "production": 130.7
+      },
+      "published": "2024-10-12",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-10",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2024/art_9d5df3147532458c935366a1ccd68f51.html"
+      ],
+      "values": {
+        "auto": 305.3,
+        "nev": 143.0,
+        "production": 146.3
+      },
+      "published": "2024-11-11",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-11",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2024/art_5d4ca80c31af456f8b8bf4a3fdd57d11.html"
+      ],
+      "values": {
+        "auto": 331.6,
+        "nev": 151.2,
+        "production": 156.6
+      },
+      "published": "2024-12-11",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2024-12",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2025/art_a8895b6aa6d449e2861d027b0d85a2dd.html"
+      ],
+      "values": {
+        "auto": 348.9,
+        "nev": 159.6,
+        "production": 153.0
+      },
+      "published": "2025-01-13",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-01",
+      "urls": [
+        "https://wap.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2025/art_0e7e7fd8ec7c432eb0d532bb3a9ed96b.html"
+      ],
+      "values": {
+        "auto": 242.3,
+        "nev": 94.4,
+        "production": 101.5
+      },
+      "published": "2025-02-17",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-02",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2025/art_985c7acf2e89431fa8a68144668ec2fa.html"
+      ],
+      "values": {
+        "auto": 212.9,
+        "nev": 89.2,
+        "production": 88.8
+      },
+      "published": "2025-03-11",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-03",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2025/art_f50f5023a49b41ffb6fbe94fe83554f1.html"
+      ],
+      "values": {
+        "auto": 291.5,
+        "nev": 123.7,
+        "production": 127.7
+      },
+      "published": "2025-04-11",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-04",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2025/art_e3f5fce5ee5b4aa682935ca9bb539422.html"
+      ],
+      "values": {
+        "auto": 259.0,
+        "nev": 122.6,
+        "production": 125.1
+      },
+      "published": "2025-05-12",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-05",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2025/art_608b78de2a3448939c1fbef58abe404a.html"
+      ],
+      "values": {
+        "auto": 268.6,
+        "nev": 130.7,
+        "production": 127.0
+      },
+      "published": "2025-06-16",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-06",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2025/art_7e1431443b6740dab8df43cfbf5035eb.html"
+      ],
+      "values": {
+        "auto": 290.4,
+        "nev": 132.9,
+        "production": 126.8
+      },
+      "published": "2025-07-10",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-07",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2025/art_772261645ae5498f87aa2d2bec5c63b1.html"
+      ],
+      "values": {
+        "auto": 259.3,
+        "nev": 126.2,
+        "production": 124.3
+      },
+      "published": "2025-08-14",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-09",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2025/art_46ed5c0b309146be88656f94154f1078.html"
+      ],
+      "values": {
+        "auto": 322.6,
+        "nev": 160.4,
+        "production": 161.7
+      },
+      "published": "2025-10-14",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-10",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2025/art_dbba981d8d11483086c6a3cac0d686ce.html"
+      ],
+      "values": {
+        "auto": 332.2,
+        "nev": 171.5,
+        "production": 177.2
+      },
+      "published": "2025-11-12",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-11",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2025/art_cd7353c22ab044eb9af517f8730b3558.html"
+      ],
+      "values": {
+        "auto": 342.9,
+        "nev": 182.3,
+        "production": 188.0
+      },
+      "published": "2025-12-16",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2025-12",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2026/art_4c5ed7009d21485da32b2a01abcf2819.html"
+      ],
+      "values": {
+        "auto": 327.2,
+        "nev": 171.0,
+        "production": 171.8
+      },
+      "published": "2026-01-14",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2026-01",
+      "urls": [
+        "https://www.miit.gov.cn/jgsj/zbys/qcgy/art/2026/art_5a49399a124e48c49ed222c7a5cf6456.html"
+      ],
+      "values": {
+        "auto": 234.6,
+        "nev": 94.5,
+        "production": 104.1
+      },
+      "published": "2026-02-11",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2026-02",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2026/art_8e3fd19a02174c59a0800977a75e7da9.html"
+      ],
+      "values": {
+        "auto": 180.5,
+        "nev": 76.5,
+        "production": 69.4
+      },
+      "published": "2026-03-13",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2026-03",
+      "urls": [
+        "https://www.miit.gov.cn/gxsj/tjfx/zbgy/qc/art/2026/art_3eee5c5b7d384a5a9e3c58cfb89f26f9.html"
+      ],
+      "values": {
+        "auto": 289.9,
+        "nev": 125.2,
+        "production": 123.1
+      },
+      "published": "2026-04-10",
+      "vehicle": null,
+      "source_sha256": "f1df5c89733ea8e851e3657c8ca4de0a51b7c8a8ff287857683e64fec796e74e",
+      "source_title": "2026年3月汽车工业经济运行情况",
+      "checked_at": "2026-12-23T22:30:25+08:00"
+    },
+    {
+      "domain": "industry",
+      "month": "2026-04",
+      "urls": [
+        "https://cif.mofcom.gov.cn/cif/html/mobile_data/market/sell/qcxsqk/2026/5/1778639456976.html"
+      ],
+      "values": {
+        "auto": 252.6,
+        "nev": 134.4,
+        "production": 132.0
+      },
+      "published": "2026-05-13",
+      "vehicle": null
+    },
+    {
+      "domain": "industry",
+      "month": "2026-05",
+      "urls": [
+        "https://wap.miit.gov.cn/jgsj/zbys/qcgy/art/2026/art_3c6a96f24ade472ab31cc62b0795593f.html"
+      ],
+      "values": {
+        "auto": 262.9,
+        "nev": 149.6,
+        "production": 155.4
+      },
+      "published": "2026-06-10",
+      "vehicle": null
+    },
+    {
+      "domain": "sales",
+      "month": "2026-11",
+      "urls": [
+        "https://www.pcauto.com.cn/jxwd/5197/51976067.html"
+      ],
+      "values": {
+        "sales": 28711.0,
+        "year_total": 161149.0
+      },
+      "published": "2026-12-18",
+      "vehicle": "宏光MINIEV"
+    },
+    {
+      "domain": "sales",
+      "month": "2026-11",
+      "urls": [
+        "https://www.pcauto.com.cn/jxwd/5197/51976011.html"
+      ],
+      "values": {
+        "sales": 4800.0,
+        "year_total": 57878.0
+      },
+      "published": "2026-12-18",
+      "vehicle": "零跑C11"
+    },
+    {
+      "domain": "sales",
+      "month": "2026-11",
+      "urls": [
+        "https://www.pcauto.com.cn/jxwd/5197/51976063.html"
+      ],
+      "values": {
+        "sales": 1651.0,
+        "year_total": 17268.0
+      },
+      "published": "2026-12-18",
+      "vehicle": "坦克500新能源"
+    },
+    {
+      "domain": "sales",
+      "month": "2026-11",
+      "urls": [
+        "https://www.pcauto.com.cn/jxwd/5197/51976067.html"
+      ],
+      "values": {
+        "sales": 1402.0,
+        "year_total": 44389.0
+      },
+      "published": "2026-12-18",
+      "vehicle": "长安Lumin"
+    }
+  ]
+}

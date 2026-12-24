@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
-from .. import spec_center as sc
 from ..core.config import get_db_file
 from ..core.database import db_conn
 from ..db.migrator import DEFAULT_BACKUP_ROOT, get_migration_status
@@ -29,6 +28,7 @@ def _uc():
 
 
 def get_update_center_summary() -> Dict[str, Any]:
+    from .. import spec_center as sc
     uc = _uc()
     with db_conn() as c:
         cfg = get_schedule_summary(c)
@@ -160,14 +160,21 @@ def retry_or_resume_task(task_id: int, user: dict) -> Dict[str, Any]:
     if task.get("state") == "运行中":
         raise HTTPException(409, "该任务仍在运行中")
     kind = str(task.get("kind") or "next")
-    res = uc.start(kind, user["username"])
+    if kind == "research":
+        from .research_assets import sync_release
+        res = sync_release(user)
+    elif kind == "research_fetch":
+        from .research_assets import retry_collection
+        res = retry_collection(user, task_id)
+    else:
+        res = uc.start(kind, user["username"])
     record_audit_log(
         actor_id=user["id"],
         actor_username=user["username"],
         action=f"update_center.retry.{kind}",
         target_type="ev_run",
         target_id=str(res.get("id", "")),
-        result="running",
+        result="completed" if kind.startswith("research") else "running",
         detail=f"基于历史任务 #{task_id} ({kind}) 触发重试/续跑 -> 新任务 #{res.get('id')}",
     )
     return {

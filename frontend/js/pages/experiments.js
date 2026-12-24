@@ -9,12 +9,29 @@ import {
 import { drawLine } from "../components/chart.js";
 import {
   downloadWithAuth,
+  getActiveVersion,
   request,
 } from "../api/client.js";
 import { getCurrentUser, openAuthModal } from "../auth/session.js";
 
 let lastComparisonPayload = null;
 let experimentsInitialized = false;
+let comparisonRequest = 0;
+
+function comparisonInput() {
+  return {
+    vehicle: ($("compareVehicleInput")?.value || "").trim(),
+    horizon: Number($("compareHorizonSelect")?.value || 6),
+    energy_type: $("energyFilter")?.value || "新能源汽车",
+  };
+}
+
+function matchesInput(result) {
+  const input = comparisonInput();
+  return result &&
+    Object.keys(input).every(key => result[key] === input[key]) &&
+    result.version_key === getActiveVersion();
+}
 
 function inferFamily(algName) {
   const s = String(algName || "");
@@ -29,8 +46,10 @@ function inferFamily(algName) {
 }
 
 export async function runCompare() {
-  const vehicle = ($("compareVehicleInput")?.value || "").trim();
-  const horizon = Number($("compareHorizonSelect")?.value || 6);
+  const current = ++comparisonRequest;
+  lastComparisonPayload = null;
+  const input = comparisonInput();
+  const { vehicle } = input;
   const msg = $("compareMessage");
   const box = $("compareResult");
 
@@ -50,27 +69,25 @@ export async function runCompare() {
 
   try {
     const d = await request(
-      `/api/compare?vehicle=${encodeURIComponent(vehicle)}&horizon=${horizon}`,
+      `/api/compare?${new URLSearchParams(input)}`,
       { cancelKey: "compare" },
     );
+    if (current !== comparisonRequest) return;
+    if (!matchesInput(d)) throw new Error("筛选条件已更改，请重新运行对比。");
     lastComparisonPayload = d;
 
     const rawList = d.results || d.models || [];
     const sortedModels = [...rawList].sort((a, b) => {
-      const ra = a.rmse !== null && a.rmse !== undefined ? a.rmse : 1e12;
-      const rb = b.rmse !== null && b.rmse !== undefined ? b.rmse : 1e12;
+      const ra = a.status === "成功" ? a.rmse ?? Infinity : Infinity;
+      const rb = b.status === "成功" ? b.rmse ?? Infinity : Infinity;
       return ra - rb;
     });
     const bestAlg =
-      d.best_by_rmse || d.best_model || sortedModels[0]?.algorithm || "-";
+      d.best_by_rmse || d.best_model || "无可用算法";
     const bestItem =
       sortedModels.find((x) => (x.algorithm || x.model) === bestAlg) ||
-      sortedModels[0] ||
       {};
-    const isExtrapolation =
-      d.extrapolation_enabled !== undefined
-        ? Boolean(d.extrapolation_enabled)
-        : !d.stale;
+    const isExtrapolation = d.extrapolation_enabled ?? !d.stale;
     const totalMonths = d.history_months ?? d.months ?? d.history_values.length;
     const testMonths = d.test_months ?? 0;
     const trainMonths = d.train_months ?? Math.max(0, totalMonths - testMonths);
@@ -87,7 +104,7 @@ export async function runCompare() {
     box?.classList.remove("hidden");
 
     if ($("cBest")) $("cBest").textContent = bestAlg;
-    if ($("cBestRmse")) $("cBestRmse").textContent = fmt(bestItem.rmse);
+    if ($("cBestRmse")) $("cBestRmse").textContent = bestItem.rmse == null ? "—" : fmt(bestItem.rmse);
     if ($("cSplit")) {
       $("cSplit").textContent = `${trainMonths} / ${testMonths} 个月`;
     }
@@ -109,7 +126,7 @@ export async function runCompare() {
     ];
     const palette = ["#0F766E", "#D97706", "#7C3AED"];
     const validTop = sortedModels
-      .filter((m) => (m.forecast || m.forecast_values || []).length > 0)
+      .filter((m) => m.status === "成功" && (m.forecast || m.forecast_values || []).length > 0)
       .slice(0, 3);
     const topModels = isExtrapolation ? validTop : [];
     const modelLines = topModels.map((m, idx) => {
@@ -145,8 +162,8 @@ export async function runCompare() {
           const fvals = m.forecast || m.forecast_values || [];
           return `
           <tr>
-            <td>#${i + 1}</td>
-            <td><b>${esc(alg)}</b></td>
+            <td>${m.status === "成功" ? "#" + (i + 1) : "—"}</td>
+            <td><b>${esc(alg)}</b>${m.status !== "成功" ? "<br>" + esc(m.status) : ""}</td>
             <td>${renderStatusBadge(fam)}</td>
             <td>${m.mae !== null && m.mae !== undefined ? fmt(m.mae) : "-"}</td>
             <td><b>${m.rmse !== null && m.rmse !== undefined ? fmt(m.rmse) : "-"}</b></td>
@@ -164,6 +181,7 @@ export async function runCompare() {
       d.basis_rows || d.observations,
     );
   } catch (e) {
+    if (current !== comparisonRequest) return;
     box?.classList.add("hidden");
     if (msg) {
       msg.className = "message error";
@@ -178,37 +196,26 @@ export async function saveCurrentRun() {
     openAuthModal("login");
     return;
   }
-  if (!lastComparisonPayload) {
+  const snapshot = lastComparisonPayload;
+  if (!matchesInput(snapshot)) {
     if ($("compareMessage")) {
       $("compareMessage").className = "message error";
-      $("compareMessage").textContent = "请先运行一次多模型对比实验再保存。";
+      $("compareMessage").textContent = "请先按当前车型、能源、期数和版本运行对比再保存。";
     }
     return;
   }
-  const list = lastComparisonPayload.results || lastComparisonPayload.models || [];
-  const bestAlg =
-    lastComparisonPayload.best_by_rmse ||
-    lastComparisonPayload.best_model ||
-    list[0]?.algorithm;
-  const best =
-    list.find((x) => (x.algorithm || x.model) === bestAlg) || list[0] || {};
+  const button = $("saveRunBtn");
+  if (button) button.disabled = true;
   try {
-    await request("/api/forecast-runs", {
+    const saved = await request("/api/forecast-runs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        vehicle: lastComparisonPayload.vehicle,
-        energy_type: lastComparisonPayload.energy_type,
-        horizon: lastComparisonPayload.horizon,
-        algorithm: bestAlg,
-        metrics: best,
-        comparison: lastComparisonPayload,
-      }),
+      body: JSON.stringify({ comparison: snapshot }),
     });
-    if ($("compareMessage")) {
+    if ($("compareMessage") && snapshot === lastComparisonPayload) {
       $("compareMessage").className = "message success";
       $("compareMessage").textContent =
-        `已将 ${lastComparisonPayload.vehicle} 的实验结果保存至数据库（已绑定版本 ${lastComparisonPayload.version}，当前状态：私有，可由管理员发布）。`;
+        `已保存私有实验 #${saved.id} · ${snapshot.vehicle} · ${snapshot.version}。可从下方历史记录下载快照。`;
     }
     showToast("实验结果已保存至数据库", "success");
     await loadForecastRuns();
@@ -217,13 +224,16 @@ export async function saveCurrentRun() {
       $("compareMessage").className = "message error";
       $("compareMessage").textContent = e.message;
     }
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 
 export async function loadForecastRuns() {
   const currentUser = getCurrentUser();
   if (!currentUser || !$("runsTable")) return;
-  const data = await request("/api/forecast-runs");
+  const data = await request("/api/forecast-runs?compact=true");
+  if (currentUser.id !== getCurrentUser()?.id) return;
   const isAdmin = currentUser.role === "admin";
   if (!data.items.length) {
     $("runsTable").innerHTML =
@@ -237,24 +247,32 @@ export async function loadForecastRuns() {
   $("runsTable").innerHTML = data.items
     .map((r) => {
       const m = r.metrics || {};
-      const statusText = r.status === "published" ? "已发布(公开)" : "私有草稿";
+      const statusText = r.status === "published" ? "已发布" : "私有草稿";
+      const unit = r.kind === "battery" ? "GWh" : "辆";
       const verTag = r.data_version ? `<br/><small style="color:var(--text-muted)">${esc(r.data_version)}</small>` : "";
       const actionCell = isAdmin
         ? r.status === "published"
           ? `<button class="tiny-danger" data-unpublish-run="${r.id}">撤回发布</button>`
-          : `<button class="tiny-action" data-publish-run="${r.id}">发布给访客</button>`
+          : r.integrity_error ? "" : `<button class="tiny-action" data-publish-run="${r.id}">发布给只读用户</button>`
         : '<span style="color:var(--text-muted)">只读</span>';
       return `
         <tr>
           <td>#${r.id}</td>
           <td>${esc(r.vehicle)}${verTag}</td>
-          <td>${r.horizon} 个月</td>
+          <td>${r.config?.stale ? "仅回测" : r.horizon + " 个月"}</td>
           <td>${esc(r.algorithm)}</td>
-          <td>RMSE: ${fmt(m.rmse)} / MAPE: ${m.mape ?? "-"}%</td>
+          <td>RMSE ${m.rmse == null ? "—" : fmt(m.rmse) + " " + unit}${m.mape != null ? " / MAPE " + fmt(m.mape) + "%" : ""}</td>
           <td>${esc(r.username)}</td>
           <td>${renderStatusBadge(statusText)}</td>
           <td>${esc(r.created_at)}</td>
-          <td>${actionCell}</td>
+          <td>
+            ${r.integrity_error ? "快照校验失败" : `
+            <a class="tiny-action" href="/web/#/reports?id=${r.id}">${r.summary_only ? "仅摘要" : "详情"}</a>
+            <button class="tiny-action" data-file="xlsx" data-run="${r.id}">快照 Excel</button>
+            <button class="tiny-action" data-file="md" data-run="${r.id}">快照 Markdown</button>
+            `}
+            ${actionCell}
+          </td>
         </tr>
       `;
     })
@@ -268,48 +286,51 @@ export function initExperimentsModule() {
   $("compareBtn")?.addEventListener("click", runCompare);
   $("saveRunBtn")?.addEventListener("click", saveCurrentRun);
 
-  $("exportXlsxBtn")?.addEventListener("click", async () => {
-    const vehicle = ($("compareVehicleInput")?.value || "").trim() || "Model Y";
-    const horizon = Number($("compareHorizonSelect")?.value || 6);
-    try {
-      await downloadWithAuth(
-        `/api/experiment/export.xlsx?vehicle=${encodeURIComponent(vehicle)}&horizon=${horizon}`,
-        `experiment_${vehicle}_${horizon}m.xlsx`,
-      );
-    } catch (e) {
-      if ($("compareMessage")) {
-        $("compareMessage").className = "message error";
-        $("compareMessage").textContent = e.message;
+  for (const [id, ext, file] of [
+    ["exportXlsxBtn", "xlsx", "export.xlsx"],
+    ["exportMdBtn", "md", "report.md"],
+  ]) {
+    $(id)?.addEventListener("click", async () => {
+      const input = comparisonInput();
+      if (!matchesInput(lastComparisonPayload)) {
+        showToast("筛选已变更，请先重新运行对比。", "error");
+        return;
       }
-    }
-  });
-
-  $("exportMdBtn")?.addEventListener("click", async () => {
-    const vehicle = ($("compareVehicleInput")?.value || "").trim() || "Model Y";
-    const horizon = Number($("compareHorizonSelect")?.value || 6);
-    try {
-      await downloadWithAuth(
-        `/api/experiment/report.md?vehicle=${encodeURIComponent(vehicle)}&horizon=${horizon}`,
-        `report_${vehicle}_${horizon}m.md`,
-      );
-    } catch (e) {
-      if ($("compareMessage")) {
-        $("compareMessage").className = "message error";
-        $("compareMessage").textContent = e.message;
+      try {
+        await downloadWithAuth(
+          `/api/experiment/${file}?${new URLSearchParams(input)}`,
+          `experiment_${input.vehicle}_${input.horizon}m.${ext}`,
+        );
+      } catch (e) {
+        showToast(e.message, "error");
       }
-    }
-  });
+    });
+  }
 
   $("runsTable")?.addEventListener("click", async (e) => {
-    const pub = e.target.getAttribute("data-publish-run");
-    const unpub = e.target.getAttribute("data-unpublish-run");
-    if (!pub && !unpub) return;
-    const id = pub || unpub;
-    await request(`/api/admin/forecast-runs/${id}/publish`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ published: Boolean(pub) }),
-    });
-    await loadForecastRuns();
+    const button = e.target.closest("button");
+    if (!button || button.disabled) return;
+    const { file, run, publishRun, unpublishRun } = button.dataset;
+    button.disabled = true;
+    try {
+      if (file && run) {
+        const asset = file === "xlsx" ? "export.xlsx" : "report.md";
+        await downloadWithAuth(
+          `/api/forecast-runs/${run}/${asset}`,
+          `nev_run_${run}.${file}`,
+        );
+      } else if (publishRun || unpublishRun) {
+        await request(`/api/admin/forecast-runs/${publishRun || unpublishRun}/publish`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ published: Boolean(publishRun) }),
+        });
+        await loadForecastRuns();
+      }
+    } catch (e) {
+      showToast(e.message, "error");
+    } finally {
+      button.disabled = false;
+    }
   });
 }

@@ -44,6 +44,7 @@ from .api.routers.market import (
     vehicles,
     versions,
 )
+from .api.routers.research import router as research_router
 from .api.routers.reports import experiment_report, export_experiment
 from .api.routers.users import admin_audit_logs, admin_users, update_user
 from .app import app, create_app, lifespan
@@ -117,6 +118,7 @@ app.include_router(market_router)
 app.include_router(forecast_router)
 app.include_router(experiments_router)
 app.include_router(reports_router)
+app.include_router(research_router)
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(datasets_router)

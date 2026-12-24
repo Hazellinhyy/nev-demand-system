@@ -1,8 +1,26 @@
 # 新能源汽车市场需求预测系统
 
-本项目用车系月销量近似观测市场需求。FastAPI 提供本地服务，SQLite 保存用户、校验日志、快照和实验记录，前端使用原生 JavaScript 和 Canvas。Playwright 访问[鸥维所有车型销量排行榜](https://www.oweidata.com/carall)。汽车之家参数来自[公开车系目录](https://www.autohome.com.cn/car/)和[车系参数表](https://ai.autohome.com.cn/series/5769/params)。两个来源均无需网站登录和 API Key。公开条件和页面结构可能改变。
+本项目用车系月销量近似观测市场需求。FastAPI 提供本地服务，SQLite 保存用户、校验日志、快照和实验记录，主界面使用 Vue 3、TypeScript 和 Pinia，原生 JavaScript 与 Canvas 版本保留在 `/legacy`。Playwright 访问[鸥维所有车型销量排行榜](https://www.oweidata.com/carall)。汽车之家参数来自[公开车系目录](https://www.autohome.com.cn/car/)和[车系参数表](https://ai.autohome.com.cn/series/5769/params)。两个来源均无需网站登录和 API Key。公开条件和页面结构可能改变。
 
 解压后直接打开 [离线数据概览](打开即看.html)，可查询 706 个曾有新能源样本的车系。完整系统的启动方式见 [使用说明](START_HERE_CN.txt)。[配置核验](00_全目录与历史年款核验.html)和[销量与实验报告](01_实测报告.html)均可离线打开。
+
+## 本机运行与研究数据
+
+在项目根目录运行 `python3 start.py`，Windows 使用 `py -3 start.py`。安装依赖后可离线运行。默认地址为 [本机首页](http://127.0.0.1:8000/)。在空库中首位注册用户自动成为管理员。首次演示可用 `python3 start.py --profile demo`，独立地址为 http://127.0.0.1:8002/ 。后续命令须指定同一个环境。
+
+| 任务 | 命令 |
+|---|---|
+| 首次安装或修复依赖 | `python3 start.py install` |
+| 启动前检查环境、基线、数据库和端口 | `python3 start.py check` |
+| 查看运行状态 | `python3 start.py health` |
+| 正常退出 | 在启动终端按 Ctrl+C，或另开终端运行 `python3 start.py stop` |
+| 停服后备份，核验并在临时目录恢复 | 依次执行 `python3 start.py backup`、`python3 start.py verify 备份包目录`、`python3 start.py drill 备份包目录` |
+
+正式恢复会切换指定环境的数据库、上传目录和采集版本目录，并核对研究资料。请先阅读[部署与恢复手册](docs/本机部署与备份恢复.md)。[测试记录](docs/测试记录.md)包含启动、角色、浏览器和旧库演练证据。[系统设计与接口](docs/系统设计与接口说明.md)及本机 `/docs` 列出业务接口。
+
+- 在「教师数据与需求预测」中核对五份工作簿，查看四车固定截止期实验、后到实绩和电池情景。原始销量、教师预测、全国电池装车量和车系样本估算各自保留来源。详见[研究操作和实测结果](docs/研究数据与实验说明.md)、[数据分析](docs/教师数据分析与预测方案.md)和[补数清单](docs/市场预测补数核验清单.md)。
+- 「报告中心」按实验编号读取快照。保存过的原始结果可以离线导出。旧记录显示「仅摘要」时，原实验缺少完整输入。重新运行会创建关联记录，保留原编号。
+- 随包 `web/dist` 由 FastAPI 提供，无需额外运行 Node 服务。若缺少构建产物，启动器会提示使用旧版。开发时在 `web/` 中运行 `npm ci` 和 `npm run build`，完成后重新启动应用。
 
 ## 2015 至 2016 年异常销量修订
 
@@ -100,8 +118,9 @@
 |功能|普通查看用户|数据分析人员|系统管理员|
 |---|---|---|---|
 |查看市场图表、数据质量|可|可|可|
-|预测、算法对比和实验导出|不可|可|可|
-|实验记录|已发布|本人|全部，可发布或撤回|
+|预测、算法对比、即时导出、教师数据研究|不可|可|可|
+|研究补数同步、发布或撤回实验|不可|不可|可|
+|实验详情和快照导出|已发布|本人|全部|
 |上传并查看数据集|不可|本人和已审核归档|全部，可审核和删除|
 |查询和导出参数、配置定时任务、联网更新和管理角色|不可|不可|可|
 
@@ -118,7 +137,8 @@ source .venv/bin/activate
 # Windows 命令提示符改用 .venv\Scripts\activate.bat
 python -m pip install -r requirements.txt
 python -m pip install -r requirements-optional.txt
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+python start.py check --profile dev
+python start.py start --profile dev --no-browser
 ```
 
 采集按顺序尝试 Playwright Chromium、本机 Chrome、Edge 及 Linux Chromium。已有浏览器可跳过下载。找不到浏览器时，在虚拟环境中执行 `python -m playwright install chromium`。也可以将环境变量 NEV_BROWSER 指向可用的 Chromium 系浏览器程序。无法联网时可继续使用已保存的报告和快照。

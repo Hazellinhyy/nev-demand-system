@@ -1,5 +1,5 @@
 import { $, esc, fmt, renderStatusBadge, showToast } from "../components/dom.js";
-import { request } from "../api/client.js";
+import { downloadWithAuth, request } from "../api/client.js";
 import { hasRole } from "../auth/session.js";
 
 let pollTimer = null;
@@ -136,8 +136,8 @@ export async function loadUpdates() {
                 <td>${esc(s.created)}</td>
                 <td class="wraptext">${esc(note)}</td>
                 <td>
-                  <a href="/api/update-center/snapshots/${s.id}?fmt=csv" target="_blank">CSV</a> /
-                  <a href="/api/update-center/snapshots/${s.id}?fmt=json" target="_blank">JSON</a>
+                  <button class="tiny-action" type="button" data-update-file="snapshots/${s.id}?fmt=csv" data-name="${esc(s.month)}.csv">CSV</button>
+                  <button class="tiny-action" type="button" data-update-file="snapshots/${s.id}?fmt=json" data-name="${esc(s.month)}.json">JSON</button>
                 </td>
               </tr>
             `;
@@ -358,7 +358,7 @@ export async function loadSpecPages(page = 1) {
               <td class="wraptext">${esc(r.note || "-")}</td>
               <td>
                 <button class="tiny-action" data-view-spec="${r.id}">查看对照</button>
-                <a class="tiny-action" style="text-decoration:none" href="/api/update-center/autohome/export?scope=page&idx=${r.id}" target="_blank">CSV</a>
+                <button class="tiny-action" type="button" data-update-file="autohome/export?scope=page&amp;idx=${r.id}" data-name="autohome_page.csv">CSV</button>
               </td>
             </tr>
           `,
@@ -422,6 +422,23 @@ export async function openSpecDetail(id) {
 export function initUpdatesModule() {
   if (updatesInitialized) return;
   updatesInitialized = true;
+
+  // 静态导出和异步渲染的快照、核验文件共用带凭据的二进制下载。
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-update-file]");
+    if (!button || button.disabled || !hasRole("admin")) return;
+    button.disabled = true;
+    try {
+      await downloadWithAuth(
+        "/api/update-center/" + button.dataset.updateFile,
+        button.dataset.name,
+      );
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   $("bothBtn")?.addEventListener("click", () => runUpdateJob("both"));
   $("verifyBtn")?.addEventListener("click", () => runUpdateJob("verify"));

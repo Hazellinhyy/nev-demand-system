@@ -2,6 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>新能源汽车市场需求分析与销量预测系统</title>
     <link rel="stylesheet" href="/static/style.css" />
@@ -59,6 +60,12 @@
           >
             <span class="nav-icon">比</span>
             <span class="nav-text">多模型对比</span>
+          </a>
+          <a class="nav" href="/web/#/research" data-roles="admin,analyst">
+            <span class="nav-icon">研</span><span class="nav-text">预测研究</span>
+          </a>
+          <a class="nav" href="/web/#/reports" data-roles="admin,analyst,viewer">
+            <span class="nav-icon">报</span><span class="nav-text">报告中心</span>
           </a>
         </div>
 
@@ -614,23 +621,23 @@
                 <small>更新验证与完整表导出</small>
                 <b>
                   <button id="quickCheck" class="tiny-action" type="button">立即检查新月份</button><br />
-                  <a href="/api/update-center/compare.csv?mode=rank" target="_blank">下载 5 月按排名对比</a>
+                  <button type="button" class="tiny-action" data-update-file="compare.csv?mode=rank" data-name="may_by_rank.csv">下载 5 月按排名对比</button>
                   /
-                  <a href="/api/update-center/compare.csv?mode=model" target="_blank">按车型对比</a>
+                  <button type="button" class="tiny-action" data-update-file="compare.csv?mode=model" data-name="may_by_model.csv">按车型对比</button>
                   /
-                  <a href="/api/update-center/compare.csv?mode=release" target="_blank">固化 84 条核验</a>
+                  <button type="button" class="tiny-action" data-update-file="compare.csv?mode=release" data-name="may_review.csv">固化 84 条核验</button>
                   /
-                  <a href="/api/update-center/history.csv" target="_blank">下载全部已校验月度销量表</a>
+                  <button type="button" class="tiny-action" data-update-file="history.csv" data-name="validated_history.csv">下载全部已校验月度销量表</button>
                   /
-                  <a href="/api/update-center/nev-history.csv" target="_blank">下载新能源预测样本表</a>
+                  <button type="button" class="tiny-action" data-update-file="nev-history.csv" data-name="nev_history.csv">下载新能源预测样本表</button>
                   /
-                  <a href="/api/update-center/historical-groups.csv" target="_blank">下载历史 53 组核验表</a>
+                  <button type="button" class="tiny-action" data-update-file="historical-groups.csv" data-name="historical_groups.csv">下载历史 53 组核验表</button>
                   /
-                  <a href="/api/update-center/high-sales.csv" target="_blank">下载 45 条高值核验表</a>
+                  <button type="button" class="tiny-action" data-update-file="high-sales.csv" data-name="high_sales.csv">下载 45 条高值核验表</button>
                   /
-                  <a href="/api/update-center/six-models.csv" target="_blank">下载六车型 122 条逐月表</a>
+                  <button type="button" class="tiny-action" data-update-file="six-models.csv" data-name="six_models.csv">下载六车型 122 条逐月表</button>
                   /
-                  <a href="/api/update-center/audited-sales.csv" target="_blank">下载全部 143 条销量复核表</a>
+                  <button type="button" class="tiny-action" data-update-file="audited-sales.csv" data-name="audited_sales.csv">下载全部 143 条销量复核表</button>
                 </b>
               </div>
             </div>
@@ -672,8 +679,8 @@
               <button id="syncCatalogBtn" class="btn-light" type="button">同步 A-Z 车系目录</button>
               <button id="sweepBtn" type="button">继续全目录轮换补采</button>
               <button id="stopSweepBtn" class="btn-light" type="button">停止长任务</button>
-              <a class="btn-light" style="display: inline-grid; place-items: center; text-decoration: none" href="/api/update-center/autohome/export?scope=validated" target="_blank">导出主表+已入库增量 CSV</a>
-              <a class="btn-light" style="display: inline-grid; place-items: center; text-decoration: none" href="/api/update-center/autohome/export?scope=captured" target="_blank">导出全部已抓在售配置 CSV</a>
+              <button type="button" class="btn-light" data-update-file="autohome/export?scope=validated" data-name="autohome_validated.csv">导出主表+已入库增量 CSV</button>
+              <button type="button" class="btn-light" data-update-file="autohome/export?scope=captured" data-name="autohome_captured.csv">导出全部已抓在售配置 CSV</button>
             </div>
 
             <div id="carFeedback" class="message">
@@ -782,12 +789,7 @@
               <button id="stopHistoryBtn" class="btn-light" type="button">暂停采集（保留断点）</button>
               <button id="transferHistoryBtn" class="btn-light" type="button">重新投递在售车系到参数中心</button>
               <button id="openHistoryReportBtn" class="btn-light" type="button">预览独立核验报告 HTML</button>
-              <a
-                class="btn-light"
-                style="display: inline-grid; place-items: center; text-decoration: none"
-                href="/api/update-center/history/clean"
-                target="_blank"
-              >下载清洗后主表 CSV（9,851款）</a>
+              <button type="button" class="btn-light" data-update-file="history/clean" data-name="汽车之家_清洗主表.csv">下载清洗后主表 CSV（9,851款）</button>
               <span class="tag" id="historyResumeInfo">-</span>
             </div>
 
@@ -817,11 +819,11 @@
             <div class="historyHead">
               <b id="historyTitle">00_全目录与历史年款核验.html</b>
               <div>
-                <a class="btn-light" style="padding: 7px 12px; text-decoration: none" href="/api/update-center/history/file/-1" target="_blank">新窗口打开</a>
+                <button id="historyWindowBtn" class="btn-light" type="button">新窗口打开</button>
                 <button id="closeHistoryBtn" class="btn-light" type="button">关闭</button>
               </div>
             </div>
-            <iframe id="reportFrame" title="全目录与历史年款核验报告"></iframe>
+            <iframe id="reportFrame" sandbox="allow-scripts" title="全目录与历史年款核验报告"></iframe>
           </dialog>
 
           <!-- 用户与权限管理模块 -->

@@ -1,72 +1,96 @@
-"""本地启动器。第一次联网安装 Python 包，之后依赖文件不变即可离线启动。"""
+"""本机启动器。仅 start / install 可以安装依赖，其余命令均可离线使用。"""
 
-import hashlib
+from __future__ import annotations
+
+import argparse
+import importlib.metadata
 import os
 import subprocess
 import sys
-import threading
-import time
-import urllib.request
 import venv
-import webbrowser
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
-os.chdir(BASE)
-WIN = sys.platform == "win32"
-PY = BASE / ".venv" / ("Scripts/python.exe" if WIN else "bin/python")
-URL = "http://127.0.0.1:8000"
+ENV = BASE / ".venv"
+PY = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def open_when_ready():
-    get = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    for _ in range(150):
-        time.sleep(1)
+def _missing(requirements: str) -> list[str]:
+    try:
+        from packaging.requirements import Requirement
+    except ImportError:
+        return ["packaging"]
+    missing = []
+    for line in (BASE / requirements).read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        req = Requirement(line)
+        if req.marker and not req.marker.evaluate():
+            continue
         try:
-            with get.open(URL + "/api/health", timeout=2) as result:
-                if result.status == 200:
-                    webbrowser.open(URL)
-                    return
-        except OSError:
+            if importlib.metadata.version(req.name) in req.specifier:
+                continue
+        except importlib.metadata.PackageNotFoundError:
             pass
+        missing.append(line)
+    return missing
 
 
-def start():
+def _environment(command: str) -> None:
+    if not PY.exists() and command in {"start", "install"}:
+        print("正在创建 .venv …", flush=True)
+        venv.create(ENV, with_pip=True)
+    if PY.is_file() and Path(sys.prefix).resolve() != ENV.resolve():
+        args = [str(PY), str(BASE / "start.py"), *sys.argv[1:]]
+        if os.name == "nt":
+            raise SystemExit(subprocess.call(args))
+        os.execv(str(PY), args)
     if sys.version_info < (3, 10):
-        raise SystemExit("Python 3.11 / 3.12 recommended. Minimum 3.10.")
-    if not PY.exists():
-        print("Creating .venv...", flush=True)
-        venv.create(BASE / ".venv", with_pip=True)
-    marker = BASE / ".venv" / "requirements.sha256"
-    fingerprint = hashlib.sha256(
-        Path("requirements.txt").read_bytes()
-        + Path("requirements-optional.txt").read_bytes()
-    ).hexdigest()
-    if not marker.exists() or marker.read_text() != fingerprint:
-        install = [str(PY), "-m", "pip", "install", "-r"]
-        subprocess.check_call([*install, "requirements.txt"])
-        if subprocess.call([*install, "requirements-optional.txt"]) != 0:
-            print("Optional XGBoost unavailable. Other models are ready.", flush=True)
-        marker.write_text(fingerprint)
-    print("Starting... " + URL + "   Ctrl+C to stop", flush=True)
-    threading.Thread(target=open_when_ready, daemon=True).start()
-    subprocess.run(
-        [
-            str(PY),
-            "-m",
-            "uvicorn",
-            "backend.main:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            "8000",
-        ],
-        check=True,
-    )
+        raise SystemExit("需要 Python 3.10 及以上，推荐 3.11 或 3.12")
+    missing = _missing("requirements.txt")
+    if command == "install" or (command == "start" and missing):
+        pip = [sys.executable, "-m", "pip", "install", "-r"]
+        subprocess.check_call([*pip, "requirements.txt"])
+        if subprocess.call([*pip, "requirements-optional.txt"]):
+            print("可选的 XGBoost 未安装，其余算法可继续使用")
+    elif missing:
+        raise SystemExit("缺少依赖或版本不匹配，请执行 start.py install\n" + "\n".join(missing))
+    elif _missing("requirements-optional.txt"):
+        print("提示：缺少可选 XGBoost，可运行 start.py install")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="新能源汽车需求预测系统本机管理")
+    parser.add_argument("command", nargs="?", default="start", choices=(
+        "start", "install", "check", "health", "stop", "backup", "verify", "drill", "restore",
+    ))
+    parser.add_argument("bundle", nargs="?", type=Path, help="备份包目录")
+    parser.add_argument("--profile", choices=("dev", "demo", "local"))
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
+    parser.add_argument("--apply", action="store_true", help="确认将备份包恢复到所选环境")
+    args = parser.parse_args()
+    if (args.command in {"verify", "drill", "restore"}) != bool(args.bundle):
+        parser.error("仅 verify、drill、restore 需要提供备份包目录")
+    if args.command == "restore" and not args.apply:
+        parser.error("请先执行 drill 演练，正式恢复需加 --apply")
+    if args.profile:
+        os.environ["NEV_PROFILE"] = args.profile
+    if args.port is not None:
+        os.environ["NEV_PORT"] = str(args.port)
+    os.chdir(BASE)
+    _environment(args.command)
+    if args.command != "install":
+        from backend.operations import execute
+
+        execute(args)
 
 
 if __name__ == "__main__":
     try:
-        start()
+        main()
     except KeyboardInterrupt:
         pass
+    except Exception as exc:
+        print(f"操作失败：{exc}", file=sys.stderr)
+        raise SystemExit(1)

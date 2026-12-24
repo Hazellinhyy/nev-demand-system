@@ -1,5 +1,5 @@
-import { $, esc, fmt } from "../components/dom.js";
-import { request } from "../api/client.js";
+import { $, esc, fmt, showToast } from "../components/dom.js";
+import { fileWithAuth, request } from "../api/client.js";
 import { hasRole } from "../auth/session.js";
 import { loadVersions } from "./dashboard.js";
 import { loadSpecPages, runUpdateJob } from "./updates.js";
@@ -91,7 +91,7 @@ export async function loadHistoryCenter() {
               <td><b>${esc(f)}</b></td>
               <td>随包核验产物</td>
               <td><code>已通过 SHA256 锁定</code></td>
-              <td><a href="/api/update-center/history/file/${idx}" target="_blank">下载核验文件</a></td>
+              <td><button type="button" class="tiny-action" data-update-file="history/file/${idx}" data-name="${esc(f)}">下载核验文件</button></td>
             </tr>
           `;
         }
@@ -100,7 +100,7 @@ export async function loadHistoryCenter() {
             <td><b>${esc(f.name)}</b></td>
             <td>${fmt(Math.round((f.size || 0) / 1024))} KB</td>
             <td><code>${esc(f.sha256 || "-")}</code></td>
-            <td><a href="/api/update-center/history/file/${f.index ?? idx}" target="_blank">下载核验文件</a></td>
+            <td><button type="button" class="tiny-action" data-update-file="history/file/${esc(f.index ?? idx)}" data-name="${esc(f.name)}">下载核验文件</button></td>
           </tr>
         `;
       })
@@ -142,22 +142,40 @@ export function initHistoryModule() {
     await Promise.all([loadHistoryCenter(), loadSpecPages(1), loadVersions()]);
   });
 
-  $("openHistoryReportBtn")?.addEventListener("click", () => {
-    if ($("reportFrame")) {
-      $("reportFrame").src = "/api/update-center/history/file/-1";
+  const modal = $("historyModal");
+  const frame = $("reportFrame");
+  $("openHistoryReportBtn")?.addEventListener("click", async (event) => {
+    if (!hasRole("admin") || !frame || !modal) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const file = await fileWithAuth("/api/update-center/history/file/-1");
+      const html = await file.text();
+      if (!hasRole("admin")) return;
+      frame.srcdoc = html;
+      modal.showModal();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      button.disabled = false;
     }
-    $("historyModal")?.showModal();
   });
 
-  $("closeHistoryBtn")?.addEventListener("click", () => {
-    $("historyModal")?.close();
-    if ($("reportFrame")) $("reportFrame").src = "about:blank";
+  $("historyWindowBtn")?.addEventListener("click", () => {
+    if (!hasRole("admin") || !modal?.open || !frame?.srcdoc) return;
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) return showToast("浏览器未允许打开新窗口", "warning");
+    tab.opener = null;
+    tab.document.title = frame.title;
+    // 保留内嵌报告的脚本隔离，禁止核验文档读取主站登录凭据。
+    const preview = frame.cloneNode(false);
+    preview.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+    tab.document.body.appendChild(preview);
   });
 
-  $("historyModal")?.addEventListener("click", (e) => {
-    if (e.target === $("historyModal")) {
-      $("historyModal").close();
-      if ($("reportFrame")) $("reportFrame").src = "about:blank";
-    }
+  $("closeHistoryBtn")?.addEventListener("click", () => modal?.close());
+  modal?.addEventListener("close", () => frame?.removeAttribute("srcdoc"));
+  modal?.addEventListener("click", (e) => {
+    if (e.target === modal) modal.close();
   });
 }

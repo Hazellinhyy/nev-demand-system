@@ -1,0 +1,60 @@
+2026-12-23T22:33:20+08:00    npm ci --no-fund --no-audit --prefer-offline && npm run build
+v20.20.2
+10.8.2
+
+added 65 packages in 2s
+
+> nev-console@1.0.0 build
+> npm run typecheck && vite build
+
+
+> nev-console@1.0.0 typecheck
+> vue-tsc --noEmit
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 2300 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                         0.56 kB │ gzip:  0.38 kB
+dist/assets/Reports-Bezz4HFg.css                                        0.63 kB │ gzip:  0.32 kB
+dist/assets/Research-CMcqunho.css                                       0.80 kB │ gzip:  0.38 kB
+dist/assets/LineChart-CgV_q8Df.css                                      0.86 kB │ gzip:  0.44 kB
+dist/assets/Market-CLCQ-ryS.css                                         1.14 kB │ gzip:  0.48 kB
+dist/assets/index-DJKxiWps.css                                         10.49 kB │ gzip:  3.45 kB
+dist/assets/search-DLfpbH8L.js                                          0.19 kB │ gzip:  0.18 kB
+dist/assets/refresh-cw-XjiHcEnP.js                                      0.34 kB │ gzip:  0.24 kB
+dist/assets/save-D_TGETB2.js                                            0.35 kB │ gzip:  0.25 kB
+dist/assets/Feedback.vue_vue_type_script_setup_true_lang-VieKgBoy.js    0.68 kB │ gzip:  0.46 kB
+dist/assets/Users-C9_jp00g.js                                           3.78 kB │ gzip:  1.77 kB
+dist/assets/Quality-Bi9KvJQF.js                                         4.82 kB │ gzip:  1.99 kB
+dist/assets/LineChart-DYzuya9V.js                                       5.16 kB │ gzip:  2.42 kB
+dist/assets/Datasets-CmoaWBXO.js                                        7.77 kB │ gzip:  3.16 kB
+dist/assets/Prediction-B2cLN6y1.js                                     10.45 kB │ gzip:  4.41 kB
+dist/assets/Market-DHNondmG.js                                         10.93 kB │ gzip:  4.45 kB
+dist/assets/Reports-CBKAtm56.js                                        19.58 kB │ gzip:  7.89 kB
+dist/assets/Research-DdOjpTwS.js                                       23.95 kB │ gzip:  9.10 kB
+dist/assets/Updates-tdjOzYk3.js                                        24.11 kB │ gzip:  8.51 kB
+dist/assets/index-CzACOnLr.js                                         126.01 kB │ gzip: 49.48 kB
+✓ built in 1.30s
+
+2026-12-23T22:37:24+08:00    python web/tests/browser_vue.py
+chrome 159.0.8154.113
+PASS 访客双版本、切换能源与请求头
+PASS 旧 Canvas 与 Vue SVG 逐月核对 新能源汽车 2026-10 {'kpiTotal': 48318643, 'kpiLatest': 1075923, 'kpiMakers': 129, 'kpiVehicles': 706} 能源条数 7
+PASS Model Y SARIMA(1,1,1)(1,1,1,12) 历史 69 外推 [('2026-11', 42890), ('2026-12', 52731), ('2027-01', 14136), ('2027-02', 14140), ('2027-03', 36259), ('2027-04', 15351)]
+PASS 新旧 KPI、能源结构、逐月图表、单车预测、多模型对比 127 个月
+PASS 完整对比快照、Markdown、XLSX 1 前 3 条曲线 ['季节性朴素', '随机森林', 'Holt-Winters']
+PASS 市场检索、质量、研究入口、上传审核删除、计划、配置快照、历史报告、用户
+PASS 11 路由 × 1440 / 1024 / 768 / 390 px 无页面横向溢出
+PASS 访客、管理员、分析员、只读用户；保存快照、发布、下载及退出
+PASS 无未捕获异常、控制台报错或 HTTP 错误
+
+2026-12-23T22:36:53+08:00    python web/tests/browser_research.py
+chrome 159.0.8154.113
+坦克500新能源 33 matched + 2 later; rolling 114 / WAPE 0.52453
+宏光MINIEV 33 matched + 2 later; rolling 114 / WAPE 0.80717
+长安Lumin 33 matched + 2 later; rolling 114 / WAPE 0.9744
+零跑C11 33 matched + 2 later; rolling 114 / WAPE 0.4096
+rolling saved 1 Markdown + Excel OK; rerun 2
+battery saved 3 Markdown + Excel OK; rerun 4

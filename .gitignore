@@ -9,3 +9,12 @@ data/backups/
 data/rechecks/
 .ruff_cache/
 data/updates/
+
+data/logs/
+data/runtime/
+*.db.lock
+*.db.stop
+*.db-shm
+*.db-wal
+web/node_modules/
+web/*.tsbuildinfo

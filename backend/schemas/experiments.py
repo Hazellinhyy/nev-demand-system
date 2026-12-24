@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from typing import Any, Optional
-from pydantic import BaseModel
+
+from pydantic import BaseModel, Field
 
 
 class AlgorithmComparisonItem(BaseModel):
@@ -15,11 +16,19 @@ class AlgorithmComparisonItem(BaseModel):
     forecast: list[int]
     forecast_values: Optional[list[int]] = None
     validation_forecast: list[int]
+    validation_forecast_raw: list[float] = Field(default_factory=list)
+    forecast_raw: list[float] = Field(default_factory=list)
     status: str
 
 
 class CompareModelsResponse(BaseModel):
     version: str
+    version_key: Optional[str] = None
+    input_digest: Optional[str] = None
+    base_file_digest: Optional[str] = None
+    added_months: list[str] = Field(default_factory=list)
+    executed_at: Optional[str] = None
+    snapshot_token: Optional[str] = None
     spec_revision: Optional[str] = None
     source_digest: Optional[str] = None
     energy_type: Optional[str] = None

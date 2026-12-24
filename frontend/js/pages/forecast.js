@@ -26,7 +26,7 @@ export async function runForecast() {
 
   try {
     const d = await request(
-      `/api/forecast?vehicle=${encodeURIComponent(vehicle)}&horizon=${horizon}`,
+      `/api/forecast?vehicle=${encodeURIComponent(vehicle)}&horizon=${horizon}&energy_type=${encodeURIComponent($("energyFilter")?.value || "")}`,
       { cancelKey: "forecast" },
     );
     const modelName = d.selected_model || d.model || "-";

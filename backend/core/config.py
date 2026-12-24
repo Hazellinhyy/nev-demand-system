@@ -10,10 +10,23 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data" / "raw"
 FRONTEND = ROOT / "frontend"
 
+PROFILE = os.getenv("NEV_PROFILE", "local")
+if PROFILE not in {"local", "demo", "dev"}:
+    raise ValueError("NEV_PROFILE 仅支持 local、demo、dev")
+STATE_DIR = ROOT / "data"
+if PROFILE != "local":
+    STATE_DIR = STATE_DIR / "runtime" / PROFILE
+PORT = int(os.getenv("NEV_PORT", {"local": "8000", "demo": "8002", "dev": "8001"}[PROFILE]))
+if not 1 <= PORT <= 65535:
+    raise ValueError("NEV_PORT 必须在 1 至 65535 之间")
 SALES_FILE = Path(os.getenv("SALES_FILE", DATA / "monthly_vehicle_sales.xlsx"))
 SPECS_FILE = Path(os.getenv("SPECS_FILE", DATA / "autohome_vehicle_specs.csv"))
-DB_FILE = Path(os.getenv("NEV_DB_FILE", ROOT / "data" / "system.db"))
-UPLOAD_DIR = ROOT / "data" / "uploads"
+DB_FILE = Path(os.getenv("NEV_DB_FILE", STATE_DIR / "system.db"))
+UPLOAD_DIR = Path(os.getenv("NEV_UPLOAD_DIR", DB_FILE.parent / "uploads"))
+UPDATES_DIR = Path(os.getenv("NEV_UPDATES_DIR", DB_FILE.parent / "updates"))
+BACKUP_DIR = Path(os.getenv("NEV_BACKUP_DIR", DB_FILE.parent / "backups"))
+LOG_DIR = Path(os.getenv("NEV_LOG_DIR", DB_FILE.parent / "logs"))
+RESEARCH_DIR = Path(os.getenv("NEV_RESEARCH_DIR", ROOT / "data" / "research"))
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 ALLOWED_ROLES = ("admin", "analyst", "viewer")

@@ -1,0 +1,24 @@
+{
+  "month": "2026-11",
+  "source": "https://www.oweidata.com/carall",
+  "started": "2026-12-23T22:05:45+08:00",
+  "expected": null,
+  "total": 0,
+  "pages": [],
+  "requests": [
+    {
+      "page": 1,
+      "status": 200,
+      "time": "2026-12-23T22:05:50+08:00"
+    }
+  ],
+  "rows": [],
+  "complete": false,
+  "unpublished": true,
+  "step": "该月暂无数据",
+  "error": null,
+  "chromium": "159.0.8154.113",
+  "http": 200,
+  "finished": "2026-12-23T22:05:50+08:00",
+  "retries": []
+}

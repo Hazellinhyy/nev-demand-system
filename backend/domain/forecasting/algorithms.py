@@ -3,17 +3,9 @@ from __future__ import annotations
 import numpy as np
 
 from .metrics import single_forecast_metrics
+from .registry import LAGS, PRESETS, TREE_NAMES, WINDOWS
 
-ALGORITHM_NAMES = [
-    "季节性朴素",
-    "移动平均",
-    "Holt-Winters",
-    "ARIMA",
-    "SARIMA",
-    "随机森林",
-    "梯度提升树",
-    "XGBoost",
-]
+ALGORITHM_NAMES = list(PRESETS)
 
 
 def _lag_matrix(values: np.ndarray, max_lag: int = 12) -> tuple[np.ndarray, np.ndarray]:
@@ -21,12 +13,7 @@ def _lag_matrix(values: np.ndarray, max_lag: int = 12) -> tuple[np.ndarray, np.n
     for i in range(max_lag, len(values)):
         hist = values[:i]
         X.append(
-            [hist[-lag] for lag in (1, 2, 3, 6, 12)]
-            + [
-                float(np.mean(hist[-3:])),
-                float(np.mean(hist[-6:])),
-                float(np.mean(hist[-12:])),
-            ]
+            [hist[-lag] for lag in LAGS] + [float(np.mean(hist[-window:])) for window in WINDOWS]
         )
         y.append(values[i])
     return np.asarray(X), np.asarray(y)
@@ -39,38 +26,11 @@ def _recursive_ml(train: np.ndarray, steps: int, kind: str) -> np.ndarray:
         try:
             from xgboost import XGBRegressor
         except (ImportError, OSError):
-            raise ValueError(
-                "未安装可选依赖 xgboost；可执行 pip install xgboost 后启用"
-            )
-        model = XGBRegressor(
-            n_estimators=160,
-            max_depth=4,
-            learning_rate=0.04,
-            subsample=0.85,
-            colsample_bytree=0.9,
-            objective="reg:squarederror",
-            random_state=42,
-            n_jobs=4,
-        )
+            raise ValueError("未安装可选依赖 xgboost；可执行 pip install xgboost 后启用")
+        estimator = XGBRegressor
     else:
-        model = (
-            RandomForestRegressor(
-                n_estimators=180,
-                max_depth=7,
-                min_samples_leaf=2,
-                random_state=42,
-                n_jobs=2,
-            )
-            if kind == "随机森林"
-            else HistGradientBoostingRegressor(
-                max_iter=120,
-                learning_rate=0.06,
-                max_leaf_nodes=15,
-                min_samples_leaf=3,
-                l2_regularization=1.0,
-                random_state=42,
-            )
-        )
+        estimator = RandomForestRegressor if kind == "随机森林" else HistGradientBoostingRegressor
+    model = estimator(**PRESETS[kind][1])
     X, y = _lag_matrix(train)
     if len(y) < 8:
         raise ValueError("可用于机器学习训练的滞后样本不足")
@@ -80,12 +40,8 @@ def _recursive_ml(train: np.ndarray, steps: int, kind: str) -> np.ndarray:
     for _ in range(steps):
         features = np.array(
             [
-                [history[-lag] for lag in (1, 2, 3, 6, 12)]
-                + [
-                    float(np.mean(history[-3:])),
-                    float(np.mean(history[-6:])),
-                    float(np.mean(history[-12:])),
-                ]
+                [history[-lag] for lag in LAGS]
+                + [float(np.mean(history[-window:])) for window in WINDOWS]
             ]
         )
         pred = max(0.0, float(model.predict(features)[0]))
@@ -97,65 +53,34 @@ def _recursive_ml(train: np.ndarray, steps: int, kind: str) -> np.ndarray:
 def _predict_named(
     values: np.ndarray, steps: int, name: str, issues: list | None = None
 ) -> np.ndarray:
+    if name not in PRESETS:
+        raise ValueError("未知算法")
+    minimum, params, fit_params = PRESETS[name]
+    if len(values) < minimum:
+        raise ValueError(f"至少需要{minimum}个月历史数据")
     if name == "季节性朴素":
+        period = params["period"]
         return (
-            np.resize(values[-12:], steps)
-            if len(values) >= 12
+            np.resize(values[-period:], steps)
+            if len(values) >= period
             else np.repeat(float(np.mean(values)), steps)
         )
     if name == "移动平均":
-        window = min(3, len(values))
+        window = min(params["window"], len(values))
         return np.repeat(float(np.mean(values[-window:])), steps)
-    if name == "Holt-Winters":
-        if len(values) < 24:
-            raise ValueError("至少需要24个月历史数据")
-        from statsmodels.tsa.holtwinters import ExponentialSmoothing
-
-        fit = ExponentialSmoothing(
-            values,
-            trend="add",
-            seasonal="add",
-            seasonal_periods=12,
-            initialization_method="estimated",
-        ).fit(optimized=True)
-        if issues is not None and not getattr(fit, "mle_retvals", {}).get(
-            "converged", True
-        ):
-            issues.append("拟合未收敛")
-        return np.maximum(0, np.asarray(fit.forecast(steps), dtype=float))
-    if name == "ARIMA":
-        if len(values) < 18:
-            raise ValueError("至少需要18个月历史数据")
-        from statsmodels.tsa.arima.model import ARIMA
-
-        fit = ARIMA(values, order=(1, 1, 1)).fit()
-        if issues is not None and not getattr(fit, "mle_retvals", {}).get(
-            "converged", True
-        ):
-            issues.append("拟合未收敛")
-        return np.maximum(0, np.asarray(fit.forecast(steps), dtype=float))
-    if name == "SARIMA":
-        if len(values) < 36:
-            raise ValueError("至少需要36个月历史数据")
-        from statsmodels.tsa.statespace.sarimax import SARIMAX
-
-        fit = SARIMAX(
-            values,
-            order=(1, 1, 1),
-            seasonal_order=(1, 1, 1, 12),
-            enforce_stationarity=False,
-            enforce_invertibility=False,
-        ).fit(disp=False, maxiter=100)
-        if issues is not None and not getattr(fit, "mle_retvals", {}).get(
-            "converged", True
-        ):
-            issues.append("拟合未收敛")
-        return np.maximum(0, np.asarray(fit.forecast(steps), dtype=float))
-    if name in {"随机森林", "梯度提升树", "XGBoost"}:
-        if len(values) < 24:
-            raise ValueError("至少需要24个月历史数据")
+    if name in TREE_NAMES:
         return _recursive_ml(values, steps, name)
-    raise ValueError("未知算法")
+    if name == "Holt-Winters":
+        from statsmodels.tsa.holtwinters import ExponentialSmoothing as estimator
+    elif name == "ARIMA":
+        from statsmodels.tsa.arima.model import ARIMA as estimator
+    else:
+        from statsmodels.tsa.statespace.sarimax import SARIMAX as estimator
+
+    fit = estimator(values, **params).fit(**fit_params)
+    if issues is not None and not getattr(fit, "mle_retvals", {}).get("converged", True):
+        issues.append("拟合未收敛")
+    return np.maximum(0, np.asarray(fit.forecast(steps), dtype=float))
 
 
 def fit_forecast(values: np.ndarray, horizon: int):

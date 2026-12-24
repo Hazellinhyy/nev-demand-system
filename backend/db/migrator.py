@@ -2,17 +2,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import sqlite3
+import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 
-from ..core.config import ROOT, get_db_file, get_upload_dir
+from ..core.config import BACKUP_DIR, RESEARCH_DIR, UPDATES_DIR, get_db_file, get_upload_dir
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
-DEFAULT_BACKUP_ROOT = ROOT / "data" / "backups"
+DEFAULT_BACKUP_ROOT = BACKUP_DIR
 
 CORE_TABLES = (
     "users",
@@ -28,6 +31,8 @@ CORE_TABLES = (
     "ah_meta",
     "audit_logs",
     "schema_migrations",
+    "research_releases",
+    "research_sources",
 )
 
 _ALTER_ADD_COL_RE = re.compile(
@@ -177,18 +182,14 @@ def collect_table_counts(
         else conn_or_path  # type: ignore[assignment]
     )
     try:
-        existing_tables = {
-            str(r[0])
-            for r in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
-        }
-        counts: Dict[str, int] = {}
-        for tbl in CORE_TABLES:
-            if tbl in existing_tables:
-                counts[tbl] = int(
-                    conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
-                )
+        # 包含后续新增的研究档案和实验表，表名来自 SQLite 元数据。
+        counts = {}
+        tables = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name"
+        ).fetchall()
+        for (name,) in tables:
+            quoted = name.replace('"', '""')
+            counts[name] = conn.execute(f'SELECT COUNT(*) FROM "{quoted}"').fetchone()[0]
         return counts
     finally:
         if own_conn:
@@ -199,7 +200,7 @@ def get_migration_status(
     db_path: Optional[Path] = None,
 ) -> Dict[str, object]:
     """查询当前数据库的 schema_migrations 版本记录与表行数摘要。"""
-    with _open_conn(db_path) as conn:
+    with closing(_open_conn(db_path)) as conn:
         ensure_schema_migrations_table(conn)
         rows = conn.execute(
             "SELECT version, name, checksum, applied_at FROM schema_migrations ORDER BY version"
@@ -215,7 +216,146 @@ def get_migration_status(
 
 
 def _file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _inventory(directory: Path, key: str) -> list[dict]:
+    """仅信任实际目录项。清单中的相对路径只用于比较，不拼入目标路径。"""
+    if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        raise ValueError(f"备份目录类型异常：{directory}")
+    items = []
+    if directory.is_dir():
+        for path in sorted(directory.rglob("*")):
+            if path.is_symlink() or not (path.is_file() or path.is_dir()):
+                raise ValueError(f"备份中不支持链接或特殊文件：{path}")
+            if path.is_file():
+                items.append({
+                    key: path.relative_to(directory).as_posix(),
+                    "size_bytes": path.stat().st_size,
+                    "sha256": _file_sha256(path),
+                })
+    return items
+
+
+def _verify_database(path: Path, manifest: dict) -> dict:
+    """只读打开独立副本，核查物理完整性、表行数、数据库引用的上传文件。"""
+    if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+        raise ValueError("备份数据库缺失、为空或为符号链接")
+    if _file_sha256(path) != manifest["db_sha256"] or path.stat().st_size != manifest["db_size_bytes"]:
+        raise ValueError("备份数据库 SHA256 或大小校验失败")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as conn:
+        if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise ValueError("SQLite 完整性校验失败")
+        counts = collect_table_counts(conn)
+        if not counts or counts != manifest["table_counts"]:
+            raise ValueError("备份数据库表或记录数不一致")
+        _verify_archived_inputs(conn, counts)
+        cols = _table_columns(conn, "datasets")
+        if "stored_name" in cols:
+            uploads = {x["name"]: x for x in manifest["uploads"]}
+            digest = "sha256" if "sha256" in cols else "NULL"
+            size = "size_bytes" if "size_bytes" in cols else "NULL"
+            for name, sha, n in conn.execute(f"SELECT stored_name, {digest}, {size} FROM datasets"):
+                item = uploads.get(name)
+                if not item or (sha and sha != item["sha256"]) or (n is not None and n != item["size_bytes"]):
+                    raise ValueError(f"数据库引用的上传文件缺失或不匹配：{name}")
+    return counts
+
+
+def _verify_archived_inputs(conn: sqlite3.Connection, counts: dict) -> None:
+    """文件摘要只能发现打包之后的损坏。再检查入库时保存的各批次和实验摘要。"""
+    if counts.get("research_releases"):
+        for rid, payload, digest in conn.execute("SELECT id,payload,digest FROM research_releases"):
+            if not isinstance(payload, str) or hashlib.sha256(payload.encode()).hexdigest() != digest:
+                raise ValueError(f"研究补证批次 #{rid} 摘要不匹配")
+    if not counts.get("forecast_runs") or "config_json" not in _table_columns(conn, "forecast_runs"):
+        return
+    from ..repositories.experiment_repository import snapshot_digest
+
+    for rid, config, result, metrics in conn.execute(
+        "SELECT id,config_json,result_json,metrics_json FROM forecast_runs"
+    ):
+        metadata = json.loads(config or "{}")
+        record = json.loads(result or "{}")
+        embedded = record.get("config") if isinstance(record, dict) else None
+        # 仅复核有独立摘要的完整快照。旧版摘要记录保持原样。
+        if not any(isinstance(m, dict) and m.get("snapshot_schema") == 1 for m in (metadata, embedded)):
+            continue
+        if metadata != embedded or record.get("metrics") != json.loads(metrics or "{}"):
+            raise ValueError(f"实验快照 #{rid} 配置、指标或摘要不匹配")
+        snapshot = record.get("comparison" if metadata.get("kind") == "compare" else "research")
+        if not isinstance(snapshot, dict) or snapshot_digest(snapshot) != metadata.get("snapshot_digest"):
+            raise ValueError(f"实验快照 #{rid} 摘要不匹配")
+
+
+def verify_research_files(folder: Path, inventory: Optional[list[dict]] = None) -> None:
+    """核验研究清单本身和清单指向的原件，防止给残缺的源目录签发完整备份。"""
+    entries = _inventory(folder, "rel_path") if inventory is None else inventory
+    by_name = {item["rel_path"]: item["sha256"] for item in entries}
+    if "manifest.json" not in by_name:
+        raise ValueError(f"缺少教师研究资料清单：{folder / 'manifest.json'}")
+    try:
+        expected = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("教师研究资料清单格式错误") from exc
+    if (
+        not isinstance(expected, dict)
+        or "supplements.json" not in expected
+        or sum(name.endswith(".xlsx") for name in expected) != 5
+        or any(Path(name).name != name for name in expected)
+    ):
+        raise ValueError("研究资料清单需包含五份教师工作簿及 supplements.json")
+    if any(name not in by_name or by_name[name] != sha for name, sha in expected.items()):
+        raise ValueError("教师工作簿或来源凭据缺失，或摘要与研究资料清单不一致")
+
+
+def _verify_folder(folder: Path, kind: str, manifest: dict) -> None:
+    key = "name" if kind == "uploads" else "rel_path"
+    actual = _inventory(folder, key)
+    if actual != sorted(manifest[kind], key=lambda item: Path(item[key])):
+        raise ValueError(f"{kind} 附件缺失、多余或摘要不符")
+    # 0005 之前的旧库可以完全没有研究资料。升级后的库必须携带完整原件。
+    if kind == "research" and (actual or "research_releases" in manifest["table_counts"]):
+        verify_research_files(folder, actual)
+
+
+def verify_backup_bundle(bundle_dir: Union[str, Path]) -> dict:
+    """兼容旧版格式。对 v2 清单本身以及每个附件做完整校验。"""
+    bundle = Path(bundle_dir)
+    info = bundle / "manifest.json"
+    if bundle.is_symlink() or info.is_symlink() or not info.is_file():
+        raise FileNotFoundError(f"备份清单缺失：{bundle}")
+    manifest = json.loads(info.read_text(encoding="utf-8"))
+    version = manifest.get("format_version", 1)
+    if version not in (1, 2) or manifest.get("db_file") != "system.db":
+        raise ValueError("未知备份格式")
+    if version == 2:
+        checksum = bundle / "manifest.sha256"
+        if checksum.is_symlink() or not checksum.is_file() or checksum.read_text().strip() != _file_sha256(info):
+            raise ValueError("备份清单摘要不符")
+    elif ("research" in manifest or (bundle / "manifest.sha256").exists()
+          or "research_releases" in manifest["table_counts"]):
+        raise ValueError("备份清单版本异常")
+    for kind in ("uploads", "updates", "research") if version == 2 else ("uploads", "updates"):
+        _verify_folder(bundle / kind, kind, manifest)
+    _verify_database(bundle / "system.db", manifest)
+    return manifest
+
+
+def _check_separate(paths: list[Path]) -> None:
+    """禁止目标包含备份本身或相互嵌套，避免整目录切换破坏库和附件。"""
+    checked = []
+    for path in paths:
+        if path.is_symlink() or path.resolve() == Path(path.resolve().anchor):
+            raise ValueError(f"不能使用链接或文件系统根目录：{path}")
+        resolved = path.resolve()
+        if any(resolved.is_relative_to(p) or p.is_relative_to(resolved) for p in checked):
+            raise ValueError(f"备份与数据路径不能重叠：{path}")
+        checked.append(resolved)
 
 
 def create_backup_bundle(
@@ -224,78 +364,54 @@ def create_backup_bundle(
     backup_root: Optional[Path] = None,
     label: str = "manual",
     updates_dir: Optional[Path] = None,
+    research_dir: Optional[Path] = None,
 ) -> Dict[str, object]:
-    """使用 SQLite 在线备份 API 备份数据库、上传归档与版本文件，生成带 SHA256 与表计数的 manifest.json。"""
-    src_db = Path(db_path) if db_path is not None else get_db_file()
-    src_uploads = Path(upload_dir) if upload_dir is not None else get_upload_dir()
-    src_updates = (
-        Path(updates_dir)
-        if updates_dir is not None
-        else (ROOT / "data" / "updates")
-    )
-    root_dir = Path(backup_root) if backup_root is not None else DEFAULT_BACKUP_ROOT
-
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    safe_label = re.sub(r"[^A-Za-z0-9_-]", "_", label)[:24] or "backup"
-    bundle_dir = root_dir / f"{stamp}_{safe_label}"
-    bundle_dir.mkdir(parents=True, exist_ok=True)
-
-    backup_db_file = bundle_dir / "system.db"
-    with _open_conn(src_db) as src_conn:
-        with sqlite3.connect(backup_db_file) as dst_conn:
-            src_conn.backup(dst_conn)
-
-    copied_uploads: List[Dict[str, object]] = []
-    if src_uploads.is_dir():
-        dst_uploads = bundle_dir / "uploads"
-        for item in sorted(src_uploads.iterdir()):
-            if item.is_file():
-                dst_uploads.mkdir(parents=True, exist_ok=True)
-                target_file = dst_uploads / item.name
-                shutil.copy2(item, target_file)
-                copied_uploads.append(
-                    {
-                        "name": item.name,
-                        "size_bytes": target_file.stat().st_size,
-                        "sha256": _file_sha256(target_file),
-                    }
-                )
-
-    copied_updates: List[Dict[str, object]] = []
-    if src_updates.is_dir():
-        dst_updates = bundle_dir / "updates"
-        for item in sorted(src_updates.rglob("*")):
-            if item.is_file():
-                rel = item.relative_to(src_updates).as_posix()
-                target_file = dst_updates / rel
-                target_file.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(item, target_file)
-                copied_updates.append(
-                    {
-                        "rel_path": rel,
-                        "size_bytes": target_file.stat().st_size,
-                        "sha256": _file_sha256(target_file),
-                    }
-                )
-
-    table_counts = collect_table_counts(backup_db_file)
-    db_digest = _file_sha256(backup_db_file)
-    manifest = {
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "label": safe_label,
-        "bundle_dir": str(bundle_dir),
-        "source_db": str(src_db),
-        "db_file": "system.db",
-        "db_sha256": db_digest,
-        "db_size_bytes": backup_db_file.stat().st_size,
-        "table_counts": table_counts,
-        "uploads": copied_uploads,
-        "updates": copied_updates,
+    """SQLite 一致性快照和递归附件清单。验证成功才发布整个目录。"""
+    db = Path(db_path or get_db_file())
+    if not db.is_file() or not db.stat().st_size:
+        raise FileNotFoundError(f"源数据库不存在或为空：{db}")
+    root = Path(backup_root or DEFAULT_BACKUP_ROOT)
+    folders = {
+        "uploads": Path(upload_dir or get_upload_dir()),
+        "updates": Path(updates_dir or UPDATES_DIR),
+        "research": Path(research_dir or RESEARCH_DIR),
     }
-    (bundle_dir / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    return manifest
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    safe_label = re.sub(r"[^A-Za-z0-9_-]", "_", label)[:24] or "backup"
+    final = root / f"{stamp}_{safe_label}"
+    _check_separate([final, db, *folders.values()])
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = Path(tempfile.mkdtemp(dir=root, prefix=".pending-"))
+    try:
+        snapshot = temporary / "system.db"
+        with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+            with closing(sqlite3.connect(snapshot)) as target:
+                source.backup(target)
+                counts = collect_table_counts(target)
+        manifest = {
+            "format_version": 2,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "label": safe_label,
+            "bundle_dir": str(final),
+            "source_db": str(db),
+            "db_file": "system.db",
+            "db_sha256": _file_sha256(snapshot),
+            "db_size_bytes": snapshot.stat().st_size,
+            "table_counts": counts,
+        }
+        for kind, folder in folders.items():
+            manifest[kind] = _inventory(folder, "name" if kind == "uploads" else "rel_path")
+            if folder.exists():
+                shutil.copytree(folder, temporary / kind, symlinks=True)
+        info = temporary / "manifest.json"
+        info.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        (temporary / "manifest.sha256").write_text(_file_sha256(info), encoding="ascii")
+        verify_backup_bundle(temporary)
+        os.replace(temporary, final)
+        return manifest
+    except BaseException:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
 
 
 def restore_backup_bundle(
@@ -303,79 +419,79 @@ def restore_backup_bundle(
     target_db_path: Optional[Path] = None,
     target_upload_dir: Optional[Path] = None,
     target_updates_dir: Optional[Path] = None,
+    target_research_dir: Optional[Path] = None,
 ) -> Dict[str, object]:
-    """校验备份包 SHA256 后恢复 SQLite 数据库、上传文件与版本文件，并验证恢复后记录数 100% 一致。"""
-    bdir = Path(bundle_dir)
-    manifest_file = bdir / "manifest.json"
-    backup_db_file = bdir / "system.db"
-    if not manifest_file.is_file() or not backup_db_file.is_file():
-        raise FileNotFoundError(f"备份包不完整：{bdir}")
-
-    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-    actual_sha = _file_sha256(backup_db_file)
-    if actual_sha != manifest.get("db_sha256"):
-        raise ValueError("备份数据库 SHA256 校验失败，拒绝恢复")
-
-    dst_db = Path(target_db_path) if target_db_path is not None else get_db_file()
-    dst_db.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(backup_db_file) as src_conn:
-        with sqlite3.connect(dst_db) as dst_conn:
-            src_conn.backup(dst_conn)
-
-    restored_uploads = 0
-    if target_upload_dir is not None or manifest.get("uploads"):
-        dst_uploads = (
-            Path(target_upload_dir)
-            if target_upload_dir is not None
-            else get_upload_dir()
-        )
-        src_uploads = bdir / "uploads"
-        if src_uploads.is_dir():
-            dst_uploads.mkdir(parents=True, exist_ok=True)
-            for item_meta in manifest.get("uploads", []):
-                fname = item_meta["name"]
-                candidate = src_uploads / fname
-                if not candidate.is_file() or _file_sha256(candidate) != item_meta.get(
-                    "sha256"
-                ):
-                    raise ValueError(f"备份上传文件 {fname} 摘要校验失败")
-                shutil.copy2(candidate, dst_uploads / fname)
-                restored_uploads += 1
-
-    restored_updates = 0
-    if target_updates_dir is not None or manifest.get("updates"):
-        dst_updates = (
-            Path(target_updates_dir)
-            if target_updates_dir is not None
-            else (ROOT / "data" / "updates")
-        )
-        src_updates = bdir / "updates"
-        if src_updates.is_dir():
-            for item_meta in manifest.get("updates", []):
-                rel = item_meta["rel_path"]
-                candidate = src_updates / rel
-                if not candidate.is_file() or _file_sha256(candidate) != item_meta.get(
-                    "sha256"
-                ):
-                    raise ValueError(f"备份版本文件 {rel} 摘要校验失败")
-                out_file = dst_updates / rel
-                out_file.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(candidate, out_file)
-                restored_updates += 1
-
-    post_counts = collect_table_counts(dst_db)
-    expected_counts = manifest.get("table_counts", {})
-    for tbl, cnt in expected_counts.items():
-        if post_counts.get(tbl) != cnt:
-            raise RuntimeError(
-                f"恢复后表 {tbl} 行数不一致：预期 {cnt}，实际 {post_counts.get(tbl)}"
-            )
-
+    """停服恢复。先校验全部文件和各目标盘的暂存副本，最后切换库，异常逆序回滚。"""
+    bundle = Path(bundle_dir)
+    manifest = verify_backup_bundle(bundle)
+    db = Path(target_db_path or get_db_file())
+    if db.exists() and not db.is_file():
+        raise ValueError("目标数据库路径类型不正确")
+    if any(Path(str(db) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")):
+        raise ValueError("目标库有 SQLite 伴随文件，请先正常关闭服务并检查数据库")
+    folders = {
+        "uploads": Path(target_upload_dir or (db.parent / "uploads" if target_db_path else get_upload_dir())),
+        "updates": Path(target_updates_dir or (db.parent / "updates" if target_db_path else UPDATES_DIR)),
+    }
+    if "research" in manifest:
+        research = Path(target_research_dir or (db.parent / "research" if target_db_path else RESEARCH_DIR))
+        _check_separate([bundle, db, *folders.values(), research])
+        if research.exists() and research.is_dir() and any(research.iterdir()):
+            # 随包种子为只读资料，已存在时只核验，绝不重写。
+            _verify_folder(research, "research", manifest)
+        else:
+            folders["research"] = research
+    else:
+        _check_separate([bundle, db, *folders.values()])
+    temporary = {}
+    switched = []
+    keep_for_recovery = False
+    try:
+        for kind, dst in [*folders.items(), ("system.db", db)]:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            work = Path(tempfile.mkdtemp(dir=dst.parent, prefix=".nev-restore-"))
+            temporary[dst] = work
+            staged = work / "new"
+            if kind == "system.db":
+                shutil.copy2(bundle / kind, staged)
+                _verify_database(staged, manifest)
+            else:
+                if dst.exists() and not dst.is_dir():
+                    raise ValueError(f"目标目录类型异常：{dst}")
+                if (bundle / kind).is_dir():
+                    shutil.copytree(bundle / kind, staged, symlinks=True)
+                else:
+                    staged.mkdir()
+                _verify_folder(staged, kind, manifest)
+        for dst, work in temporary.items():
+            if dst.exists():
+                os.replace(dst, work / "old")
+            switched.append((dst, work))
+            os.replace(work / "new", dst)
+        counts = _verify_database(db, manifest)
+        for kind, dst in folders.items():
+            _verify_folder(dst, kind, manifest)
+    except BaseException:
+        try:
+            for dst, work in reversed(switched):
+                if dst.exists():
+                    os.replace(dst, work / "failed")
+                if (work / "old").exists():
+                    os.replace(work / "old", dst)
+        except BaseException as exc:
+            keep_for_recovery = True
+            raise RuntimeError(f"回滚失败，已保留临时目录：{list(temporary.values())}") from exc
+        raise
+    finally:
+        if not keep_for_recovery:
+            for work in temporary.values():
+                shutil.rmtree(work, ignore_errors=True)
     return {
         "restored": True,
-        "target_db": str(dst_db),
-        "db_sha256": _file_sha256(dst_db),
-        "table_counts": post_counts,
-        "restored_uploads": restored_uploads,
-        "restored_updates": restored_updates,
+        "target_db": str(db),
+        "db_sha256": manifest["db_sha256"],
+        "table_counts": counts,
+        "restored_uploads": len(manifest["uploads"]),
+        "restored_updates": len(manifest["updates"]),
+        "restored_research": len(manifest.get("research", [])),
     }

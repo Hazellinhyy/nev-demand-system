@@ -16,7 +16,7 @@ def test_stale_series_has_backtest_only_and_validated_exports(monkeypatch, clien
     import numpy as np
     import openpyxl
 
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
     opt = dict(vehicle="哪吒U", energy_type="新能源汽车", horizon=6)
     res = client.get("/api/forecast", params=opt, headers=admin)
     assert res.status_code == 409 and "2023-10" in res.json()["detail"]
@@ -57,7 +57,7 @@ def test_stale_series_has_backtest_only_and_validated_exports(monkeypatch, clien
 
 
 def test_forecast_uses_replaced_estimator(monkeypatch, client, register_login):
-    _, headers = register_login()
+    _, headers = register_login(admin=True)
     calls = []
     original = forecasting.fit_forecast
 

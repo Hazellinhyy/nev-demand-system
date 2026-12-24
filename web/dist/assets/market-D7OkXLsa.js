@@ -1,0 +1,1 @@
+import{q as l,m as o}from"./index-C34k_etU.js";function c(t){const{load:s,...r}=o();let a="";function n(i=""){const e="/api/vehicles"+l({energy_type:t,q:i.trim(),limit:120});if(!(r.loading.value&&a===e))return a=e,s(e)}return{...r,search:n}}const m={month:"月份",rank:"排名",vehicle:"车系",sales:"销量",maker:"厂商",price_range:"报价"};export{m as f,c as u};

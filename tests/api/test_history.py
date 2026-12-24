@@ -5,7 +5,7 @@ from backend.services import market_service as market
 def test_history_access_and_no_path_injection(client, register_login):
     from backend.api.routers.history_update import ROUTE
 
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
     _, other = register_login()
     for p in ("", "/clean", "/file/-1", "/file/0"):
         assert client.get(ROUTE + p, headers=other).status_code == 403

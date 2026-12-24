@@ -1,3 +1,4 @@
+import type { QualityBlocks } from './quality'
 import { query } from '.'
 import { useLoad } from './view'
 
@@ -12,6 +13,8 @@ export interface Vehicle {
   vehicle: string
   maker: string
   energy_type: string
+  ambiguous: boolean
+  vehicle_id?: string | null
 }
 
 interface Candidate extends Vehicle {
@@ -33,7 +36,7 @@ export function useVehicleSearch(energy: string) {
   return { ...state, search }
 }
 
-export interface DataQuality {
+export interface DataQuality extends QualityBlocks {
   sales_rows: number
   sales_start: string | null
   sales_end: string | null
@@ -54,7 +57,7 @@ export interface DataQuality {
   isolated_snapshot_count?: number
   spec_validation_pass_rate?: number | null
   warnings: string[]
-  version_diff?: {
+  version_diff: {
     baseline_cutoff: string | null
     extended_cutoff: string | null
     baseline_rows: number
@@ -72,7 +75,7 @@ export interface DataQuality {
     approved_incremental_specs: number
     isolated_incremental_specs: number
   }
-  provenance?: {
+  provenance: {
     version_digest: string
     active_version: string
     cutoff_month: string | null
@@ -83,4 +86,13 @@ export interface DataQuality {
     specs_source_sha256: string
   }
   metric_definitions?: { metric: string; field_source: string; formula: string }[]
+}
+
+export const fieldLabels = {
+  month: '月份',
+  rank: '排名',
+  vehicle: '车系',
+  sales: '销量',
+  maker: '厂商',
+  price_range: '报价',
 }

@@ -167,8 +167,8 @@ function saveFile(item: RecordItem, format: 'xlsx' | 'md') {
 function publish(item: RecordItem) {
   const published = item.status !== 'published'
   const prompt = published
-    ? '发布后，只读用户可以查看并下载完整报告和输入快照。'
-    : '撤回后，只读用户将无法再访问该报告。'
+    ? '发布后，查看者可以查看并下载完整报告和输入快照。'
+    : '撤回后，查看者将无法再访问该报告。'
   if (!window.confirm('实验 #' + item.id + ' · ' + prompt + '确认继续？')) return
   void perform(async (signal) => {
     await patch('/api/admin/forecast-runs/' + item.id + '/publish', { published })

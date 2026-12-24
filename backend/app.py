@@ -6,7 +6,9 @@ from threading import Lock
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
@@ -70,6 +72,19 @@ def _build_base_app() -> FastAPI:
         version="6.0.0",
         description="基于月度车系销量与汽车之家配置数据",
     )
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        # Pydantic 的校验错误可能包含完整原始输入，包括密码和未声明字段。
+        if request.url.path.startswith(("/api/auth/", "/api/admin/users")):
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "detail": [{"msg": "请检查账号、角色、状态或分页参数，不能提交空值或多余字段"}]
+                },
+            )
+        return await request_validation_exception_handler(request, exc)
+
     application.middleware("http")(version_scope_middleware)
     application.middleware("http")(_request_id)
     dist = application.state.web_dist = config.WEB_DIST

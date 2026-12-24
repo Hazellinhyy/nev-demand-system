@@ -9,6 +9,21 @@ from pathlib import Path
 
 from .teacher_schema import BASE_DIR, EMPTY, ROOT, jsonlines, key, safe, writer, year_series
 
+NEV_TYPES = {"纯电动", "插电式混合动力", "增程式", "氢燃料", "新能源（多种动力）"}
+KNOWN_ENERGY = NEV_TYPES | {
+    "汽油",
+    "柴油",
+    "油电混合",
+    "汽油+48V轻混系统",
+    "汽油+24V轻混系统",
+    "柴油+48V轻混系统",
+    "汽油+CNG",
+    "CNG",
+    "甲醇混动",
+    "汽油电驱",
+    "氢燃料电池",
+}
+
 
 def stamp(s):
     m = re.fullmatch(r"((?:19|20)\d\d)[./-]?(0?[1-9]|1[0-2])(?:[./-]\d\d)?", str(s).strip())
@@ -118,7 +133,7 @@ def timelines(specs, approved, with_archive=True):
     return grouped
 
 
-def label(frame, specs, approved, resolve, with_archive=True, link_aliases=False):
+def label(frame, specs, approved, resolve, with_archive=True, link_aliases=False, *, reasons=None):
     out = frame.copy()
     groups = timelines(specs, approved, with_archive)
     combined = {}
@@ -156,7 +171,16 @@ def label(frame, specs, approved, resolve, with_archive=True, link_aliases=False
         candidates = {
             e: f"{e} {t // 100}-{t % 100:02d} {ref}" for e, (t, ref) in records.items() if t <= when
         }
-        labels.append(resolve(candidates) if candidates else "未匹配")
+        energy = resolve(candidates) if candidates else "未匹配"
+        labels.append(energy)
+        # 原因单独随快照保存，不改变原始判定、证据文字或用于版本摘要的建模列。
+        if reasons is not None:
+            if not candidates:
+                reasons.append("early" if records else "no_evidence")
+            elif energy == "多种能源/待核验":
+                reasons.append("multiple")
+            else:
+                reasons.append(None if energy in KNOWN_ENERGY else "unknown")
         notes.append(
             " / ".join(candidates.values())
             or ("早于已有证据" if records else "缺车系、厂商或时间证据")

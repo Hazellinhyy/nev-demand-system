@@ -18,16 +18,20 @@ git lfs fsck
 
 ## 安装与启动
 
-推荐 64 位 Python 3.11 或 3.12。以下命令从项目根目录运行，Windows 可用 `py -3` 代替 `python3`。首次联网安装依赖，启动器会管理项目内的 `.venv`。演示环境默认单独存储于 `data/runtime/demo/`。
+推荐 64 位 Python 3.11 或 3.12。以下命令从项目根目录运行，Windows 可用 `py -3` 代替 `python3`。首次联网安装依赖，启动器会管理项目内的 `.venv`。演示环境默认单独存储于 `data/runtime/demo/`。只浏览公开市场数据时可以跳过 `init-admin`。
 
 ```sh
 python3 start.py install
 python3 start.py check --profile demo
+python3 start.py init-admin --profile demo
 python3 start.py --profile demo
 ```
 
-- 在[演示首页](http://127.0.0.1:8002/)或 [Vue 入口](http://127.0.0.1:8002/web/)查看市场与数据质量。新库首位注册用户为管理员，后续用户默认为查看者。管理员可在「用户与权限」分配分析员角色。
-- 进入「多模型对比」或「教师数据与需求预测」保存实验，在「报告中心」按编号导出和重跑。管理员可在「任务与运行监控」查看快照与配置更新计划。
+请在服务停止时从本机终端执行 `init-admin`。核对环境和数据库路径，再输入新用户名和两次密码。已有启用管理员时命令会退出，原账号和实验归属保持不变。日常库使用 `--profile local`，启动和管理时须选择同一环境。
+
+- 游客打开[演示首页](http://127.0.0.1:8002/)或 [Vue 入口](http://127.0.0.1:8002/web/)即可查看市场、切换版本和浏览数据质量。总览的筛选命中数与全版能源识别覆盖率分开统计。点开「尚不能明确分类」可按月查原因，分析员和管理员还能查看记录。
+- 公开注册一律获得查看者权限，可阅读已发布报告。管理员在「系统管理 → 用户与权限」创建账号、分配角色、停用或启用账号，在「操作审计」按操作者和目标账号查记录。管理员创建的账号须先修改初始密码，再重新登录。
+- 分析员和管理员可进入「多模型对比」或「教师数据与需求预测」保存实验，在「报告中心」按编号导出和重跑。管理员可在「任务与运行监控」查看快照与配置更新计划。
 - 同一服务还提供[接口文档](http://127.0.0.1:8002/docs)。另开终端运行 `python3 start.py health --profile demo` 查看状态，运行 `python3 start.py stop --profile demo` 正常停服。
 - 日常使用可省略 `--profile demo`，默认访问 [8000 端口](http://127.0.0.1:8000/)。macOS 双击 `run_mac.command`，Windows 双击 `run_windows.bat`，Linux 执行 `bash run_mac_linux.sh`。检查、备份与停服须使用同一环境。
 - 离线查阅请在本机双击[打开即看.html](打开即看.html)。五份[专题报告](reports/)与[结果数据](结果数据/)是随包快照，后续数据请从系统导出。
@@ -44,7 +48,7 @@ python -m pip check
 python -m playwright install chromium
 python -m ruff check backend scripts tests web/tests start.py
 python -m ruff format --check backend scripts tests web/tests start.py
-python -m compileall -q backend
+python -m compileall -q backend scripts tests
 python -m pytest --collect-only -q
 python -m pytest -q
 cd web

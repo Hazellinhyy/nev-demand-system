@@ -28,6 +28,7 @@ def test_energy_label_is_time_and_maker_gated():
             )
         ]
     )
+    reasons = []
     updated = label(
         data,
         specs,
@@ -43,7 +44,9 @@ def test_energy_label_is_time_and_maker_gated():
         ],
         market.resolve_energy,
         False,
+        reasons=reasons,
     )
+    assert reasons == ["early", None, "no_evidence", "multiple"]
     assert list(updated.energy_type) == [
         "未匹配",
         "纯电动",

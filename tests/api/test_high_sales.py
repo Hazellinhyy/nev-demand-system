@@ -29,7 +29,7 @@ def test_high_rebuild_evidence(tmp_path):
 def test_high_exports(client, register_login):
     from backend.domain.high_sales import DIR
 
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
     _, visitor = register_login()
     for path, filename in [
         ("high-sales", "45条高值核验.csv"),

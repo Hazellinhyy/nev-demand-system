@@ -34,7 +34,7 @@ def _source(client, headers):
 def test_versions_share_provenance_across_predictions_and_exports(
     client, register_login, monkeypatch
 ):
-    _, auth = register_login()
+    _, auth = register_login(admin=True)
     monkeypatch.setattr(forecasting, "fit_forecast", _predict)
     monkeypatch.setattr(
         forecasting, "_predict_named", lambda values, steps, name, issues: np.ones(steps)
@@ -81,7 +81,7 @@ def test_versions_share_provenance_across_predictions_and_exports(
 
 @pytest.mark.parametrize("path", ["forecast", "compare"])
 def test_reload_does_not_mix_prediction_and_metadata(path, client, register_login, monkeypatch):
-    _, auth = register_login()
+    _, auth = register_login(admin=True)
     original = _source(client, EXTENDED)
     baseline = _source(client, {})
     extract = forecast_service.extract_last_contiguous_series
@@ -147,6 +147,8 @@ def test_empty_parameter_check_is_not_a_perfect_score():
         conn.execute("DELETE FROM ah_pages")
     data = quality.get_data_quality()
     assert data["spec_validation_pass_rate"] is None
+    assert data["live_validation"]["pass_rate"] is None
+    assert data["live_validation"]["evaluated_spec_count"] == 0
 
 
 def test_version_delta_uses_business_identity_and_counts_occurrences():
@@ -203,6 +205,12 @@ def test_missing_values_unknown_energy_and_no_sales(client):
     market.publish_extended(frame, 0, None)
     data = client.get("/api/data-quality", headers=EXTENDED).json()
     assert data["missing_cells"] == 3
+    fields = data["field_quality"]
+    assert fields["nonempty_cells"] == 33 and fields["total_cells"] == 36
+    assert fields["missing_rows"] == 3
+    overview = client.get("/api/overview?energy_type=新能源汽车", headers=EXTENDED).json()
+    assert overview["scope_rows"] == 1 and overview["match_rate"] == 100
+    assert overview["all_energy_match_rate"] == data["coverage"]["match_rate"] == 16.67
     assert data["completeness_rate"] == round(33 / 36 * 100, 2)
     assert (
         data["energy_matched_rows"]
@@ -240,6 +248,9 @@ def test_only_last_evaluated_spec_page_counts():
     assert result["identity_conflict_count"] == 2
     assert result["isolated_snapshot_count"] == 2
     assert result["spec_validation_pass_rate"] == 0
+    live = result["live_validation"]
+    assert live["issue_spec_count"] == 2 and live["pass_rate"] == 0
+    assert live["isolated_sales_snapshots"] == live["isolated_spec_pages"] == 1
     with db_conn() as conn:
         conn.execute("INSERT INTO ah_active(specid, sid) VALUES('4', '3')")
     assert quality.get_data_quality()["spec_validation_pass_rate"] == 33.33
@@ -248,7 +259,7 @@ def test_only_last_evaluated_spec_page_counts():
 def test_published_inputs_and_saved_reports_survive_replacement(
     client, register_login, monkeypatch
 ):
-    _, auth = register_login()
+    _, auth = register_login(admin=True)
     auth.update(EXTENDED)
     monkeypatch.setattr(
         forecasting, "_predict_named", lambda values, steps, name, issues: np.ones(steps)
@@ -295,6 +306,8 @@ def test_custom_workbook_is_loaded_and_identified_by_content(tmp_path):
     for year in (2024, 2025):
         for month in range(1, 13):
             sheet.append([f"{year}-{month:02d}", 1, "独立样本", month, "厂商", "1-2", "42"])
+    sheet.append(["无效日期", 3, "未知", None, None, "", None])
+    sheet.append(["2024-03", None, "其他", 4, None, "   ", "81"])
     path = tmp_path / "销量.xlsx"
     workbook.save(path)
     env = {
@@ -326,6 +339,14 @@ forecast = get_forecast("独立样本")
 comparison = run_compare_models("独立样本")
 quality = get_data_quality()
 source = quality["provenance"]
+assert quality["history"]["applicable"] is False
+stage, = quality["ingestion"]["stages"]
+assert stage["input_rows"] == 26 and stage["output_rows"] == 25
+assert stage["invalid_month_rows"] == stage["invalid_sales_rows"] == stage["dropped_rows"] == 1
+assert stage["missing_by_field"]["maker"] == 2 and stage["maker_filled_rows"] == 1
+fields = quality["field_quality"]
+assert fields["placeholder_maker_rows"] == 1 and fields["missing_rows"] == 1
+assert fields["missing_cells"] == 2 and fields["missing_by_field"]["rank"] == fields["missing_by_field"]["price_range"] == 1
 assert forecast["history_values"] == comparison["history_values"] == list(range(1, 13)) * 2
 assert forecast["source_digest"] == comparison["source_digest"] == source["source_digest"] == sha[:12]
 assert forecast["base_file_digest"] == comparison["base_file_digest"] == source["sales_source_sha256"] == sha
@@ -340,7 +361,7 @@ assert quality["version_diff"]["high_45_outliers_reconciled"] is None
 
 @pytest.mark.parametrize("field", ["maker", "vehicle_id", "month"])
 def test_same_name_ambiguous_vehicle_is_not_summed(client, register_login, field):
-    _, auth = register_login()
+    _, auth = register_login(admin=True)
     frame = market.RAW_SALES.loc[market.RAW_SALES.vehicle.eq("Model Y")].copy()
     frame.loc[frame.index[0], field] = {
         "maker": "另一厂商",
@@ -348,7 +369,163 @@ def test_same_name_ambiguous_vehicle_is_not_summed(client, register_login, field
         "month": frame.month.iloc[1],
     }[field]
     market.publish_extended(frame, 0, None)
+    for url in (
+        "/api/vehicles?q=Model%20Y",
+        "/api/top",
+        f"/api/top?month={frame.month.max():%Y-%m}",
+    ):
+        items = client.get(url, headers=EXTENDED).json()["items"]
+        assert items and all(item["ambiguous"] for item in items)
     for path in ("forecast", "compare"):
         response = client.get(f"/api/{path}", params=PARAMS, headers={**auth, **EXTENDED})
         assert response.status_code == 409
         assert "同名车系" in response.json()["detail"]
+
+
+def test_quality_issue_scope_pagination_roles_and_changed_version(client, register_login):
+    _, admin = register_login(admin=True)
+    _, viewer = register_login()
+    path = "/api/data-quality/issues"
+    summary = client.get("/api/data-quality", headers=EXTENDED).json()
+    params = {"version_digest": summary["provenance"]["version_digest"]}
+    assert client.get(path, headers=EXTENDED, params=params).status_code == 401
+    assert client.get(path, headers={**EXTENDED, **viewer}, params=params).status_code == 403
+    headers = {**EXTENDED, **admin}
+    assert client.get(path, headers=headers, params={**params, "page_size": 101}).status_code == 422
+    assert (
+        client.get(path, headers=headers, params={**params, "month": "2024-13"}).status_code == 422
+    )
+    for kind in ("unmatched", "pending", "unknown", "unclassified"):
+        page = client.get(path, headers=headers, params={**params, "kind": kind}).json()
+        assert page["total"] == summary["coverage"][kind + "_rows"]
+        assert len(page["items"]) == min(page["total"], 20)
+    first = page["items"][0]
+    assert not first["included_in_nev"] and first["reason"] and first["evidence"]
+    assert len(set(item["rank"] for item in page["items"])) == 20
+    assert not set(first) & {"body", "actor", "username", "password", "record", "note"}
+    one = client.get(path, headers=headers, params={**params, "page": 2, "page_size": 1}).json()
+    assert one["items"] == [page["items"][1]]
+    filtered = client.get(
+        path,
+        headers=headers,
+        params={**params, "month": first["month"], "maker": first["maker"], "q": first["vehicle"]},
+    ).json()
+    assert first in filtered["items"]
+    assert all(
+        row["month"] == first["month"] and row["maker"] == first["maker"]
+        for row in filtered["items"]
+    )
+    data = summary["coverage"]["monthly"][0]
+    month = client.get(path, headers=headers, params={**params, "month": data["month"]}).json()
+    assert month["total"] == data["unclassified_rows"]
+    market.publish_extended(market.RAW_SALES.head(6).copy(), 0, None)
+    assert client.get(path, headers=headers, params=params).status_code == 409
+
+
+def test_quality_issue_missing_union_and_normalized_rank_groups(client, register_login):
+    _, admin = register_login(admin=True)
+    frame = market.RAW_SALES.head(3).copy()
+    frame["vehicle"] = ["Model Y", "model y", "Model Y"]
+    frame["maker"] = ["甲", "甲", "乙"]
+    frame["vehicle_id"] = [None, "411", "821"]
+    frame["price_range"] = ["  ", "3", "4"]
+    frame["rank"] = [None, 2, 3]
+    frame["energy_type"] = ["未匹配", "未匹配", "未匹配"]
+    market.publish_extended(frame, 0, None)
+    summary = client.get("/api/data-quality", headers=EXTENDED).json()
+    assert summary["multi_rank_groups"] == 1
+    assert summary["coverage"]["reasons"] == [
+        {"code": "unspecified", "label": "原因未细分", "rows": 3}
+    ]
+    assert summary["field_quality"]["missing_rows"] == 1
+    for kind in ("missing", "multi_rank"):
+        response = client.get(
+            "/api/data-quality/issues",
+            headers={**EXTENDED, **admin},
+            params={"kind": kind, "version_digest": summary["provenance"]["version_digest"]},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 1
+        (row,) = data["items"]
+        if kind == "missing":
+            assert row["missing_fields"] == ["rank", "price_range"] and row["rank"] is None
+        else:
+            assert {r["vehicle_id"] for r in row["members"]} == {None, "411"}
+
+
+def test_live_validation_does_not_change_published_inputs(client):
+    before = client.get("/api/data-quality", headers=EXTENDED).json()
+    with db_conn() as conn:
+        conn.execute("INSERT INTO ah_pages(sid,status,issue) VALUES('quality','异常隔离',1)")
+        conn.execute("INSERT INTO ev_runs(kind,state) VALUES('next','失败')")
+    after = client.get("/api/data-quality", headers=EXTENDED).json()
+    for key in ("coverage", "field_quality", "provenance", "history", "ingestion"):
+        assert before[key] == after[key]
+    assert after["last_update_failed"] is True
+    assert (
+        after["live_validation"]["issue_spec_count"]
+        == before["live_validation"]["issue_spec_count"] + 1
+    )
+
+
+def test_vehicle_lists_preserve_distinct_codes_and_ambiguous_missing_code(client):
+    frame = market.RAW_SALES.head(3).copy()
+    frame["vehicle"] = "同名车"
+    frame["maker"] = "甲"
+    frame["vehicle_id"] = ["123.0", "456", None]
+    frame["energy_type"] = "纯电动"
+    frame["sales"] = [50, 36, 20]
+    market.publish_extended(frame, 0, None)
+    for url, field in [("/api/vehicles", "total_sales"), ("/api/top", "sales")]:
+        result = client.get(url, headers=EXTENDED).json()
+        assert [(r["vehicle_id"], r[field]) for r in result["items"]] == [
+            ("123", 50),
+            ("456", 36),
+            (None, 20),
+        ]
+        assert all(r["ambiguous"] for r in result["items"])
+
+    market.publish_extended(frame.iloc[[0, 2]], 0, None)
+    items = client.get("/api/vehicles", headers=EXTENDED).json()["items"]
+    assert len(items) == 2 and all(item["ambiguous"] for item in items)
+    assert items[1]["vehicle_id"] is None
+    frame["month"] = market.RAW_SALES.month.drop_duplicates().head(3).to_list()
+    market.publish_extended(frame.iloc[[0, 2]], 0, None)
+    (item,) = client.get("/api/vehicles", headers=EXTENDED).json()["items"]
+    assert item["vehicle_id"] is None and item["total_sales"] == 70
+    assert item["ambiguous"] is False
+
+
+def test_coverage_snapshot_precision_and_explicit_zero(client):
+    frame = market.RAW_SALES.head(5000).copy()
+    frame["price_range"] = "1"
+    frame.at[frame.index[0], "price_range"] = "  "
+    frame["energy_type"] = "未匹配"
+    market.publish_extended(frame, 0, None)
+    data = client.get("/api/data-quality", headers=EXTENDED).json()
+    assert data["field_quality"]["completeness_rate"] == 100
+    assert (
+        data["field_quality"]["missing_rows"] == 1 and data["field_quality"]["missing_cells"] == 1
+    )
+    assert data["field_quality"]["nonempty_cells"] == 29999
+    assert data["coverage"]["match_rate"] == 0
+    assert data["coverage"]["unclassified_rows"] == len(frame)
+
+
+def test_issue_access_follows_analyst_role(client, register_login):
+    _, admin = register_login(admin=True)
+    other, viewer = register_login()
+    path = "/api/data-quality/issues"
+    digest = _source(client, {})["version_digest"]
+    access = {"version_digest": digest, "kind": "unclassified"}
+    assert client.get(path, headers=viewer, params=access).status_code == 403
+    change = client.patch(
+        f"/api/admin/users/{other['id']}", headers=admin, json={"role": "analyst"}
+    )
+    assert change.status_code == 200
+    cases = client.get(path, headers=viewer, params=access).json()
+    assert cases["total"] == 22960 and len(cases["items"]) == 20
+    assert cases["version_digest"] == digest and cases["version_key"] == "baseline"
+    assert all(row["reason_code"] in {"multiple", "no_evidence", "early"} for row in cases["items"])
+    assert client.get(path, headers={**viewer, **EXTENDED}, params=access).status_code == 409

@@ -6,7 +6,7 @@ from backend.services import update_worker as update_center
 
 
 def test_gate_and_role_boundaries(client, register_login):
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
     _, viewer = register_login()
     assert client.get("/api/update-center/summary", headers=viewer).status_code == 403
     for path in [
@@ -34,7 +34,7 @@ def test_gate_and_role_boundaries(client, register_login):
 
 
 def test_automatic_sales_chain_and_restart(client, register_login):
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
     data = client.get("/api/update-center/summary", headers=admin).json()
     assert data["policy"] == "自动校验入库"
     assert {s["month"] for s in data["items"] if s["state"] == "已入库"} == {
@@ -106,7 +106,7 @@ def test_corrupt_month_is_not_applied(monkeypatch):
 
 
 def test_scheduler_and_failure(monkeypatch, client, register_login):
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
 
     def config(h):
         return client.patch(

@@ -29,7 +29,7 @@ def test_may_before_after_and_unchanged_history(client, register_login):
     ]
     assert len({(r[2], r[4]) for r in rows}) == 609
     assert sum(r[3] for r in rows) == 1522225
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
     data = client.get("/api/update-center/history.csv", headers=admin).content.decode("utf-8-sig")
     assert [r for r in csv.reader(io.StringIO(data)) if r[0] == "2026-05"] == [
         list(map(str, r)) for r in rows
@@ -46,7 +46,7 @@ def test_may_detail_download_and_roles(client, register_login):
     import csv
     import io
 
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
     _, viewer = register_login()
     url = "/api/update-center/compare.csv?mode=release"
     assert client.get(url, headers=viewer).status_code == 403

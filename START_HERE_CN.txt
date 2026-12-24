@@ -17,9 +17,15 @@
 Windows 双击 run_windows.bat。macOS 双击 run_mac.command。
 Linux 或 macOS 也可在项目根目录的终端运行 bash run_mac_linux.sh。
 首次启动需导入快照。保留终端，在浏览器打开 http://127.0.0.1:8000/ 。
-新库首个注册用户为管理员，后续用户默认为只读，可由管理员分配分析员权限。
+游客可直接浏览市场总览、市场分析和数据质量。公开注册后成为查看者，可阅读已发布报告。
+如需管理员，在服务停止时从项目根目录的本机终端运行 python3 start.py init-admin --profile local 。
+先核对数据库路径，再输入新用户名和两次密码。已有启用管理员时使用原账号。
+管理员登录后进入「系统管理 → 用户与权限」，可创建用户、分配角色和查询操作审计。
+管理员创建的账号首次登录须修改初始密码，之后用新密码重新登录。
 
-仅作演示时，可在项目根目录运行 python3 start.py --profile demo 。
+仅作演示时，首次安装运行 python3 start.py install 。演示库与日常库相互独立。
+演示库需管理员时，先执行 python3 start.py init-admin --profile demo 。
+运行 python3 start.py --profile demo 启动演示环境。
 演示库默认使用 http://127.0.0.1:8002/ 。Windows 将 python3 换成 py -3。
 
 三、运行实验与退出

@@ -7,12 +7,19 @@ from fastapi import Depends, Header, HTTPException
 from ..core.security import extract_bearer_token, resolve_session_user
 
 
-def current_user(authorization: Optional[str] = Header(default=None)) -> dict:
+def session_user(authorization: Optional[str] = Header(default=None)) -> dict:
     """校验当前请求携带的 Bearer Token 并返回用户字典。"""
     token = extract_bearer_token(authorization)
     if not token:
         raise HTTPException(401, "请先登录")
     return resolve_session_user(token)
+
+
+def current_user(user: dict = Depends(session_user)) -> dict:
+    """业务路由只接受已经完成首次改密的账号。"""
+    if user["must_change_password"]:
+        raise HTTPException(403, "首次登录请先修改初始密码")
+    return user
 
 
 def require_roles(*roles: str):

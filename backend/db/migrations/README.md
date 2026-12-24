@@ -12,6 +12,9 @@
 | `0004` | `0004_add_version_and_task_metadata.sql` | 为 `forecast_runs` 补齐 `data_version`、`spec_revision`、`config_json`，为 `ev_runs` 补齐 `progress_step`、`result_summary`、`error_detail` |
 | `0005` | `0005_research.sql` | `research_releases` 保存独立补证批次，`research_sources` 保存补采任务原参数，增加上传者与摘要的联合索引 |
 | `0006` | `0006_task_provenance.sql` | 保存任务来源、参数、目标、进度、父任务与计划版本。销量快照和配置页分别按 `task_id` 关联 `ev_runs`，未确认归属的历史行保留 NULL |
+| `0007` | `0007_user_access.sql` | 在 `users` 增加最近成功登录时间 `last_login_at`、账号修订号 `version` 和首登改密标志 `must_change_password`，为账号、会话和审计查询添加索引 |
+
+旧账号默认修订号为 1，首次迁移后最近登录时间为 NULL，表示暂无记录。保留账号 ID、密码、启停、角色和业务归属，已有用户无需强制改密。管理员在页面创建的账号必须先完成改密，公开注册的账号固定为查看者。库中没有启用管理员时，可在本机停服后使用 `python3 start.py init-admin --profile demo` 为演示库创建管理员。按实际环境选择 `local`、`demo` 或 `dev`。
 
 ## 维护规则
 
@@ -22,5 +25,5 @@
 在项目根目录的虚拟环境中运行以下用例，使用临时数据库检查升级、重复迁移和恢复后的报告。
 
 ```sh
-python -m pytest -q tests/test_application.py tests/test_deployment.py tests/test_research_restore.py
+python -m pytest -q tests/test_application.py tests/test_deployment.py tests/test_research_restore.py tests/api/test_permissions.py
 ```

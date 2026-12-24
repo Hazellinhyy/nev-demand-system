@@ -1,7 +1,6 @@
 """Teacher workbooks, frozen experiments and exports with a disposable local server."""
 
 import argparse
-import secrets
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -9,9 +8,9 @@ from browser_vue import account, server, visit
 from playwright.sync_api import expect, sync_playwright
 
 
-def run(tab, url, shots):
+def run(tab, url, shots, admin):
     tab.goto(url + "/")
-    account(tab, "lab_admin", secrets.token_urlsafe(18))
+    account(tab, "lab_admin", admin, register=False)
     visit(tab, "research", "form.panel")
 
     def btn(name):
@@ -101,7 +100,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.shots:
         args.shots.mkdir(parents=True, exist_ok=False)
-    with server() as url, sync_playwright() as p:
+    with server("lab_admin") as (url, admin), sync_playwright() as p:
         browser = p.chromium.launch(channel=args.channel, headless=True)
         print(args.channel, browser.version)
         tab = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -117,7 +116,7 @@ if __name__ == "__main__":
             lambda r: errors.append((r.url, r.status)) if r.status >= 400 else None,
         )
         try:
-            run(tab, url, args.shots)
+            run(tab, url, args.shots, admin)
             assert not errors, errors
         except Exception:
             print("Browser errors", errors, tab.locator("body").inner_text()[-550:])

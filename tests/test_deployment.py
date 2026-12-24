@@ -403,10 +403,93 @@ def test_upgrade_0005_rollback_and_restore(tmp_path, monkeypatch):
             assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone() == (5,)
     restored = tmp_path / "restored/system.db"
     migrator.restore_backup_bundle(bundle, restored)
-    assert migrator.run_migrations(restored) == ["0006_task_provenance.sql"]
+    assert migrator.run_migrations(restored) == ["0006_task_provenance.sql", "0007_user_access.sql"]
     assert migrator.run_migrations(restored) == []
     with closing(sqlite3.connect(restored)) as conn:
         assert conn.execute("SELECT kind,params_json FROM ev_runs").fetchall() == [("specs", None)]
         for table in ("ah_pages", "ev_snapshots"):
             assert conn.execute(f"SELECT body,task_id FROM {table}").fetchall() == [("old", None)]
             assert f"{table}_task" in {r[1] for r in conn.execute(f"PRAGMA index_list({table})")}
+
+
+def test_init_admin_command_stopped_service_only(tmp_path, monkeypatch, capsys):
+    import getpass
+    import sys
+    from argparse import Namespace
+
+    db = tmp_path / "local.db"
+    monkeypatch.setattr(operations.cfg, "DB_FILE", db)
+    args = Namespace(command="init-admin")
+    with operations.instance_lock(db), pytest.raises(BlockingIOError):
+        operations.execute(args)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: "local_admin")
+    values = iter(["temporary-one", "temporary-two", "temporary-one", "temporary-one"])
+    monkeypatch.setattr(getpass, "getpass", lambda prompt: next(values))
+    with pytest.raises(ValueError, match="两次"):
+        operations.execute(args)
+    operations.execute(args)
+    operations.execute(args)
+    text = capsys.readouterr().out
+    assert str(db) in text and "已有启用管理员" in text and "temporary" not in text
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(
+            "SELECT username,role,must_change_password,last_login_at FROM users"
+        ).fetchall() == [("local_admin", "admin", 0, None)]
+        assert conn.execute("SELECT action FROM audit_logs").fetchall() == [("user.init_admin",)]
+
+
+def test_upgrade_0006_preserves_accounts_and_ownership(tmp_path, monkeypatch):
+    folder = tmp_path / "migrations"
+    folder.mkdir()
+    db = tmp_path / "prior.db"
+    for sql in migrator.MIGRATIONS_DIR.glob("000[1-6]_*.sql"):
+        shutil.copyfile(sql, folder / sql.name)
+    with monkeypatch.context() as old:
+        old.setattr(migrator, "MIGRATIONS_DIR", folder)
+        assert len(migrator.run_migrations(db)) == 6
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.executescript("""
+            INSERT INTO users(id,username,role,is_active,password_hash,salt,created_at)
+             VALUES(9,'before','admin',1,'hash','salt','2026'),(10,'paused','viewer',0,'other','s','2026');
+            INSERT INTO forecast_runs(user_id,vehicle,horizon,algorithm,result_json,created_at)
+             VALUES(10,'Model Y',5,'saved','{}','2026');
+            INSERT INTO datasets(uploaded_by,original_name,stored_name,file_type,size_bytes,uploaded_at)
+             VALUES(10,'rows.csv','rows.csv','csv',2,'2026');
+        """)
+    _write(tmp_path / "uploads" / "rows.csv", "aa")
+    kwargs = dict(
+        db_path=db,
+        upload_dir=tmp_path / "uploads",
+        updates_dir=tmp_path / "updates",
+        backup_root=tmp_path / "backups",
+        research_dir=operations.cfg.RESEARCH_DIR,
+    )
+    for phase in ("old", "new"):
+        bundle = migrator.create_backup_bundle(**kwargs)["bundle_dir"]
+        migrator.verify_backup_bundle(bundle)
+        restored = tmp_path / phase / "system.db"
+        migrator.restore_backup_bundle(bundle, restored)
+        assert migrator.run_migrations(restored) == (
+            ["0007_user_access.sql"] if phase == "old" else []
+        )
+        assert migrator.run_migrations(restored) == []
+        with closing(sqlite3.connect(restored)) as conn:
+            rows = conn.execute(
+                "SELECT id,username,role,is_active,password_hash,salt,last_login_at,must_change_password,version FROM users ORDER BY id"
+            ).fetchall()
+            assert rows == [
+                (9, "before", "admin", 1, "hash", "salt", None, 0, 1),
+                (10, "paused", "viewer", 0, "other", "s", None, 0, 1),
+            ]
+            assert conn.execute("SELECT user_id FROM forecast_runs").fetchall() == [(10,)]
+            assert conn.execute("SELECT uploaded_by FROM datasets").fetchall() == [(10,)]
+        if phase == "old":
+            assert migrator.run_migrations(db) == ["0007_user_access.sql"]
+
+
+def test_account_backup_requires_login_schema(source):
+    with closing(sqlite3.connect(source["db_path"])) as conn, conn:
+        conn.execute("ALTER TABLE users RENAME COLUMN last_login_at TO broken_login_at")
+    with pytest.raises(ValueError, match="账号管理"):
+        migrator.create_backup_bundle(**source)

@@ -39,7 +39,7 @@ VEHICLE = "Model Y"
 
 
 @contextmanager
-def server():
+def server(admin_name):
     """No external URL parameter: mutations are permitted only on the fresh DB."""
     if not (ROOT / "web/dist/index.html").is_file():
         raise SystemExit("请先在 web/ 运行 npm run build")
@@ -56,6 +56,22 @@ def server():
             NEV_UPDATES_DIR=str(root / "updates"),
             NEV_BACKUP_DIR=str(root / "backups"),
             NEV_LOG_DIR=str(root / "logs"),
+        )
+        # 通过本机服务函数初始化隔离库，密码只经标准输入传递。
+        password = secrets.token_urlsafe(18)
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from backend.db.migrator import run_migrations; "
+                "from backend.services.auth_service import initialize_admin; "
+                "run_migrations(); initialize_admin(input(), input())",
+            ],
+            cwd=ROOT,
+            env=env,
+            text=True,
+            input=f"{admin_name}\n{password}\n",
+            check=True,
         )
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -92,7 +108,7 @@ def server():
                     time.sleep(0.25)
                 else:
                     raise RuntimeError("临时服务未就绪")
-                yield url
+                yield url, password
             except Exception:
                 log.seek(0)
                 print(log.read()[-1800:], file=sys.stderr)
@@ -109,7 +125,12 @@ def server():
 def vue_chart(tab, chart, labels, expected):
     """Read every visible SVG tooltip through the same arrow-key path as users."""
     plot = tab.locator("#" + chart + " .plot")
-    expect(plot.locator("svg path[stroke]").first).to_be_visible()
+    if len(labels) == 1:
+        # 单月只有离散点，不应画一段虚构的折线。
+        for i in range(len(expected[0])):
+            expect(plot.locator("svg circle").nth(i)).to_be_visible()
+    else:
+        expect(plot.locator("svg path[stroke]").first).to_be_visible()
     rows = plot.evaluate(
         """async (el,n) => {
       const key = k => el.dispatchEvent(new KeyboardEvent('keydown',{key:k}));
@@ -287,6 +308,15 @@ def check_predictions(tab, url):
     assert tab.locator("#energyBars strong").all_text_contents() == [
         f"{n:,}" for _, n, _ in distribution[:7]
     ]
+    tab.locator("#energyBars .bar", has_text="纯电动").click()
+    share = 100 * dist["sales"][dist["labels"].index("纯电动")] / sum(dist["sales"])
+    expect(tab.locator("#energyBars .ring b")).to_have_text(
+        f"{share:.2f}".rstrip("0").rstrip(".") + "%"
+    )
+    expect(tab.locator("#energyBars footer")).to_contain_text("纯电动")
+    btn(tab, "近一年").click()
+    vue_chart(tab, "monthlyChart", data["labels"][-12:], [[v] for _, v in monthly[-12:]])
+    btn(tab, "全部").click()
     print("PASS 独立核算 KPI、能源结构、127 个月销量和键盘、鼠标、触控查看")
     menu(tab, ANALYST)
     visit(tab, "forecast", "#vehicleInput")
@@ -345,6 +375,16 @@ def check_predictions(tab, url):
             continue
         check_metrics(result, values)
     check_points(tab, future, [r["forecast"] for r in latest["results"]])
+    for key in ("rmse", "mae", "rmse"):
+        btn(tab, key.upper()).click()
+        placed = sorted(
+            [r for r in latest["results"] if r["status"] == "成功" and r[key] is not None],
+            key=lambda r: r[key],
+        )
+        expect(tab.locator("#scoreRanking li span")).to_have_text([r["algorithm"] for r in placed])
+        expect(tab.locator("#scoreRanking li b")).to_have_text(
+            [f"{r[key]:,.3f}".rstrip("0").rstrip(".") for r in placed]
+        )
     for key in (
         "history_values",
         "forecast_labels",
@@ -499,7 +539,108 @@ def admin_pages(tab, shots):
     print("PASS 11 路由 × 1440 / 1024 / 768 / 390 px 无页面横向溢出")
 
 
-def run(tab, url, shots):
+def check_widths(tab, area):
+    for width in (1440, 1024, 768, 390):
+        tab.set_viewport_size({"width": width, "height": 900})
+        tab.evaluate(
+            "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+        )
+        assert tab.evaluate("""() => document.body.scrollWidth <= innerWidth &&
+            [...document.querySelectorAll('dialog[open]')].every(
+              d => d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().right <= innerWidth)"""), (
+            area,
+            width,
+        )
+    tab.set_viewport_size({"width": 1440, "height": 900})
+
+
+def guest_pages(tab, url, calls):
+    expect(tab.locator(".topbar")).to_contain_text("游客浏览")
+    expect(tab.locator("#marketScope")).to_contain_text("17,014 条")
+    expect(tab.locator("#marketScope")).to_contain_text("67.15%")
+    visit(tab, "analysis", "#topTable")
+    visit(tab, "quality", "#qualityGrid")
+    expect(tab.locator("#qualityGrid b")).to_have_text(["71,717", "67.15%", "23,556", "100%"])
+    expect(tab.locator("#qualityGrid")).to_contain_text("缺失 21 格")
+    expect(tab.locator("#qualityGrid")).to_contain_text("48,161 / 71,717")
+    tab.locator("#showUnclassified").click()
+    expect(tab.locator("#coverageBreakdown")).to_contain_text("记录月份早于已有证据")
+    expect(tab.locator("#coverageBreakdown")).to_contain_text("9,539")
+    expect(tab.locator(".legend", has_text="多种能源待核验")).to_contain_text("多种能源待核验")
+    expect(tab.locator(".legend", has_text="多种能源待核验")).to_contain_text("16,540")
+    expect(tab.locator("#coverageBreakdown")).to_contain_text("7,016")
+    expect(tab.locator("#issueRecords")).to_have_count(0)
+    tab.locator("#fromMonth").select_option("2026-10")
+    expect(tab.locator("#monthRange")).to_contain_text("629 条")
+    with (ROOT / "结果数据/分析用销量与能源依据.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as source:
+        october = [row for row in csv.DictReader(source) if row["年月"] == "2026-10"]
+    matched = sum(
+        row["能源类别"] not in {"未匹配", "多种能源/待核验", "未注明", ""} for row in october
+    )
+    vue_chart(tab, "coverageTrend", ["2026-10"], [[len(october), matched]])
+    expect(tab.locator("#qualityGrid")).to_contain_text("48,161 / 71,717")
+    tab.locator("#dataVersion").select_option("baseline")
+    expect(tab.locator("#qualityGrid b")).to_have_text(["68,641", "66.55%", "22,960", "100%"])
+    expect(tab.locator("#qualityGrid")).to_contain_text("缺失 20 格")
+    tab.locator("#dataVersion").select_option("extended")
+    expect(tab.locator("#qualityGrid")).to_contain_text("48,161 / 71,717")
+    assert set(calls) <= {
+        "/api/versions",
+        "/api/filters",
+        "/api/overview",
+        "/api/monthly",
+        "/api/top",
+        "/api/energy-distribution",
+        "/api/vehicles",
+        "/api/data-quality",
+    }, calls
+    tab.goto(url + "/web/#/users")
+    tab.locator("#continueGuest").wait_for()
+    check_widths(tab, "游客登录")
+    tab.locator("#continueGuest").click()
+    expect(tab.locator("dialog[open]")).to_have_count(0)
+    menu(tab, PUBLIC)
+    visit(tab, "", "#kpiTotal")
+    print("PASS 游客三页仅请求公开数据，两版覆盖率、四类汇总、月份筛选和取消登录")
+
+
+def issue_records(tab, admin):
+    visit(tab, "quality", "#qualityGrid")
+    tab.locator("#showUnclassified").click()
+    first = response(
+        tab, "/api/data-quality/issues", tab.locator("#issueRecords").click, auth=True
+    ).json()
+    assert first["total"] == 23556 and first["page"] == 1
+    expect(tab.locator("#issueRows > tr")).to_have_count(20)
+    second = response(tab, "/api/data-quality/issues", btn(tab, "下一页").click, auth=True).json()
+    assert second["page"] == 2 and second["items"][0] != first["items"][0]
+    tab.locator("#issueMonth").select_option("2026-10")
+    subset = response(tab, "/api/data-quality/issues", btn(tab, "查询记录").click, auth=True).json()
+    assert subset["page"] == 1 and 0 < subset["total"] <= 629
+    row = tab.locator("#issueRows > tr").first
+    expect(row).to_contain_text("2026-10")
+    expect(row).to_contain_text(subset["items"][0]["reason"])
+    check_widths(tab, "质量明细")
+    if admin:
+        vehicle = subset["items"][0]["vehicle"]
+        row.get_by_role("link", name="核对配置").click()
+        expect(tab.locator("#specFilter")).to_have_value(vehicle)
+        expect(tab.locator("#carSearch")).to_have_value(vehicle)
+    else:
+        expect(tab.locator("#issueRows a")).to_have_count(0)
+        tab.keyboard.press("Escape")
+        expect(tab.locator("#issueRecords")).to_be_focused()
+        tab.locator("#issueRecords").click()
+        expect(tab.locator("#issueMonth")).to_have_value("2026-10")
+        tab.keyboard.press("Escape")
+    print("PASS 质量明细翻页、月份与角色权限", "管理员" if admin else "分析员")
+
+
+def run(tab, url, shots, admin):
+    calls = []
+    tab.on("request", lambda r: calls.append(urlsplit(r.url).path) if "/api/" in r.url else None)
     initial = response(tab, "/api/overview", lambda: tab.goto(url + "/web/"), auth=False).json()
     menu(tab, PUBLIC)
     assert tab.request.get(url + "/api/forecast?vehicle=Model%20Y").status == 401
@@ -522,11 +663,11 @@ def run(tab, url, shots):
             auth=False,
         ).json()
         kpis(tab, ov)
-    print("PASS 访客双版本、切换能源与请求头")
-    admin = secrets.token_urlsafe(18)
+    print("PASS 游客双版本、切换能源与请求头")
+    guest_pages(tab, url, calls)
     analyst = secrets.token_urlsafe(18)
     viewer = secrets.token_urlsafe(18)
-    account(tab, "test_admin", admin)
+    account(tab, "test_admin", admin, register=False)
     menu(tab, ADMIN)
     logout(tab)
     account(tab, "test_analyst", analyst)
@@ -542,6 +683,8 @@ def run(tab, url, shots):
     logout(tab)
     account(tab, "test_analyst", analyst, register=False)
     menu(tab, ANALYST)
+    issue_records(tab, False)
+    visit(tab, "", "#kpiTotal")
     rid, md = check_predictions(tab, url)
     visit(tab, "reports", "button.title")
     btn(tab, "详情").click()
@@ -569,6 +712,7 @@ def run(tab, url, shots):
     btn(tab, "撤回发布").wait_for()
     btn(tab, "关闭").click()
     tab.locator("dialog").wait_for(state="detached")
+    issue_records(tab, True)
     admin_pages(tab, shots)
     logout(tab)
     account(tab, "test_viewer", viewer, register=False)
@@ -591,7 +735,7 @@ def run(tab, url, shots):
     visit(tab, "reports", "main h2 .tag")
     expect(tab.locator("main h2 .tag")).to_have_text("0 条")
     logout(tab)
-    print("PASS 访客、管理员、分析员、只读用户，保存快照、发布、下载、撤回及退出")
+    print("PASS 游客、管理员、分析员、查看者，保存快照、发布、下载、撤回及退出")
 
 
 def main():
@@ -603,7 +747,7 @@ def main():
         args.shots.mkdir(parents=True, exist_ok=True)
         if any(args.shots.iterdir()):
             raise SystemExit("截图目录必须为空")
-    with server() as url, sync_playwright() as playwright:
+    with server("test_admin") as (url, admin), sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=args.channel, headless=True)
         print(args.channel, browser.version)
         tab = browser.new_page(viewport={"width": 1440, "height": 900}, has_touch=True)
@@ -630,7 +774,7 @@ def main():
         )
         tab.on("dialog", lambda dialog: dialog.accept())
         try:
-            run(tab, url, args.shots)
+            run(tab, url, args.shots, admin)
             assert not errors, errors
             print("PASS 无未捕获异常、控制台报错或 HTTP 错误")
         except Exception:

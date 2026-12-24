@@ -12,7 +12,7 @@ from backend.core.config import RESEARCH_DIR
 from backend.core.database import db_conn
 from backend.domain.research import STAGES, _features, _scenario, score
 from backend.main import app
-from backend.services import research_collection
+from backend.services import auth_service, research_collection
 from backend.services import update_worker as update_center
 
 
@@ -21,10 +21,13 @@ def ok(response):
     return response.json()
 
 
-def login(name):
+def login(name, *, admin=False):
     client = TestClient(app, headers={"X-NEV-Version": "extended"})
     data = dict(username=name, password="TestPass123")
-    ok(client.post("/api/auth/register", json=data))
+    if admin:
+        auth_service.initialize_admin(**data)
+    else:
+        ok(client.post("/api/auth/register", json=data))
     auth = ok(client.post("/api/auth/login", json=data))
     client.headers.update({"Authorization": "Bearer " + auth["token"]})
     return client, auth["user"]
@@ -32,7 +35,7 @@ def login(name):
 
 @pytest.fixture
 def api(isolated_local_db):
-    return login("lab_admin")[0]
+    return login("lab_admin", admin=True)[0]
 
 
 def books(api):

@@ -68,6 +68,7 @@ def main() -> None:
         choices=(
             "start",
             "install",
+            "init-admin",
             "check",
             "health",
             "stop",

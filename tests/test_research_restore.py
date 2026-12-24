@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from backend.core import config
 from backend.db import migrator
 from backend.main import app
-from backend.services import research_assets, research_collection
+from backend.services import auth_service, research_assets, research_collection
 
 
 def _json(response):
@@ -44,7 +44,7 @@ def test_offline_research_snapshot_roundtrip(tmp_path, monkeypatch, seed_db):
     monkeypatch.setattr(socket.socket, "connect", block_network)
     api = TestClient(app, headers={"X-NEV-Version": "extended"})
     credentials = {"username": "restore_admin", "password": "test-session-only"}
-    assert _json(api.post("/api/auth/register", json=credentials))["role"] == "admin"
+    assert auth_service.initialize_admin(**credentials)["role"] == "admin"
     auth = _json(api.post("/api/auth/login", json=credentials))
     api.headers["Authorization"] = "Bearer " + auth["token"]
     by_id = {}

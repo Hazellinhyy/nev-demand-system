@@ -7,6 +7,7 @@ import { api, query } from '../api'
 import { fmt, pct, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
+import EnergyMix from '../components/EnergyMix.vue'
 import LineChart from '../components/LineChart.vue'
 
 defineOptions({ name: 'MarketView' })
@@ -19,7 +20,11 @@ interface Overview {
   maker_count: number
   start_month?: string
   month_count: number
-  energy_matched_ratio: number
+  scope_rows: number
+  all_sales_rows: number
+  all_energy_matched_rows: number
+  all_energy_match_rate: number | null
+  energy_matched_ratio: number | null
   source_digest: string
   version_digest: string
   version: string
@@ -79,21 +84,23 @@ function findVehicles() {
   return candidates.search(search.value)
 }
 const metrics = computed(() => data.value?.overview)
-const bars = computed(() => {
-  const d = data.value?.dist
-  if (!d) return []
-  const max = Math.max(1, ...d.sales)
-  return d.labels.map((label, i) => ({
-    label,
-    sales: d.sales[i],
-    count: d.vehicles[i],
-    ratio: (100 * d.sales[i]) / max,
-  }))
-})
+const period = ref(0)
+const periods = [
+  { value: 12, label: '近一年' },
+  { value: 36, label: '近三年' },
+  { value: 0, label: '全部' },
+]
+const leaderMax = computed(() => Math.max(1, ...(top.value?.items.map((row) => row.sales) || [])))
 const range = computed(() => {
   const rows = data.value?.monthly
   const labels = rows?.labels || []
-  const from = start.value ? labels.indexOf(start.value) : 0
+  let from = start.value ? labels.indexOf(start.value) : 0
+  if (period.value && labels.length) {
+    const cutoff = new Date(labels[labels.length - 1] + '-01T00:00:00Z')
+    cutoff.setUTCMonth(cutoff.getUTCMonth() - period.value + 1)
+    const boundary = cutoff.toISOString().slice(0, 7)
+    from = labels.findIndex((m) => m >= boundary)
+  }
   const to = end.value ? labels.indexOf(end.value) + 1 : labels.length
   const values = rows?.values.slice(from, to) || []
   return { labels: labels.slice(from, to), values, total: values.reduce((s, n) => s + n, 0) }
@@ -120,33 +127,61 @@ if (analysis) void findVehicles()
   <div class="stack">
     <Feedback :error="error" :loading="loading" :on-retry="refresh" />
     <template v-if="data && metrics">
-      <div v-if="!analysis" class="kpis">
-        <div class="kpi hero">
-          <small>样本累计销量 · 辆</small>
-          <strong id="kpiTotal">{{ fmt(metrics.total_sales) }}</strong>
-          <span>{{ metrics.start_month || '—' }} 至 {{ metrics.latest_month || '—' }}</span>
+      <section v-if="!analysis" class="market-hero" aria-label="当前筛选统计">
+        <div class="hero-stats">
+          <div class="hero-label">{{ energy }} <span></span> 样本累计销量</div>
+          <div class="amount">
+            <strong id="kpiTotal">{{ fmt(metrics.total_sales) }}</strong> 辆
+          </div>
+          <p>
+            {{ metrics.start_month || '暂无样本'
+            }}<template v-if="metrics.latest_month">
+              至 {{ metrics.latest_month }} · {{ metrics.month_count }} 个观测月</template
+            >
+          </p>
+          <dl>
+            <div>
+              <dt>末月销量 · 辆</dt>
+              <dd id="kpiLatest">{{ fmt(metrics.latest_sales) }}</dd>
+            </div>
+            <div>
+              <dt>车系数</dt>
+              <dd id="kpiVehicles">{{ fmt(metrics.vehicle_count) }}</dd>
+            </div>
+            <div>
+              <dt>厂商数</dt>
+              <dd id="kpiMakers">{{ fmt(metrics.maker_count) }}</dd>
+            </div>
+          </dl>
         </div>
-        <div class="kpi">
-          <small>末月销量 · 辆</small>
-          <strong id="kpiLatest">{{ fmt(metrics.latest_sales) }}</strong>
-          <span>{{ metrics.latest_month || '暂无样本' }}</span>
-        </div>
-        <div class="kpi">
-          <small>车系数</small>
-          <strong id="kpiVehicles">{{ fmt(metrics.vehicle_count) }}</strong>
-          <span>{{ energy }}</span>
-        </div>
-        <div class="kpi">
-          <small>厂商数</small>
-          <strong id="kpiMakers">{{ fmt(metrics.maker_count) }}</strong>
-          <span>覆盖 {{ metrics.month_count }} 个月</span>
-        </div>
+      </section>
+      <div id="marketScope">
+        <span
+          >当前筛选命中 <b>{{ fmt(metrics.scope_rows) }}</b> 条销量记录</span
+        >
+        <span
+          >全版能源识别覆盖率
+          <b>{{
+            metrics.all_energy_match_rate == null ? '暂无样本' : pct(metrics.all_energy_match_rate)
+          }}</b>（{{ fmt(metrics.all_energy_matched_rows) }} /
+          {{ fmt(metrics.all_sales_rows) }} 条）</span
+        >
+        <RouterLink class="push" to="/quality">查看数据质量 <ArrowUpRight :size="14" /></RouterLink>
       </div>
       <div class="market-plots">
         <section class="panel">
           <header class="section-head">
             <h2>月度销量走势</h2>
-            <span v-if="!analysis" class="tag">{{ metrics.month_count }} 个月</span>
+            <div v-if="!analysis" class="periods" role="group" aria-label="走势时间范围">
+              <button
+                v-for="choice in periods"
+                :key="choice.value"
+                :aria-pressed="period === choice.value"
+                @click="period = choice.value"
+              >
+                {{ choice.label }}
+              </button>
+            </div>
             <div v-else class="toolbar compact-controls">
               <select v-model="start" aria-label="起始月份">
                 <option value="">最早月份</option>
@@ -169,25 +204,7 @@ if (analysis) void findVehicles()
             <RouterLink v-if="!analysis" to="/analysis">分月分析 <ArrowUpRight :size="14" /></RouterLink>
           </div>
         </section>
-        <section class="panel" id="energyBars">
-          <header class="section-head">
-            <h2>能源结构</h2>
-            <small>全部能源 · 累计销量</small>
-          </header>
-          <div class="bars">
-            <div
-              class="bar"
-              v-for="item in bars.slice(0, analysis ? bars.length : 7)"
-              :key="item.label"
-              :title="item.label + ' · ' + fmt(item.count) + ' 个车系'"
-            >
-              <span>{{ item.label }}</span>
-              <div><b :style="{ width: item.ratio + '%' }"></b></div>
-              <strong>{{ fmt(item.sales) }}</strong>
-            </div>
-            <Feedback :empty="!bars.length" />
-          </div>
-        </section>
+        <EnergyMix :distribution="data.dist" :expanded="analysis" />
       </div>
       <section class="panel">
         <header class="section-head">
@@ -244,10 +261,16 @@ if (analysis) void findVehicles()
                 </td>
                 <td v-if="analysis">{{ v.price_range }}</td>
                 <td class="num">
-                  <b>{{ fmt(v.sales) }}</b>
+                  <div class="sales-bar">
+                    <i :style="{ width: (100 * v.sales) / leaderMax + '%' }"></i
+                    ><b>{{ fmt(v.sales) }}</b>
+                  </div>
                 </td>
                 <td v-if="session.analyst">
-                  <RouterLink :to="{ path: '/forecast', query: { vehicle: v.vehicle } }"
+                  <span v-if="v.ambiguous" class="muted"
+                    >同名车系 · 编号 {{ v.vehicle_id || '缺失' }}，请核对厂商和编号</span
+                  >
+                  <RouterLink v-else :to="{ path: '/forecast', query: { vehicle: v.vehicle } }"
                     >预测 <ChevronRight :size="14"
                   /></RouterLink>
                 </td>
@@ -315,7 +338,10 @@ if (analysis) void findVehicles()
                 <td>{{ v.latest_month }}</td>
                 <td>{{ fmt(v.latest_sales) }}</td>
                 <td v-if="session.analyst">
-                  <RouterLink :to="{ path: '/compare', query: { vehicle: v.vehicle } }"
+                  <span v-if="v.ambiguous" class="muted"
+                    >同名车系 · 编号 {{ v.vehicle_id || '缺失' }}，请核对厂商和编号</span
+                  >
+                  <RouterLink v-else :to="{ path: '/compare', query: { vehicle: v.vehicle } }"
                     >算法对比</RouterLink
                   >
                 </td>
@@ -329,7 +355,7 @@ if (analysis) void findVehicles()
           <h2>数据范围</h2>
           <RouterLink to="/quality">质量看板 <ArrowUpRight :size="14" /></RouterLink>
         </header>
-        <p>{{ metrics.version }} · 按当前能源筛选的匹配率 {{ pct(metrics.energy_matched_ratio) }}</p>
+        <p>{{ metrics.version }}</p>
         <p class="muted">
           销量原文件摘要 {{ metrics.source_digest }} · 版本摘要
           {{ metrics.version_digest?.slice(0, 12) || '—' }} · 参数版本
@@ -340,11 +366,11 @@ if (analysis) void findVehicles()
           ><RouterLink to="/compare">多模型对比</RouterLink
           ><RouterLink to="/research">教师数据与需求预测</RouterLink>
         </div>
-        <p v-else-if="session.user" class="notice">
-          当前账号为只读用户，可在<RouterLink to="/reports">报告中心</RouterLink>查阅已发布实验。
+        <p v-else-if="session.signedIn" class="notice">
+          当前账号为查看者，可在<RouterLink to="/reports">报告中心</RouterLink>查阅已发布实验。
         </p>
-        <p v-else class="muted">
-          访客可查看市场数据和质量信息。<button class="link" @click="session.authOpen = true">
+        <p v-else-if="!session.user" class="muted">
+          游客可查看市场数据和质量信息。<button class="link" @click="session.authOpen = true">
             登录</button
           >后可按角色使用预测工具及报告中心。
         </p>
@@ -354,45 +380,135 @@ if (analysis) void findVehicles()
 </template>
 
 <style scoped>
-.market-plots {
-  display: grid;
-  grid-template-columns: minmax(0, 1.8fr) minmax(315px, 1fr);
-  gap: 18px;
+.market-hero {
+  background: linear-gradient(108deg, #0d333c, #041c21 56%, #031517);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 18px;
+  color: white;
+  box-shadow: 0 4px 12px #0a323510;
 }
-.bar {
-  display: grid;
-  grid-template-columns: minmax(76px, auto) minmax(40px, 1fr) 85px;
+.market-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(66%, 860px);
+  background: url('../assets/market-ev.webp') center / cover no-repeat;
+  mask-image: linear-gradient(to right, transparent, #000 32%);
+  z-index: -2;
+}
+.hero-stats {
+  padding: 25px clamp(24px, 3vw, 46px);
+  width: 53%;
+}
+.hero-label {
+  display: flex;
   gap: 9px;
   align-items: center;
-  min-height: 38px;
-  font-size: 12px;
-}
-.bar span {
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  max-width: 130px;
-}
-.bar strong {
-  text-align: right;
+  letter-spacing: 0.045em;
+  color: #c8e6e5;
+  font-weight: 520;
   font-size: 13px;
+}
+.hero-label span {
+  height: 3px;
+  width: 3px;
+  border-radius: 50%;
+  background: #67dec8;
+}
+.amount {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: #cbedea;
+  font-size: 15px;
+}
+.amount strong {
   font-weight: 600;
+  letter-spacing: -0.05em;
+  font-size: clamp(36px, 3.3vw, 52px);
+  line-height: 1.26;
+  color: white;
+  margin: 4px 0;
 }
-.bar div,
-.bar b {
-  height: 7px;
+.hero-stats p {
+  font-size: 12px;
+  color: #acd0d0;
+}
+.hero-stats dl {
+  display: flex;
+  margin-top: 19px;
+  gap: clamp(14px, 2vw, 34px);
+}
+.hero-stats dl div + div {
+  border-left: 1px solid #ffffff30;
+  padding-left: clamp(14px, 2vw, 34px);
+}
+.hero-stats dt {
+  color: #afcbce;
+  margin: 0;
+}
+.hero-stats dd {
+  font-size: clamp(17px, 1.45vw, 23px);
+  font-weight: 580;
+  letter-spacing: -0.025em;
+}
+.market-plots {
+  display: grid;
+  grid-template-columns: minmax(0, 1.44fr) minmax(412px, 1fr);
+  gap: 18px;
+}
+#marketScope {
+  display: flex;
+  align-items: center;
+  gap: 5px 18px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 0 4px;
+}
+#marketScope b {
+  color: var(--ink);
+}
+#marketScope a {
+  font-weight: 550;
+}
+.periods {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: #f0f4f5;
+  border-radius: 8px;
+}
+.periods button {
+  min-height: 26px;
+  font-size: 12px;
+  padding: 3px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
   border-radius: 6px;
-  display: block;
-  background: #eaf0f8;
 }
-.bar b {
-  background: #3186c6;
+.periods button[aria-pressed='true'] {
+  box-shadow: 0 1px 4px #102c381c;
+  background: #fff;
+  color: var(--blue);
+  font-weight: 650;
 }
-.bar:nth-child(even) b {
-  background: #118d7f;
+.sales-bar {
+  position: relative;
+  isolation: isolate;
+  padding: 3px 7px;
+  min-width: 90px;
 }
-.bars {
-  margin-top: 15px;
+.sales-bar i {
+  position: absolute;
+  right: 0;
+  inset-block: 0;
+  z-index: -1;
+  background: #e2f5f0;
+  border-radius: 4px;
 }
 .rank {
   display: inline-grid;
@@ -403,24 +519,91 @@ if (analysis) void findVehicles()
   color: #607088;
 }
 .rank.high {
-  background: #e5f0ff;
-  color: #1c56bf;
+  background: #dcf4ee;
+  color: #086b62;
   font-weight: 650;
 }
 .makers {
   margin-top: 16px;
 }
-@media (max-width: 1080px) {
+@media (max-width: 1150px) and (min-width: 1001px), (max-width: 900px) {
   .market-plots {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 420px) {
-  .bar {
-    grid-template-columns: 1fr 30% 79px;
+@media (max-width: 810px) {
+  .market-hero::before {
+    background-size: contain;
+    background-position: right top;
+    width: 65%;
+    aspect-ratio: 3;
+    mask-image:
+      linear-gradient(to right, transparent, #000 30%), linear-gradient(to bottom, #000 82%, transparent);
+    mask-composite: intersect;
   }
-  .bar span {
-    max-width: 94px;
+  .hero-stats {
+    width: 100%;
+    padding: 18px 20px;
+  }
+  .hero-stats dl {
+    margin-top: 22px;
+  }
+}
+@media (max-width: 620px) {
+  .market-hero::before {
+    width: 75%;
+    top: 2px;
+    right: -8%;
+    mask-image:
+      linear-gradient(to right, transparent, #000 37%),
+      linear-gradient(to bottom, transparent, #000 10%, #000 82%, transparent);
+    mask-composite: intersect;
+  }
+  .hero-label {
+    font-size: 11px;
+    gap: 5px;
+    max-width: 52%;
+    letter-spacing: 0;
+  }
+  .amount {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .amount strong {
+    font-size: clamp(23px, 6vw, 32px);
+    margin: 9px 0;
+  }
+  .hero-stats {
+    padding: 16px;
+  }
+  .hero-stats p {
+    font-size: 11px;
+    max-width: 50%;
+  }
+  .hero-stats dl {
+    border-top: 1px solid #ffffff25;
+    padding-top: 10px;
+    margin-top: 12px;
+    gap: 0;
+  }
+  .hero-stats dl div {
+    flex: 1;
+  }
+  .hero-stats dl div:first-child {
+    flex: 1.4;
+  }
+  .hero-stats dl div + div {
+    padding-left: 14px;
+    border-left: none;
+  }
+  #marketScope {
+    font-size: 12px;
+  }
+  #marketScope a {
+    margin-left: 0;
+  }
+  .periods button {
+    padding-inline: 7px;
   }
 }
 </style>

@@ -66,12 +66,21 @@ def revoke_session_token(token: str) -> None:
         )
 
 
+def session_identity(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "role": row["role"],
+        "must_change_password": bool(row["must_change_password"]),
+    }
+
+
 def resolve_session_user(token: str) -> dict:
     """根据 Bearer Token 查询并校验会话有效期与账号状态。"""
     th = token_digest(token)
     with db_conn() as conn:
         row = conn.execute(
-            "SELECT u.id,u.username,u.role,u.is_active,s.expires_at "
+            "SELECT u.id,u.username,u.role,u.is_active,u.must_change_password,s.expires_at "
             "FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
             (th,),
         ).fetchone()
@@ -79,4 +88,4 @@ def resolve_session_user(token: str) -> dict:
         raise HTTPException(401, "登录已过期，请重新登录")
     if not row["is_active"]:
         raise HTTPException(403, "账号已被管理员停用")
-    return {"id": row["id"], "username": row["username"], "role": row["role"]}
+    return session_identity(row)

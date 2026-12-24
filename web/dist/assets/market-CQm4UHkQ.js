@@ -1,1 +1,0 @@
-import{q as s,b as o}from"./index-Bd-PF1dG.js";function c(a){const{load:u,...r}=o();let t="";function i(n=""){const e="/api/vehicles"+s({energy_type:a,q:n.trim(),limit:120});if(!(r.loading.value&&t===e))return t=e,u(e)}return{...r,search:i}}export{c as u};

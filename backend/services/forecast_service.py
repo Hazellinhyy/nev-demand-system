@@ -10,14 +10,13 @@ from ..domain.forecasting import (
     compute_time_scope,
     extract_last_contiguous_series,
 )
-from ..domain.teacher_schema import key
 from .market_service import (
     MarketSnapshot,
     current_snapshot,
     filtered_sales,
     month_text,
     query_name,
-    vehicle_code,
+    vehicle_identity,
 )
 
 
@@ -29,8 +28,8 @@ def _vehicle_rows(
     if d.empty:
         raise HTTPException(404, "没有找到该车型在当前能源类型筛选下的销量记录")
     # 车系请求没有厂商和编号参数。身份不唯一时拒绝合计，禁止将不同车系拼接为连续序列。
-    codes = set(d.vehicle_id.map(vehicle_code)) - {""}
-    if d.month.duplicated().any() or d.maker.map(key).nunique() > 1 or len(codes) > 1:
+    ambiguous, _ = vehicle_identity(d)
+    if ambiguous:
         raise HTTPException(
             409, "同名车系存在多条月记录、不同厂商或不同编号，请核验数据或调整筛选范围。"
         )

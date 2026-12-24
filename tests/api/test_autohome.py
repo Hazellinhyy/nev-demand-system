@@ -48,7 +48,7 @@ def test_autohome_history_and_price_semantics():
 
 
 def test_autohome_permissions_and_input(client, register_login):
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
     _, viewer = register_login()
     for path in ["/search", "/pages/1", "/export"]:
         assert client.get(AH + path, headers=viewer).status_code == 403
@@ -70,7 +70,7 @@ def test_auto_export_same_header(client, register_login):
 
     from backend.domain.param_data import HEAD, read_clean
 
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
     d = client.get("/api/update-center/summary", headers=admin).json()["parameters"]
     assert (d["checked"], d["rows"], d["active"], d["issues"]) == (
         1462,

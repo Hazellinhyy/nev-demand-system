@@ -12,7 +12,7 @@ interface Series {
 const props = withDefaults(defineProps<{ labels: string[]; series: Series[]; unit?: string }>(), {
   unit: '辆',
 })
-const palette = ['#2061da', '#06836b', '#d57614', '#884ec7', '#e04960', '#0787b2']
+const palette = ['#0b877e', '#416ac0', '#ce7416', '#8c59b9', '#cd4d68', '#0881ab']
 const fills = useId()
 const host = ref<HTMLDivElement>()
 const width = ref(560)
@@ -123,7 +123,7 @@ function move(delta: number) {
         <svg width="100%" height="238" aria-hidden="true">
           <defs>
             <linearGradient :id="fills" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" :stop-color="colors[0]" stop-opacity=".19" />
+              <stop offset="0%" :stop-color="colors[0]" stop-opacity=".25" />
               <stop offset="100%" :stop-color="colors[0]" stop-opacity=".01" />
             </linearGradient>
           </defs>
@@ -133,7 +133,7 @@ function move(delta: number) {
               :y1="y(n)"
               :x2="width - right + 8"
               :y2="y(n)"
-              stroke="#e0e8f2"
+              stroke="#dce7e9"
               stroke-dasharray="4 4"
             />
             <text :x="left - 8" :y="y(n) + 4" text-anchor="end">{{ axis(n) }}</text>
@@ -150,7 +150,7 @@ function move(delta: number) {
                 :d="seg.d"
                 fill="none"
                 :stroke="colors[i]"
-                stroke-width="2.4"
+                stroke-width="2.15"
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 :stroke-dasharray="series[i].dash ? '6 4' : undefined"
@@ -242,11 +242,11 @@ i {
 }
 text {
   font-size: 11px;
-  fill: #657994;
+  fill: #607580;
   font-variant-numeric: tabular-nums;
 }
 .tip {
-  background: #132d46f5;
+  background: #0e323bf5;
   position: absolute;
   top: 14px;
   color: #fff;

@@ -4,7 +4,20 @@ import argparse
 import secrets
 from urllib.parse import urlsplit
 
-from browser_vue import VIEWER, account, btn, downloaded, menu, server, visit
+from browser_vue import (
+    ADMIN,
+    ANALYST,
+    PUBLIC,
+    VIEWER,
+    account,
+    btn,
+    check_widths,
+    downloaded,
+    logout,
+    menu,
+    server,
+    visit,
+)
 from playwright.sync_api import expect, sync_playwright
 
 # Let the server finish a real request but pause its delivery to this page.
@@ -147,11 +160,11 @@ def task_controls(tab, baseline):
         tab.unroute(prefix, dispatch)
 
 
-def run(tab, url):
+def run(tab, url, admin):
     tab.add_init_script(GATE)
     tab.goto(url + "/")
     tab.locator("#kpiTotal").wait_for()
-    account(tab, "race_admin", secrets.token_urlsafe(18))
+    account(tab, "race_admin", admin, register=False)
     # Enter the admin page directly. The summary already carries both versions.
     tab.goto(url + "/web/#/updates")
     tab.locator("#saveScheduleBtn").wait_for()
@@ -258,7 +271,9 @@ def role_while_audit_pending(tab, url):
     assert tab.request.post(url + "/api/auth/register", data=other).ok
     hold(tab, "/api/admin/audit-logs")
     visit(tab, "users", "tbody tr")
+    tab.locator("#auditTab").click()
     tab.wait_for_function("() => !!window.resume")
+    tab.locator("#usersTab").click()
     role = tab.get_by_label("race_viewer 的角色")
     expect(role).to_have_value("viewer")
     role.select_option("analyst")
@@ -288,31 +303,95 @@ def rerun_and_leave(tab):
     tab.wait_for_load_state("networkidle")
     expect(tab.locator("#qualityGrid")).to_be_visible()
     assert count(tab, "/api/forecast-runs") == 0
+    stale_quality_page(tab)
     quality_display(tab, quality.value.json())
+
+
+def stale_quality_page(tab):
+    # 用另一个真实发布版本处理下一页查询，复现摘要和明细跨版本的冲突。
+    endpoint = "**/api/data-quality/issues?*"
+    tab.locator("#issueRecords").click()
+    expect(tab.locator("#issueRows > tr")).to_have_count(20)
+
+    def other_version(route):
+        route.continue_(headers={**route.request.headers, "x-nev-version": "baseline"})
+
+    tab.route(endpoint, other_version, times=1)
+    with (
+        tab.expect_response("**/api/data-quality") as summary,
+        tab.expect_response(endpoint) as conflict,
+    ):
+        btn(tab, "下一页").click()
+    assert conflict.value.status == 409
+    assert summary.value.ok and summary.value.json()["provenance"]["active_version"] == "extended"
+    expect(tab.locator("#issueRows")).to_have_count(0)
+    expect(tab.locator("main")).to_contain_text("数据版本已变化")
+    with tab.expect_response(endpoint) as result:
+        tab.locator("#issueRecords").click()
+    assert (
+        result.value.json()["page"] == 1
+        and result.value.json()["version_digest"]
+        == summary.value.json()["provenance"]["version_digest"]
+    )
+    expect(tab.locator("#issueRows > tr")).to_have_count(20)
+    tab.keyboard.press("Escape")
+    print("PASS 明细摘要冲突后自动重读并从第一页核对")
 
 
 def quality_display(tab, payload):
     diff = payload["version_diff"]
+    for group in ("historyScope", "sourceScope"):
+        tab.locator(f"#{group} summary").click()
     expect(tab.locator("main")).to_contain_text(diff["historical_scope"])
     expect(tab.locator("main")).to_contain_text(payload["provenance"]["version_digest"])
     expect(tab.locator("main")).to_contain_text(
-        f"内容修订 {diff['revised_rows']} 行，仅排名变化 {diff['rank_changed_rows']} 行"
+        f"内容修订 {diff['revised_rows']:,} 行，仅排名变化 {diff['rank_changed_rows']:,} 行"
     )
     expect(tab.locator("main")).to_contain_text(
         f"{diff['may_2026_reconciled_rows']} 行 · {diff['may_2026_reconciled_cells']} 格"
     )
 
+    hold(tab, "/api/data-quality")
+    tab.locator("#dataVersion").select_option("baseline")
+    tab.wait_for_function("() => !!window.resume")
+    tab.locator("#dataVersion").select_option("extended")
+    expect(tab.locator("#qualityGrid")).to_contain_text("48,161 / 71,717")
+    release(tab)
+    tab.wait_for_load_state("networkidle")
+    expect(tab.locator("#qualityGrid")).to_contain_text("48,161 / 71,717")
+
     def empty_quality(route):
+        coverage = {k: 0 for k in payload["coverage"] if k.endswith("_rows")}
+        fields = {k: 0 for k in payload["field_quality"] if k.endswith(("_cells", "_rows"))}
         route.fulfill(
             json={
                 **payload,
                 "spec_validation_pass_rate": None,
                 "sales_rows": 0,
+                "energy_matched_rows": 0,
                 "energy_match_rate": None,
                 "completeness_rate": None,
                 "sales_start": None,
                 "sales_end": None,
                 "sales_months": 0,
+                "coverage": {
+                    **coverage,
+                    "monthly": [],
+                    "top_vehicles": [],
+                    "match_rate": None,
+                    "missing_months": [],
+                    "reasons": [],
+                },
+                "live_validation": {
+                    **payload["live_validation"],
+                    "pass_rate": None,
+                    "active_spec_count": 0,
+                    "issue_spec_count": 0,
+                    "evaluated_spec_count": 0,
+                },
+                "field_quality": {**fields, "completeness_rate": None, "missing_by_field": {}},
+                "history": {"applicable": False, "may_checked_rows": None},
+                "provenance": {**payload["provenance"], "active_version": "baseline"},
                 "version_diff": {
                     **diff,
                     "historical_scope": "当前工作簿不适用教师原件的固定核验清单。",
@@ -326,10 +405,13 @@ def quality_display(tab, payload):
 
     tab.route("**/api/data-quality", empty_quality, times=1)
     tab.locator("#dataVersion").select_option("baseline")
-    expect(tab.locator("main")).to_contain_text("未评估")
-    expect(tab.locator("main")).to_contain_text("— 行 · — 格")
-    expect(tab.locator("#qualityGrid b")).to_have_text(["0", f"{payload['spec_rows']:,}", "—", "—"])
-    print("PASS 真实质量摘要及固定缺样本响应下的空值显示")
+    expect(tab.locator("#liveValidation")).to_contain_text("未评估")
+    expect(tab.locator("#historyScope")).to_contain_text("不适用")
+    expect(tab.locator("#qualityGrid b")).to_have_text(["0", "暂无样本", "0", "暂无样本"])
+    tab.locator("#sourceScope summary").click()
+    expect(tab.locator("#sourceScope")).to_contain_text(f"{payload['spec_rows']:,} 款")
+    expect(tab.locator("main")).not_to_contain_text("NaN")
+    print("PASS 真实质量摘要、迟到响应、固定缺样本响应下的空值与不适用显示")
 
 
 def cancelled_export(tab):
@@ -392,11 +474,212 @@ def session_switch(tab, url, other):
     print("PASS 审计加载不覆盖角色编辑、离页重跑不抢回焦点、跨标签注销不清除新会话")
 
 
+def create_account(tab, name, initial):
+    visit(tab, "users", "#userSummary")
+    counters = tab.locator("#userSummary b")
+    before = [int(n) for n in counters.all_text_contents()]
+    tab.locator("#createUserBtn").click()
+    tab.locator("#createUsername").fill(name)
+    tab.locator("#createRole").select_option("analyst")
+    tab.locator("#createPassword").fill(initial)
+    check_widths(tab, "创建用户")
+    tab.set_viewport_size({"width": 390, "height": 900})
+    btn(tab, "取消").click(trial=True)
+    with tab.expect_response("**/api/admin/users") as created:
+        tab.locator("#submitUser").click()
+    result = created.value.json()
+    assert created.value.ok and result["must_change_password"] and result["role"] == "analyst"
+    assert result["username"] == name and result["last_login_at"] is None
+    assert initial not in created.value.text()
+    expect(counters).to_have_text(
+        [str(before[0] + 1), str(before[1] + 1), str(before[2]), str(before[3])]
+    )
+    expect(tab.locator(".identity b")).to_have_text("race_admin")
+    tab.locator("#userFilter").fill(name)
+    tab.locator("#roleFilter").select_option("analyst")
+    tab.locator("#statusFilter").select_option("true")
+    rows = tab.locator("#userRows tr")
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text(name)
+    expect(rows).to_contain_text("待改密")
+    expect(rows).to_contain_text("暂无记录")
+    check_widths(tab, "用户管理长用户名")
+    return result["id"]
+
+
+def sign_in_at_prompt(tab, name, password):
+    tab.locator("#authUsername").fill(name)
+    tab.locator("#authPassword").fill(password)
+    with tab.expect_response("**/api/auth/login") as signed:
+        tab.locator("#authSubmitBtn").click()
+    assert signed.value.ok
+    expect(tab.locator(".identity b")).to_have_text(name)
+
+
+def first_login(tab, url, name, initial, password):
+    tab.goto(url + "/web/#/forecast?vehicle=Model%20Y")
+    expect(tab.locator("#authSubmitBtn")).to_be_visible()
+    check_widths(tab, "受限入口登录")
+    sign_in_at_prompt(tab, name, initial)
+    expect(tab.locator("dialog")).to_contain_text("修改初始密码")
+    menu(tab, PUBLIC)
+    expect(tab.locator("#vehicleInput")).to_have_count(0)
+    tab.locator("#currentPassword").fill(initial)
+    tab.locator("#newPassword").fill(password)
+    tab.locator("#confirmPassword").fill(password)
+    check_widths(tab, "首次登录改密")
+    tab.set_viewport_size({"width": 390, "height": 900})
+    btn(tab, "取消").click(trial=True)
+    with tab.expect_response("**/api/auth/change-password") as changed:
+        tab.locator("#changePasswordSubmit").click()
+    assert changed.value.ok and changed.value.json()["logged_out"]
+    expect(tab.locator("dialog")).to_contain_text("请用新密码重新登录")
+    assert tab.evaluate("localStorage.getItem('nev_auth_token')") is None
+    sign_in_at_prompt(tab, name, password)
+    expect(tab.locator("#vehicleInput")).to_have_value("Model Y")
+    menu(tab, ANALYST)
+    check_widths(tab, "重新登录后恢复车系与角色")
+    print("PASS 两个独立浏览器环境，管理员创建账号、首登改密与受限目标恢复")
+
+
+def change_access(tab, target, name, uid):
+    # A confirmation that was cancelled must not update the account or the audit log.
+    tab.locator("#roleFilter").select_option("")
+    tab.locator("#statusFilter").select_option("")
+    row = tab.locator("#userRows tr", has_text=name)
+    expect(row.locator("time")).to_have_count(2)
+    expect(row).not_to_contain_text("待改密")
+    role = tab.get_by_label(name + " 的角色")
+    role.select_option("viewer")
+    prompts = []
+
+    def confirm(dialog):
+        prompts.append(dialog.message)
+        if len(prompts) == 1:
+            dialog.dismiss()
+        else:
+            dialog.accept()
+
+    tab.on("dialog", confirm)
+    btn(row, "保存角色").click()
+    expect(btn(row, "保存角色")).to_be_enabled()
+
+    def change(action, field, value):
+        with tab.expect_response(f"**/api/admin/users/{uid}") as response:
+            btn(row, action).click()
+        assert response.value.ok and response.value.json()[field] == value
+        expect(btn(row, "详情")).to_be_enabled()
+
+    change("保存角色", "role", "viewer")
+    assert prompts[0] == prompts[1] and name in prompts[0] and "分析员 → 查看者" in prompts[0]
+    expect(role).to_have_value("viewer")
+    with target.expect_response("**/api/forecast?*") as forbidden:
+        target.locator("#forecastBtn").click()
+    assert forbidden.value.status == 403
+    expect(target.locator(".identity small")).to_have_text("查看者")
+    expect(target.locator("#kpiTotal")).to_be_visible()
+    expect(target.locator("#vehicleInput")).to_have_count(0)
+    menu(target, VIEWER)
+    target.reload()
+    visit(target, "reports", "main h2 .tag")
+    change("停用", "is_active", False)
+    expect(btn(row, "启用")).to_be_visible()
+    with target.expect_response("**/api/forecast-runs?*") as expired:
+        btn(target, "筛选").click()
+    assert expired.value.status == 401
+    expect(target.locator("#authSubmitBtn")).to_be_visible()
+    expect(target.locator("#kpiTotal")).to_be_visible()
+    menu(target, PUBLIC)
+    change("启用", "is_active", True)
+    expect(btn(row, "停用")).to_be_visible()
+    expect(target.locator("#authSubmitBtn")).to_be_visible()
+    assert len(prompts) == 4 and all(name in message for message in prompts)
+    print("PASS 取消编辑、降级、会话失效与恢复后仍需登录")
+
+
+def check_audits(tab, name):
+    btn(tab.locator("#userRows tr", has_text=name), "详情").click()
+    recent = tab.locator("#recentAuditRows")
+    for label in ("创建用户", "本人修改密码", "修改角色", "停用账号", "恢复账号"):
+        expect(recent).to_contain_text(label)
+    check_widths(tab, "用户详情及近期审计")
+    btn(tab, "关闭").click()
+    tab.locator("#auditTab").click()
+    tab.locator("#auditActor").fill("race_admin")
+    tab.locator("#auditTarget").fill(name)
+    tab.locator("#auditAction").select_option("user.role")
+    tab.locator("#auditResult").select_option("success")
+    matches = tab.locator("#auditRows tr")
+    expect(matches).to_have_count(1)
+    expect(matches).to_contain_text("角色由分析员改为查看者")
+    expect(matches.locator("td").nth(1)).to_have_text("race_admin")
+    expect(matches.locator("td").nth(3)).to_contain_text(name)
+    check_widths(tab, "审计筛选")
+    print("PASS 详情按目标显示近期记录，审计按操作者、目标、事件及结果查询")
+
+
+def account_lifecycle(browser, url, admin):
+    operator = browser.new_context()
+    member = browser.new_context()
+    tab = operator.new_page()
+    target = member.new_page()
+    errors = []
+    for page in (tab, target):
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on(
+            "response",
+            lambda r: errors.append((r.status, urlsplit(r.url).path)) if r.status >= 400 else None,
+        )
+        page.on(
+            "console",
+            lambda msg: (
+                errors.append(msg.text)
+                if msg.type == "error"
+                and not any(
+                    status in msg.text for status in ("401 (Unauthorized)", "403 (Forbidden)")
+                )
+                else None
+            ),
+        )
+    name = "managed_" + secrets.token_hex(8)
+    initial, password = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
+    try:
+        tab.goto(url + "/")
+        account(tab, "race_admin", admin, register=False)
+        menu(tab, ADMIN)
+        uid = create_account(tab, name, initial)
+        first_login(target, url, name, initial, password)
+        change_access(tab, target, name, uid)
+        check_audits(tab, name)
+        target.locator("#continueGuest").click()
+        target.goto(url + "/web/#/users")
+        sign_in_at_prompt(target, name, password)
+        expect(target.locator(".toast.error")).to_contain_text("需要管理员权限")
+        expect(target.locator("#userRows")).to_have_count(0)
+        menu(target, VIEWER)
+        target.reload()
+        visit(target, "reports", "main h2 .tag")
+        visit(target, "quality", "#qualityGrid")
+        visit(target, "reports", "main h2 .tag")
+        logout(target)
+        target.go_back()
+        expect(target.locator("#qualityGrid")).to_be_visible()
+        target.go_back()
+        expect(target.locator("#authSubmitBtn")).to_be_visible()
+        expect(target.locator("main h2 .tag,button.title,#userRows")).to_have_count(0)
+        menu(target, PUBLIC)
+        assert errors == [(403, "/api/forecast"), (401, "/api/forecast-runs")], errors
+        print("PASS 权限不足提示、退出后后退不显示原有私有内容，四种屏宽均可操作")
+    finally:
+        member.close()
+        operator.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", choices=["chrome", "msedge", "chromium"], default="chrome")
     args = parser.parse_args()
-    with server() as url, sync_playwright() as playwright:
+    with server("race_admin") as (url, admin), sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=args.channel, headless=True)
         context = browser.new_context(viewport={"width": 1440, "height": 900})
         tab = context.new_page()
@@ -408,7 +691,9 @@ def main():
             "console",
             lambda m: (
                 errors.append(m.text)
-                if m.type == "error" and "401 (Unauthorized)" not in m.text
+                if m.type == "error"
+                and "401 (Unauthorized)" not in m.text
+                and "409 (Conflict)" not in m.text
                 else None
             ),
         )
@@ -417,8 +702,10 @@ def main():
             "response",
             lambda r: errors.append((r.status, urlsplit(r.url).path)) if r.status >= 400 else None,
         )
-        run(tab, url)
-        assert errors == [(401, "/api/forecast-runs")], errors
+        run(tab, url, admin)
+        assert errors == [(409, "/api/data-quality/issues"), (401, "/api/forecast-runs")], errors
+        context.close()
+        account_lifecycle(browser, url, admin)
         browser.close()
 
 

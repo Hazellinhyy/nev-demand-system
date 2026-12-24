@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { download, query } from '../api'
 import { dateTime, fmt, useAction, useLoad } from '../api/view'
 import type { CatalogEntry, SpecDetail, SpecPage, UpdateSummary } from '../api/updates'
@@ -44,9 +45,16 @@ function exportTable(scope: string, filename: string, idx?: number) {
     download(base + '/export' + query({ scope, idx }), filename + '.csv', signal),
   )
 }
+const route = useRoute()
 watch(
-  () => props.revision,
-  () => refresh(),
+  [() => props.revision, () => route.query.q],
+  ([, filter], previous) => {
+    if (filter !== previous?.[1]) {
+      keyword.value = name.value = typeof filter === 'string' ? filter.trim().slice(0, 60) : ''
+      page.value = 1
+    }
+    void refresh()
+  },
   { immediate: true },
 )
 
@@ -62,6 +70,9 @@ function closeDetails() {
       <h2>在售车系与配置</h2>
       <RouterLink to="/history">历史年款核验 →</RouterLink>
     </header>
+    <p v-if="route.query.q && name === route.query.q" id="qualityFilter" class="notice">
+      正在核对「{{ name }}」的配置快照。请结合厂商、编号和上市月确认依据。仅查询本地记录，未发起采集。
+    </p>
     <dl class="facts">
       <div>
         <dt>车系目录 / 已核验</dt>

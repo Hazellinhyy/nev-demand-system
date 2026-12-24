@@ -1,19 +1,20 @@
 # API 兼容性与权限清单
 
-接口清单覆盖 58 个业务路径、60 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
+接口清单覆盖 60 个业务路径、63 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
 
 ## 访问范围
 
-| 表中权限 | 访客 | viewer 只读用户 | analyst 分析员 | admin 管理员 | 操作数 |
+| 表中权限 | 游客 | viewer 查看者 | analyst 分析员 | admin 管理员 | 操作数 |
 |---|---|---|---|---|---:|
 | 公开 | 可用 | 可用 | 可用 | 可用 | 12 |
-| 登录 | — | 可用 | 可用 | 可用 | 6 |
-| 分析 | — | — | 可用 | 可用 | 12 |
-| 管理 | — | — | — | 可用 | 30 |
+| 登录 | — | 可用 | 可用 | 可用 | 7 |
+| 分析 | — | — | 可用 | 可用 | 13 |
+| 管理 | — | — | — | 可用 | 31 |
 
-- 受保护请求携带 `Authorization: Bearer <token>`，登录会话有效期 12 小时。文件下载也要带凭据。令牌缺失或过期通常返回 `401`，角色不足或账号停用返回 `403`。
+- 游客表示未登录，不建立账号。下表的登录、分析、管理权限适用于已完成首次改密的用户。管理员创建的账号在首次改密前只能访问公开接口、查看本人身份和修改本人密码。
+- 受保护请求携带 `Authorization: Bearer <token>`，登录会话有效期 12 小时。文件下载也要带凭据。令牌缺失、过期或已失效通常返回 `401`。角色不足、尚未完成强制改密时访问业务接口、停用账号登录均返回 `403`。
 - 涉及当前市场数据的请求可带 `X-NEV-Version: extended` 选择自动更新版，缺省或其他值使用 `baseline`。截止月份取 `/api/versions` 当前响应。研究补证版本用独立的 `release_id`。历史实验按保存时的数据读取。
-- 报告列表、详情和下载共用可见范围。只读用户仅能访问已发布记录，分析员仅能访问自己的记录，管理员可访问全部。列表在权限过滤后统计和分页。撤回后只读用户不能再获取该记录。数据集的分析员可见范围为本人上传或已审核通过的档案。
+- 报告列表、详情和下载共用可见范围。查看者仅能访问已发布记录，分析员仅能访问自己的记录，管理员可访问全部。列表在权限过滤后统计和分页。撤回后查看者不能再获取该记录。数据集的分析员可见范围为本人上传或已审核通过的档案。
 - 表中 `{...}` 为路径变量，其余输入默认为查询参数，标明 JSON 时为请求体。默认响应为 JSON。错误原因通常在 `detail` 中。常见状态含业务参数错误 `400`、记录不存在或报告不可见 `404`、数据变化或运行冲突 `409`、参数校验失败 `422`。
 
 ## 页面及静态入口
@@ -37,24 +38,37 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/health` | 公开 | 无 | `status, sales_rows, spec_rows, months` | 运行检查、接口测试 |
 | `GET` | `/api/versions` | 公开 | 无 | `baseline, extended, approved_specs, spec_revision` | 全局会话与筛选 |
 | `GET` | `/api/filters` | 公开 | 无 | `energy_types, makers, months` | 全局会话与筛选 |
-| `GET` | `/api/overview` | 公开 | 可选 `energy_type` | `total_sales, vehicle_count, maker_count, latest_month, latest_sales, matched_rows, match_rate, start_month, end_month` | 市场总览、市场分析 |
+| `GET` | `/api/overview` | 公开 | 可选 `energy_type` | `total_sales, vehicle_count, maker_count, latest_month, latest_sales, start_month, end_month, scope_rows, matched_rows, match_rate, energy_matched_ratio, all_sales_rows, all_energy_matched_rows, all_energy_match_rate, version_digest` | 市场总览、市场分析 |
 | `GET` | `/api/monthly` | 公开 | 可选 `energy_type` | `labels, values` | 市场总览、市场分析 |
-| `GET` | `/api/top` | 公开 | 可选 `month, energy_type`，`limit=10`，范围 1–50 | `month, items`，每项含 `vehicle, maker, sales, energy_type, price_range` | 市场总览、市场分析 |
-| `GET` | `/api/vehicles` | 公开 | 可选 `q, energy_type`，`limit=100`，范围 1–500 | `items` 含 `vehicle, maker, energy_type, total_sales, latest_month, latest_sales` | 市场分析、销量预测、多模型对比 |
+| `GET` | `/api/top` | 公开 | 可选 `month, energy_type`，`limit=10`，范围 1–50 | `month, items`，每项含 `vehicle, maker, sales, energy_type, price_range, ambiguous` | 市场总览、市场分析 |
+| `GET` | `/api/vehicles` | 公开 | 可选 `q, energy_type`，`limit=100`，范围 1–500 | `items` 含 `vehicle, maker, energy_type, total_sales, latest_month, latest_sales, ambiguous` | 市场分析、销量预测、多模型对比 |
 | `GET` | `/api/energy-distribution` | 公开 | 无 | `labels, sales, vehicles` | 市场总览、市场分析 |
-| `GET` | `/api/data-quality` | 公开 | 无 | `sales_rows, sales_start, sales_end, spec_rows, energy_match_rate, duplicate_keys, completeness_rate, warnings, version_diff, provenance, metric_definitions` | 数据质量 |
+| `GET` | `/api/data-quality` | 公开 | 无 | `sales_rows, sales_start, sales_end, spec_rows, energy_match_rate, duplicate_keys, completeness_rate, warnings, coverage, field_quality, ingestion, live_validation, history, version_diff, provenance, metric_definitions, read_at, last_update_at, last_update_failed` | 数据质量 |
+| `GET` | `/api/data-quality/issues` | 分析 | 必填 `version_digest`，可选 `kind, month, maker, q, page, page_size` | `version_key, version_digest, kind, month, maker, q, total, page, page_size, items`。含原因、依据、能源归类与缺失字段，多排名组含 `members` | 数据质量 |
+
+`scope_rows` 是筛选命中的销量记录数。`matched_rows, match_rate, energy_matched_ratio` 继续按筛选结果计算。`all_energy_match_rate` 为全版已识别行数除以全版销量行数再乘 100，与质量页 `energy_match_rate` 在同一版本摘要下相等。百分比无分母时为 `null`。输入、发布表和当前库统计详见[数据资产说明](数据资产管理说明.md)。排行榜或搜索结果的 `ambiguous=true` 表示仅凭车系名无法唯一定位，预测和对比保持 `409` 保护。
+
+明细使用质量汇总中 `provenance.version_digest` 的 64 位小写十六进制值，版本请求头须一致。摘要不符返回 `409`，重新加载汇总并从第一页查起。`kind` 可取 `unclassified`（默认，尚不能明确分类）、`unmatched`、`pending`、`unknown`、`missing` 或 `multi_rank`。月份格式为 `YYYY-MM`，厂商精确匹配，`q` 在车系名、厂商或编号中查子串。页码从 1 开始，默认 20 条，最多 100 条。多排名按组计数，其他类型按记录计数。
 
 ## 认证、账号与审计
 
 | 方法 | 路径 | 权限 | 输入 | 主要输出 | 主要调用页面 |
 |---|---|---|---|---|---|
-| `POST` | `/api/auth/register` | 公开 | JSON `username, password`。用户名为 3–24 位英数字或下划线，密码至少 8 位 | `created, role, user_id, message`。首账号为管理员，后续默认为只读用户 | 全局会话与筛选 |
-| `POST` | `/api/auth/login` | 公开 | JSON `username, password` | `token, expires_at, user` | 全局会话与筛选 |
-| `GET` | `/api/auth/me` | 登录 | 当前会话 | `id, username, role` 等 | 全局会话与筛选 |
-| `POST` | `/api/auth/logout` | 公开 | 可选 `Authorization`，提供时注销对应会话 | `logged_out` | 全局会话与筛选 |
-| `GET` | `/api/admin/users` | 管理 | 无 | `items, roles, role_descriptions` | 用户与权限 |
-| `PATCH` | `/api/admin/users/{user_id}` | 管理 | JSON 可单独提交 `role` 或 `is_active`，保护本人和最后一名启用的管理员 | `id, username, role, is_active, status_label` | 用户与权限 |
-| `GET` | `/api/admin/audit-logs` | 管理 | `limit=100`，范围 1–500 | `items, total`，含操作人、动作、对象、结果、详情及时间 | 用户与权限 |
+| `POST` | `/api/auth/register` | 公开 | JSON 仅接收 `username, password` | `created, role, user_id, message`。注册角色固定为 `viewer` | 登录 / 注册 |
+| `POST` | `/api/auth/login` | 公开 | JSON `username, password` | `token, expires_at, user`。身份字段同 `me`，成功后更新最近登录时间 | 登录 / 注册 |
+| `GET` | `/api/auth/me` | 登录 | 当前会话 | `id, username, role, must_change_password` | 全局会话 |
+| `POST` | `/api/auth/change-password` | 登录 | JSON `current_password, new_password`，仅限本人 | `logged_out`。新密码须与当前不同，成功后该账号全部会话失效 | 修改密码 |
+| `POST` | `/api/auth/logout` | 公开 | 可选 `Authorization`，提供时注销对应会话 | `logged_out` | 全局会话 |
+| `GET` | `/api/admin/users` | 管理 | 可选 `q, role, is_active, page, page_size` | `items, roles, role_descriptions, page, page_size, total, summary` | 用户管理 |
+| `POST` | `/api/admin/users` | 管理 | JSON `username, password`，可选 `role`，默认 `viewer` | 返回新账号摘要。首登必须改密，重名返回 `409` | 用户管理 |
+| `PATCH` | `/api/admin/users/{user_id}` | 管理 | JSON 至少含 `role` 或布尔型 `is_active`，可带 `version` | 返回账号摘要。过期编辑冲突返回 `409`，目标不存在返回 `404` | 用户管理 |
+| `GET` | `/api/admin/audit-logs` | 管理 | 可选 `actor, target, target_id, action, result, start, end, page, page_size`，保留 `limit` | `items, page, page_size, total, matched_total`。每条含操作者、目标、事件、结果、详情和时间 | 操作审计、用户详情 |
+
+用户名为 3–24 位英文字母、数字或下划线，密码至少 8 位。仅部署者可在没有启用管理员时通过[本机命令](本机部署与备份恢复.md)初始化管理员。角色限 `viewer`、`analyst`、`admin`。账号摘要返回 `id, username, role, role_description, is_active, status_label, created_at, last_login_at, version, must_change_password`。历史登录时间缺失时为 `null`。启停与角色修改会校验操作者和目标，不允许降级或停用自己，也要保留至少一名启用管理员。重复提交相同状态不重复记变更日志。
+
+两份列表都可从第 1 页开始分页，分页默认 20 条、最多 100 条。用户列表无分页参数时返回全部命中项。`q` 按用户名查子串，`total` 为检索总数，`summary` 始终返回全库的 `total, active, inactive, active_admins`。审计列表的 `total` 保留本页条数，`matched_total` 为匹配总数，未传分页参数时按原 `limit` 返回，默认 100 条、最多 500 条。
+
+审计的 `actor` 查操作者名称，`target` 查目标用户名，`target_id` 精确查用户编号。事件和结果按值过滤，时间用含首尾的 ISO 日期时间，建议附带时区，缺省按 UTC。账号事件包括 `user.register`、`user.init_admin`、`user.create`、`user.role`、`user.disable`、`user.enable` 和 `user.change_password`。旧日志保留原文。
 
 ## 销量预测、算法与报告
 

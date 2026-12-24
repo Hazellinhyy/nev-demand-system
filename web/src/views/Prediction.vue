@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onScopeDispose, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ChartNoAxesCombined, FileDown, Save } from '@lucide/vue'
+import { ChartNoAxesCombined, FileDown, Save, ArrowUpRight, CarFront } from '@lucide/vue'
 import { download, post, query } from '../api'
 import { useVehicleSearch } from '../api/market'
 import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
@@ -79,6 +79,18 @@ const candidates = computed(() =>
     .filter((r) => r.status === '成功' && r.rmse != null)
     .sort((a, b) => a.rmse! - b.rmse!),
 )
+const criterion = ref<'rmse' | 'mae'>('rmse')
+const ranking = computed(() => {
+  const scores = (data.value?.results ?? [])
+    .flatMap((r) => {
+      const score = r[criterion.value]
+      return r.status === '成功' && score != null ? [{ name: r.algorithm, score }] : []
+    })
+    .sort((a, b) => a.score - b.score)
+  const largest = scores.at(-1)?.score ?? 0
+  return scores.map((r) => ({ ...r, fraction: largest ? r.score / largest : 0 }))
+})
+const suggestions = computed(() => options.value?.items.slice(0, 6) ?? [])
 const models = computed(() =>
   model.value
     ? data.value?.results?.filter((r) => r.algorithm === model.value) || []
@@ -225,6 +237,33 @@ function exportFile(ext: 'xlsx' | 'md') {
       </p>
     </section>
     <Feedback :error="error" :loading="loading" :on-retry="run" label="正在拟合模型、计算验证误差…" />
+    <section class="panel stack" v-if="!data && !loading && suggestions.length">
+      <header class="section-head">
+        <h2>车系样本</h2>
+        <small>{{ session.energy }} · 按累计销量排列</small>
+      </header>
+      <div class="vehicles">
+        <button
+          v-for="(v, i) in suggestions"
+          :key="i"
+          :disabled="v.ambiguous"
+          :aria-pressed="vehicle === v.vehicle && !v.ambiguous"
+          @click="vehicle = v.vehicle"
+        >
+          <div class="choice">
+            <CarFront :size="17" /><b>{{ v.vehicle }}</b
+            ><ArrowUpRight :size="14" class="push" />
+          </div>
+          <small>{{ v.maker }} · {{ v.energy_type }}</small>
+          <div class="sample">
+            <b>{{ fmt(v.total_sales) }}</b> 辆
+          </div>
+          <small v-if="v.ambiguous">同名车系 · 编号 {{ v.vehicle_id || '缺失' }}，需核对身份</small>
+          <small v-else>末次观测 {{ v.latest_month }} · {{ fmt(v.latest_sales) }} 辆</small>
+        </button>
+      </div>
+      <small>选择车系会填入上方表单。请核对末次观测月份，样本是否满足连续月份要求以运行结果为准。</small>
+    </section>
     <template v-if="data && display">
       <div class="kpis">
         <div class="kpi hero">
@@ -285,6 +324,33 @@ function exportFile(ext: 'xlsx' | 'md') {
             {{ dateTime(data.executed_at) }}</small
           >
         </header>
+        <div v-if="ranking.length" class="ranking">
+          <div class="section-head">
+            <h3>验证期误差 · 辆</h3>
+            <div class="toolbar" role="group" aria-label="误差排名指标">
+              <button
+                v-for="metric in ['rmse', 'mae'] as const"
+                :key="metric"
+                :aria-pressed="criterion === metric"
+                @click="criterion = metric"
+              >
+                {{ metric.toUpperCase() }}
+              </button>
+            </div>
+          </div>
+          <ol id="scoreRanking">
+            <li v-for="item in ranking" :key="item.name">
+              <span>{{ item.name }}</span>
+              <div><i :style="{ width: 100 * item.fraction + '%' }"></i></div>
+              <b>{{ fmt(item.score) }}</b>
+            </li>
+          </ol>
+          <small
+            >按{{
+              criterion === 'mae' ? '平均绝对误差' : '均方根误差'
+            }}从低到高排列，仅统计成功模型。切换指标不改变原实验按 RMSE 选模的结果。</small
+          >
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -301,7 +367,7 @@ function exportFile(ext: 'xlsx' | 'md') {
               <tr v-for="r in data.results" :key="r.algorithm">
                 <td>
                   {{ r.algorithm }}
-                  <span v-if="r.algorithm === data.best_by_rmse" class="tag good">本次最低</span>
+                  <span v-if="r.algorithm === data.best_by_rmse" class="tag good">RMSE 最低</span>
                 </td>
                 <td>{{ fmt(r.mae) }}</td>
                 <td>{{ fmt(r.rmse) }}</td>
@@ -411,3 +477,115 @@ function exportFile(ext: 'xlsx' | 'md') {
     </template>
   </div>
 </template>
+
+<style scoped>
+.vehicles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.vehicles button {
+  display: block;
+  white-space: normal;
+  text-align: left;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.vehicles button[aria-pressed='true'] {
+  background: #eff9f6;
+  border-color: #4f9e95;
+}
+.choice {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.choice svg {
+  color: var(--teal);
+}
+.sample {
+  margin-top: 18px;
+  color: var(--muted);
+}
+.sample b {
+  color: var(--ink);
+  font-size: 23px;
+  letter-spacing: -0.035em;
+}
+.ranking {
+  background: #f6f9f9;
+  padding: 16px;
+  border-radius: 10px;
+}
+.ranking button {
+  font-size: 12px;
+  min-height: 29px;
+  padding: 4px 10px;
+}
+.ranking button[aria-pressed='true'] {
+  color: white;
+  background: var(--blue);
+  border-color: transparent;
+}
+.ranking ol {
+  list-style: none;
+  margin: 16px 0;
+  padding: 0;
+}
+.ranking li {
+  display: grid;
+  grid-template-columns: 95px minmax(12px, 1fr) 95px;
+  align-items: center;
+  font-size: 13px;
+  gap: 12px;
+}
+.ranking li b {
+  text-align: right;
+  font-weight: 600;
+}
+.ranking li div,
+.ranking li i {
+  display: block;
+  height: 8px;
+  border-radius: 3px;
+  background: #e2eaed;
+}
+.ranking li i {
+  background: #83a5b1;
+}
+.ranking li:first-child i {
+  background: var(--teal);
+}
+.ranking li:first-child {
+  color: var(--teal);
+  font-weight: 650;
+}
+@media (max-width: 750px) {
+  .vehicles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ranking {
+    padding: 12px;
+  }
+  .ranking li {
+    grid-template-columns: 82px minmax(10px, 1fr) 74px;
+    font-size: 12px;
+    gap: 5px;
+  }
+}
+@media (max-width: 530px) {
+  .vehicles {
+    grid-template-columns: 1fr;
+  }
+  .vehicles button {
+    padding: 14px;
+  }
+  .sample {
+    margin-top: 9px;
+  }
+}
+</style>

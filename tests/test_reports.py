@@ -13,6 +13,7 @@ from openpyxl import load_workbook
 from backend.core.database import db_conn
 from backend.domain import forecasting
 from backend.main import app
+from backend.services import auth_service
 from backend.services import experiment_service as experiments
 
 client = TestClient(app)
@@ -27,12 +28,18 @@ def accounts(isolated_local_db, monkeypatch):
     result = {}
     for role in ("admin", "analyst", "viewer", "other"):
         payload = {"username": f"report_{role}", "password": "TestPass123"}
-        assert client.post("/api/auth/register", json=payload).status_code == 200
-        if role in {"analyst", "other"}:
-            with db_conn() as conn:
-                conn.execute(
-                    "UPDATE users SET role='analyst' WHERE username=?", (payload["username"],)
+        if role == "admin":
+            auth_service.initialize_admin(**payload)
+        else:
+            created = client.post("/api/auth/register", json=payload)
+            assert created.status_code == 200
+            if role in {"analyst", "other"}:
+                changed = client.patch(
+                    f"/api/admin/users/{created.json()['user_id']}",
+                    headers=result["admin"],
+                    json={"role": "analyst"},
                 )
+                assert changed.status_code == 200
         auth = client.post("/api/auth/login", json=payload).json()
         result[role] = {"Authorization": "Bearer " + auth["token"]}
     return result

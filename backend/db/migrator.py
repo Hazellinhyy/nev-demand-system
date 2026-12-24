@@ -236,6 +236,18 @@ def _verify_database(path: Path, manifest: dict) -> dict:
         links = _task_links(conn)
         if "task_links" in manifest and manifest["task_links"] != links:
             raise ValueError("任务关联清单不一致")
+        if (
+            "schema_migrations" in counts
+            and conn.execute("SELECT 1 FROM schema_migrations WHERE version='0007'").fetchone()
+        ):
+            if not {"users", "sessions", "audit_logs"}.issubset(counts) or not {
+                "last_login_at",
+                "version",
+                "must_change_password",
+            }.issubset(_table_columns(conn, "users")):
+                raise ValueError("账号管理表或字段缺失")
+            if conn.execute("PRAGMA foreign_key_check(sessions)").fetchone():
+                raise ValueError("会话关联账号无效")
         _verify_archived_inputs(conn, counts)
         cols = _table_columns(conn, "datasets")
         if "stored_name" in cols:

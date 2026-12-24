@@ -1,19 +1,20 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { api, post, TOKEN_KEY, VERSION_KEY, activeVersion, message } from '../api'
+import { api, post, TOKEN_KEY, VERSION_KEY, activeVersion, cancelSessionRequests, message } from '../api'
 import type { Versions } from '../api/market'
 
 export interface User {
   id: number
   username: string
   role: 'admin' | 'analyst' | 'viewer'
+  must_change_password?: boolean
 }
 type Notice = { message: string; kind: 'success' | 'error' | 'info' }
 
 export const roleName: Record<User['role'], string> = {
-  admin: '系统管理员',
-  analyst: '数据分析员',
-  viewer: '只读用户',
+  admin: '管理员',
+  analyst: '分析员',
+  viewer: '查看者',
 }
 export const useSession = defineStore('session', () => {
   const version = ref<'baseline' | 'extended'>(activeVersion())
@@ -22,8 +23,11 @@ export const useSession = defineStore('session', () => {
   const filters = ref<string[]>([])
   const user = ref<User | null>(null)
   const authOpen = ref(false)
-  const admin = computed(() => user.value?.role === 'admin')
-  const analyst = computed(() => admin.value || user.value?.role === 'analyst')
+  const authNotice = ref('')
+  const destination = ref<{ path: string; query: Record<string, string>; accountId?: number }>()
+  const signedIn = computed(() => !!user.value && !user.value.must_change_password)
+  const admin = computed(() => signedIn.value && user.value?.role === 'admin')
+  const analyst = computed(() => admin.value || (signedIn.value && user.value?.role === 'analyst'))
   const cutoff = computed(() => versions.value?.[version.value])
   const toast = ref<Notice | null>(null)
   const configError = ref('')
@@ -31,7 +35,7 @@ export const useSession = defineStore('session', () => {
   let configRequest: AbortController | undefined
   let configToken: string | null = null
   const loggingOut = ref(false)
-  let restoring = 0
+  let refreshing: Promise<void> | undefined
 
   function notify(text: string, kind: Notice['kind'] = 'info') {
     toast.value = { message: text, kind }
@@ -82,63 +86,116 @@ export const useSession = defineStore('session', () => {
     { flush: 'sync' },
   )
 
-  function clear() {
-    restoring++
-    localStorage.removeItem(TOKEN_KEY)
+  function closeAuth() {
+    destination.value = undefined
+    authNotice.value = ''
+    authOpen.value = false
+  }
+
+  function endRequests() {
+    cancelSessionRequests()
+    refreshing = undefined
+    configRequest?.abort()
+    configRequest = undefined
+    toast.value = null
+  }
+
+  function reset() {
+    endRequests()
+    closeAuth()
     user.value = null
   }
 
   function expired() {
     if (!localStorage.getItem(TOKEN_KEY)) return
-    clear()
-    authOpen.value = true
-    notify('登录已过期，请重新登录', 'error')
+    localStorage.removeItem(TOKEN_KEY)
+    reset()
+    // 公开页仍可直接浏览，正在访问受限页时由页面守卫打开登录框。
+    authNotice.value = '登录已过期或账号已停用，请重新登录。'
+    notify(authNotice.value, 'error')
   }
 
   async function login(username: string, password: string, register: boolean) {
     if (register) await post('/api/auth/register', { username, password })
     const result = await post<{ user: User; token: string }>('/api/auth/login', { username, password })
-    restoring++
+    endRequests()
     localStorage.setItem(TOKEN_KEY, result.token)
+    if (destination.value?.accountId && destination.value.accountId !== result.user.id)
+      destination.value = undefined
     user.value = result.user
-    authOpen.value = false
-    notify('已登录 · ' + result.user.username, 'success')
+    authNotice.value = ''
+    authOpen.value = !!result.user.must_change_password
+    if (!authOpen.value) notify('已登录 · ' + result.user.username, 'success')
+  }
+
+  async function changePassword(current: string, next: string) {
+    await post('/api/auth/change-password', { current_password: current, new_password: next })
+    // 首次改密后仅同一账号重新登录时允许恢复原目标。
+    const target =
+      user.value?.must_change_password && destination.value
+        ? { ...destination.value, accountId: user.value.id }
+        : undefined
+    localStorage.removeItem(TOKEN_KEY)
+    reset()
+    destination.value = target
+    authNotice.value = '密码已修改，所有旧会话已退出。请用新密码重新登录。'
+    authOpen.value = true
   }
 
   async function logout() {
     const token = localStorage.getItem(TOKEN_KEY)
     if (loggingOut.value || !token) return
     loggingOut.value = true
+    let failed = false
     try {
       await post('/api/auth/logout')
     } catch {
-      if (token === localStorage.getItem(TOKEN_KEY)) notify('服务端未确认注销，已清除本机凭据', 'error')
+      failed = true
     } finally {
       loggingOut.value = false
-      if (token === localStorage.getItem(TOKEN_KEY)) clear()
+      if (token === localStorage.getItem(TOKEN_KEY)) {
+        localStorage.removeItem(TOKEN_KEY)
+        reset()
+        if (failed) notify('服务端未确认注销，已清除本机凭据', 'error')
+      }
     }
   }
 
-  async function restore() {
-    const id = ++restoring
+  // 多个请求同时遇到权限变化，只核实一次身份。业务 403 保留原会话。
+  function restore() {
+    if (refreshing) return refreshing
     const token = localStorage.getItem(TOKEN_KEY)
-    user.value = null
     if (!token) return
-    const current = () => id === restoring && localStorage.getItem(TOKEN_KEY) === token
-    try {
-      const result = await api<User>('/api/auth/me')
-      if (current()) {
-        user.value = result
-        authOpen.value = false
-      }
-    } catch (e) {
-      if (current()) notify(message(e), 'error')
-    }
+    const pending = api<User>('/api/auth/me')
+      .then((current) => {
+        if (token !== localStorage.getItem(TOKEN_KEY)) return
+        const previous = user.value
+        if (
+          previous?.id === current.id &&
+          previous.role === current.role &&
+          !!previous.must_change_password === !!current.must_change_password
+        )
+          return
+        if (previous) endRequests()
+        user.value = current
+        authOpen.value = !!current.must_change_password
+        if (previous) notify('权限已更新，当前角色为' + roleName[current.role])
+      })
+      .catch((e) => {
+        if (token === localStorage.getItem(TOKEN_KEY)) notify(message(e), 'error')
+      })
+      .finally(() => {
+        if (refreshing === pending) refreshing = undefined
+      })
+    refreshing = pending
+    return pending
   }
 
   window.addEventListener('nev:unauthorized', expired)
+  window.addEventListener('nev:forbidden', () => void restore())
   window.addEventListener('storage', (event) => {
     if (event.key === TOKEN_KEY || event.key === null) {
+      reset()
       void restore()
     }
   })
@@ -152,6 +209,11 @@ export const useSession = defineStore('session', () => {
     admin,
     analyst,
     authOpen,
+    authNotice,
+    destination,
+    closeAuth,
+    signedIn,
+    changePassword,
     toast,
     configError,
     login,

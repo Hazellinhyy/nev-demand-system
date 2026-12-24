@@ -3,12 +3,15 @@
 from collections import defaultdict
 from functools import lru_cache
 
+import pandas as pd
+
 from ..collection.oweidata import digest, validate
 from ..core.files import file_sha256
 from ..verification.audit import BASEHASH, BOOK, ROOT, history_rows, load_json
 from .high_sales import apply as apply_sales
 from .high_sales import evidence_labels
 from .may_reconcile import repair_history
+from .sales_quality import SALES_COLUMNS, import_stage
 
 EVIDENCE = ROOT / "evidence/history_check"
 PLAN_HASH = "4ed8d2d86bbb68652182c885249154944c3fd5209a7172f56c72a05a0a80b811"
@@ -72,13 +75,25 @@ def clean_month(rows):
 
 
 @lru_cache(maxsize=1)
-def baseline():
+def baseline_import():
     if file_sha256(BOOK) != BASEHASH:
         raise ValueError("教师原表与核验版本不一致")
     buckets = defaultdict(list)
-    for row in repair_history(history_rows()):
+    original = history_rows()
+    for row in repair_history(original):
         buckets[row[0]].append(row)
-    return tuple(tuple(r) for month in sorted(buckets) for r in clean_month(buckets[month]))
+    rows = tuple(tuple(r) for month in sorted(buckets) for r in clean_month(buckets[month]))
+    stage = import_stage(
+        "教师汇总表 · 有对应月表的记录，历史修订前",
+        BOOK.name,
+        pd.DataFrame(original, columns=SALES_COLUMNS),
+        len(rows),
+    )
+    return rows, stage
+
+
+def baseline():
+    return baseline_import()[0]
 
 
 @lru_cache(maxsize=1)

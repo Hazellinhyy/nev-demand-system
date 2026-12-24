@@ -15,6 +15,7 @@ from ..core.database import db_conn
 from ..db.migrator import run_migrations
 from ..domain.history_clean import baseline, check_unique, clean_month
 from ..domain.may_reconcile import boundary_duplicates, same_allocation
+from ..domain.sales_quality import import_stage
 from ..repositories import snapshot_repository as snapshots
 from ..repositories.task_repository import (
     advance_started_schedule,
@@ -148,11 +149,23 @@ def ingest_months(c):
 def _published_additions(c):
     additions = []
     hashes = []
+    raw = []
     for month, snap in snapshots.list_published_snapshots(c):
         check_source(snap, month)
+        raw.extend(snap["rows"])
         additions.extend(clean_month(snap["rows"]))
         hashes.append((month, snap["sha256"]))
-    return additions, tuple(hashes)
+    stages = [market.BASE_IMPORT]
+    if hashes:
+        stages.append(
+            import_stage(
+                "自动更新版 · 已接收的增量月份（历史修订前）",
+                f"销量快照 {hashes[0][0]} 至 {hashes[-1][0]}",
+                pd.DataFrame(raw, columns=market.SALES_COLUMNS),
+                len(additions),
+            )
+        )
+    return additions, tuple(hashes), tuple(stages)
 
 
 _RELOAD_LOCK = threading.Lock()
@@ -167,17 +180,27 @@ def reload_view():
             return
         with db_conn() as c:
             c.execute("BEGIN")
-            additions, hashes = _published_additions(c)
+            additions, hashes, stages = _published_additions(c)
+            updated_at = snapshots.last_sales_update(c)
             spec_records = sc.active(c)
         revision = digest([r["fingerprint"] for r in spec_records]) if spec_records else None
+        reasons = []
         if additions or spec_records:
             source = extended[market.SALES_COLUMNS]
             if additions:
                 frame = pd.DataFrame(additions, columns=market.SALES_COLUMNS)
                 frame["month"] = pd.to_datetime(frame.month, format="%Y-%m")
                 source = pd.concat([source, frame], ignore_index=True)
-            extended = market.annotate(source, market.get_specs_df(), spec_records)
-        market.publish_extended(extended, len(spec_records), revision, hashes)
+            extended = market.annotate(source, market.get_specs_df(), spec_records, reasons=reasons)
+        market.publish_extended(
+            extended,
+            len(spec_records),
+            revision,
+            hashes,
+            reasons=tuple(reasons),
+            imports=stages,
+            updated_at=updated_at,
+        )
 
 
 def sales_job(idx, kind, actor):
@@ -446,5 +469,5 @@ def published_rows():
     if not market.is_using_teacher():
         raise HTTPException(409, "教师工作簿与交付版本不同")
     with db_conn() as c:
-        added, _ = _published_additions(c)
+        added, _, _ = _published_additions(c)
     return list(baseline()) + added

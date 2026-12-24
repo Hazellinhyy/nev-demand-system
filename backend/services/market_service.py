@@ -12,36 +12,21 @@ from fastapi import HTTPException
 from ..core.config import DATA, ROOT, get_sales_file, get_specs_file
 from ..core.files import cached_sha256
 from ..core.version_context import is_extended_version
-from ..domain.energy import label
+from ..domain.energy import KNOWN_ENERGY as KNOWN_ENERGY
+from ..domain.energy import NEV_TYPES, label
 from ..domain.energy import series_key as clean_name
-from ..domain.history_clean import baseline
+from ..domain.history_clean import baseline_import
 from ..domain.may_reconcile import OLD_NAMES
+from ..domain.sales_quality import (
+    SALES_COLUMNS,
+    energy_flags,
+    energy_text,
+    import_stage,
+    parse_sales,
+    percent,
+)
+from ..domain.teacher_schema import key
 from ..verification.audit import BASEHASH
-
-NEV_TYPES = {"纯电动", "插电式混合动力", "增程式", "氢燃料", "新能源（多种动力）"}
-KNOWN_ENERGY = NEV_TYPES | {
-    "汽油",
-    "柴油",
-    "油电混合",
-    "汽油+48V轻混系统",
-    "汽油+24V轻混系统",
-    "柴油+48V轻混系统",
-    "汽油+CNG",
-    "CNG",
-    "甲醇混动",
-    "汽油电驱",
-    "氢燃料电池",
-}
-SALES_COLUMNS = [
-    "month",
-    "rank",
-    "vehicle",
-    "sales",
-    "maker",
-    "price_range",
-    "vehicle_id",
-]
-
 
 # 原件与表在同一次加载时绑定。运行中若原文件被替换，已发布视图仍引用加载时的摘要。
 SALES_PATH, SPECS_PATH = get_sales_file(), get_specs_file()
@@ -72,7 +57,7 @@ def resolve_energy(items):
     return "新能源（多种动力）" if values <= NEV_TYPES else "多种能源/待核验"
 
 
-def annotate(sales, specs, approved=()):
+def annotate(sales, specs, approved=(), *, reasons=None):
     return label(
         sales,
         specs,
@@ -80,6 +65,7 @@ def annotate(sales, specs, approved=()):
         resolve_energy,
         SPECS_PATH == DATA / "autohome_vehicle_specs.csv",
         link_aliases=USING_TEACHER,
+        reasons=reasons,
     )
 
 
@@ -100,7 +86,8 @@ def load_data():
         if SPECS_DIGEST != expected:
             raise RuntimeError("分析主表摘要不匹配，请检查清洗文件")
     if USING_TEACHER:
-        sales = pd.DataFrame(baseline(), columns=SALES_COLUMNS)
+        rows, stage = baseline_import()
+        sales = pd.DataFrame(rows, columns=SALES_COLUMNS)
     else:
         sales = pd.read_excel(sales_file, sheet_name="车型销量汇总", engine="openpyxl")
         sales = sales.rename(
@@ -115,10 +102,18 @@ def load_data():
             }
         )
         sales = sales[SALES_COLUMNS].copy()
-    sales["month"] = pd.to_datetime(sales["month"].astype(str), format="%Y-%m", errors="coerce")
-    sales["sales"] = pd.to_numeric(sales["sales"], errors="coerce")
-    sales["rank"] = pd.to_numeric(sales["rank"], errors="coerce")
-    sales = sales.dropna(subset=["month", "vehicle", "sales"]).reset_index(drop=True)
+    parsed = parse_sales(sales)
+    retained = parsed.dropna(subset=["month", "vehicle", "sales"]).reset_index(drop=True)
+    if not USING_TEACHER:
+        stage = import_stage(
+            "自定义工作簿 · 车型销量汇总",
+            sales_file.name,
+            sales,
+            len(retained),
+            parsed=parsed,
+            maker_filled_rows=int(retained.maker.isna().sum()),
+        )
+    sales = retained
     sales["vehicle"] = sales["vehicle"].astype(str).str.strip()
     sales["maker"] = sales["maker"].fillna("未知厂商").astype(str).str.strip()
     sales["energy_type"] = "未匹配"
@@ -153,15 +148,16 @@ def load_data():
     specs["base_name"] = specs["spec_vehicle"].map(clean_name)
     specs["spec_maker"] = specs["spec_maker"].fillna("").astype(str).str.strip()
     specs["energy_type"] = specs["energy_type"].fillna("未注明").astype(str).str.strip()
-    sales = annotate(sales, specs)
+    reasons = []
+    sales = annotate(sales, specs, reasons=reasons)
     specs["price_numeric"] = specs["guide_price"].map(parse_price)
     specs["range_numeric"] = pd.to_numeric(specs["range_km"], errors="coerce")
     if cached_sha256(sales_file) != SALES_DIGEST or cached_sha256(specs_file) != SPECS_DIGEST:
         raise RuntimeError("加载期间原始文件发生变化，请重新启动")
-    return sales, specs
+    return sales, specs, tuple(reasons), stage
 
 
-RAW_SALES, SPECS = load_data()
+RAW_SALES, SPECS, BASE_REASONS, BASE_IMPORT = load_data()
 
 
 @dataclass(frozen=True, eq=False)
@@ -177,6 +173,9 @@ class MarketSnapshot:
     published_snapshots: tuple[tuple[str, str], ...]
     cutoff: pd.Timestamp
     added_months: tuple[str, ...]
+    reasons: tuple[str | None, ...]
+    imports: tuple[dict, ...]
+    updated_at: str | None
 
     @property
     def label(self) -> str:
@@ -209,6 +208,10 @@ def _snapshot(
     count: int = 0,
     spec_digest: str | None = None,
     snapshots: tuple[tuple[str, str], ...] = (),
+    *,
+    reasons: tuple[str | None, ...] = (),
+    imports: tuple[dict, ...] = (),
+    updated_at: str | None = None,
 ) -> MarketSnapshot:
     # 仅在发布时计算。原件、完整参数指纹和实际参与建模的销量及能源判定共同标识来源。
     identity = [version, SALES_DIGEST, SPECS_DIGEST, count, spec_digest, snapshots]
@@ -216,8 +219,15 @@ def _snapshot(
     content = sales.to_json(orient="split", index=False, date_format="iso", force_ascii=False)
     digest.update(content.encode())
     additions = sorted(set(sales.month.unique()) - set(RAW_SALES.month.unique()))
+    if sales is RAW_SALES:
+        reasons, imports = BASE_REASONS, (BASE_IMPORT,)
+    if reasons and len(reasons) != len(sales):
+        raise ValueError("能源原因与销量行未对齐")
     return MarketSnapshot(
         sales=sales,
+        reasons=reasons,
+        imports=imports,
+        updated_at=updated_at,
         version_key=version,
         approved_specs=count,
         spec_revision=spec_digest[:10] if spec_digest else "baseline",
@@ -238,9 +248,22 @@ def publish_extended(
     count: int,
     spec_digest: str | None,
     snapshots: tuple[tuple[str, str], ...] = (),
+    *,
+    reasons: tuple[str | None, ...] = (),
+    imports: tuple[dict, ...] = (),
+    updated_at: str | None = None,
 ) -> None:
     global EXTENDED
-    EXTENDED = _snapshot(sales, "extended", count, spec_digest, snapshots)
+    EXTENDED = _snapshot(
+        sales,
+        "extended",
+        count,
+        spec_digest,
+        snapshots,
+        reasons=reasons,
+        imports=imports,
+        updated_at=updated_at,
+    )
 
 
 def current_snapshot() -> MarketSnapshot:
@@ -292,9 +315,10 @@ def filtered_sales(
     sales_df = (snapshot or current_snapshot()).sales
     if not energy_type or energy_type == "全部能源类型":
         return sales_df
+    energy = energy_text(sales_df["energy_type"])
     if energy_type == "新能源汽车":
-        return sales_df[sales_df["energy_type"].isin(NEV_TYPES)]
-    return sales_df[sales_df["energy_type"].eq(energy_type)]
+        return sales_df[energy.isin(NEV_TYPES)]
+    return sales_df[energy.eq(energy_type)]
 
 
 def get_versions() -> dict:
@@ -330,43 +354,51 @@ def get_filters() -> dict:
         + energies
         + (["未匹配"] if sales_df.energy_type.eq("未匹配").any() else []),
         "makers": makers,
-        "months": month_text(pd.Series(months)),
+        "months": month_text(pd.Series(months, dtype="datetime64[ns]")),
     }
 
 
 def get_overview(energy_type: Optional[str] = None) -> dict:
     snapshot = current_snapshot()
     d = filtered_sales(energy_type, snapshot)
-    if d.empty:
-        return {
-            "total_sales": 0,
-            "vehicle_count": 0,
-            "maker_count": 0,
-            "latest_month": None,
-            "latest_sales": 0,
-            "matched_rows": 0,
-            "match_rate": None,
-            "energy_matched_ratio": None,
-            "month_count": 0,
-            **snapshot.metadata(),
-        }
+    all_rows = len(snapshot.sales)
+    matched = energy_flags(snapshot.sales.energy_type).matched
+    all_matched = int(matched.sum())
+    scoped_matched = (
+        int(energy_flags(d.energy_type).matched.sum()) if d is not snapshot.sales else all_matched
+    )
+    match_rate = percent(scoped_matched, len(d))
     latest = d.month.max()
     latest_sales = d[d.month.eq(latest)].sales.sum()
-    match_rate = round(float(d.energy_type.isin(KNOWN_ENERGY).mean() * 100), 2)
     return {
+        "scope_rows": len(d),
+        "all_sales_rows": all_rows,
+        "all_energy_matched_rows": all_matched,
+        "all_energy_match_rate": percent(all_matched, all_rows),
         "total_sales": int(d.sales.sum()),
         "vehicle_count": int(d.vehicle.nunique()),
         "maker_count": int(d.maker.nunique()),
-        "latest_month": latest.strftime("%Y-%m"),
+        "latest_month": latest.strftime("%Y-%m") if len(d) else None,
         "latest_sales": int(latest_sales),
-        "matched_rows": int(d.energy_type.isin(KNOWN_ENERGY).sum()),
+        "matched_rows": scoped_matched,
         "match_rate": match_rate,
         "energy_matched_ratio": match_rate,
         "month_count": int(d.month.nunique()),
-        "start_month": d.month.min().strftime("%Y-%m"),
-        "end_month": latest.strftime("%Y-%m"),
+        "start_month": d.month.min().strftime("%Y-%m") if len(d) else None,
+        "end_month": latest.strftime("%Y-%m") if len(d) else None,
         **snapshot.metadata(),
     }
+
+
+def vehicle_identity(rows: pd.DataFrame) -> tuple[set[str], pd.Series]:
+    """与预测入口使用同一个身份约束，不允许不同编号、厂商或同月多行合并。"""
+    duplicates = rows.loc[rows.duplicated(["vehicle", "month"]), "vehicle"]
+    makers = rows.maker.map(key).groupby(rows.vehicle).nunique()
+    code = rows.vehicle_id.map(vehicle_code)
+    counts = code.replace("", None).groupby(rows.vehicle).nunique()
+    names = set(duplicates) | set(makers[makers > 1].index) | set(counts[counts > 1].index)
+    # 有歧义的名称按实际编号分列，空号单列，不推测归属。原本唯一且部分月份缺号的序列不拆分。
+    return names, code.where(rows.vehicle.isin(names), "")
 
 
 def get_monthly(energy_type: Optional[str] = None) -> dict:
@@ -384,7 +416,8 @@ def get_top(
     energy_type: Optional[str] = None,
     limit: int = 10,
 ) -> dict:
-    d = filtered_sales(energy_type)
+    scope = filtered_sales(energy_type)
+    d = scope
     if month:
         try:
             dt = pd.to_datetime(month + "-01")
@@ -394,9 +427,12 @@ def get_top(
     if d.empty:
         return {"month": month, "items": []}
     latest = d.month.max()
+    scope = scope[scope.vehicle.isin(d.loc[d.month.eq(latest), "vehicle"])]
+    ambiguous, codes = vehicle_identity(scope)
     g = (
-        d[d.month.eq(latest)]
-        .groupby(["vehicle", "maker", "energy_type"], as_index=False)
+        scope.assign(code=codes)
+        .loc[scope.month.eq(latest)]
+        .groupby(["vehicle", "maker", "energy_type", "code"], as_index=False)
         .agg(
             sales=("sales", "sum"),
             price_range=(
@@ -421,6 +457,8 @@ def get_top(
         "items": [
             {
                 "vehicle": r.vehicle,
+                "ambiguous": r.vehicle in ambiguous,
+                "vehicle_id": r.code or None,
                 "maker": r.maker,
                 "sales": int(r.sales),
                 "energy_type": r.energy_type,
@@ -437,12 +475,14 @@ def get_vehicles(
     limit: int = 100,
 ) -> dict:
     d = filtered_sales(energy_type)
+    ambiguous, codes = vehicle_identity(d)
     d = (
-        d.groupby(["vehicle", "maker", "energy_type", "month"], as_index=False)
+        d.assign(code=codes)
+        .groupby(["vehicle", "maker", "energy_type", "code", "month"], as_index=False)
         .sales.sum()
         .sort_values("month")
     )
-    g = d.groupby(["vehicle", "maker", "energy_type"], as_index=False).agg(
+    g = d.groupby(["vehicle", "maker", "energy_type", "code"], as_index=False).agg(
         total_sales=("sales", "sum"),
         latest_month=("month", "max"),
         latest_sales=("sales", "last"),
@@ -461,6 +501,8 @@ def get_vehicles(
         "items": [
             {
                 "vehicle": r.vehicle,
+                "ambiguous": r.vehicle in ambiguous,
+                "vehicle_id": r.code or None,
                 "maker": r.maker,
                 "energy_type": r.energy_type,
                 "total_sales": int(r.total_sales),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import logging
 import os
@@ -12,6 +13,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import warnings
 import webbrowser
 from contextlib import closing, contextmanager
 from logging.handlers import RotatingFileHandler
@@ -122,7 +124,26 @@ def _check() -> bool:
             folder = folder.parent
         if not folder.is_dir() or not os.access(folder, os.W_OK):
             raise PermissionError(f"目录不可写：{folder}")
+    pending, has_admin = _check_database()
+    if not has_admin:
+        print(
+            f"尚无启用管理员，仍可游客浏览。请在服务停止时执行 python start.py init-admin --profile {cfg.PROFILE}"
+        )
+    with socket.socket() as sock:
+        if os.name != "nt":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((HOST, cfg.PORT))
+        except OSError as exc:
+            raise RuntimeError(f"端口 {cfg.PORT} 不可用。可通过 --port 指定空闲端口") from exc
+    print(f"{HOST}:{cfg.PORT} 可用", flush=True)
+    return pending
+
+
+def _check_database() -> tuple[bool, bool]:
+    """在迁移和账号初始化前只读核实数据库路径及管理员状态。"""
     pending = False
+    has_admin = False
     if cfg.DB_FILE.exists():
         if not cfg.DB_FILE.is_file() or not cfg.DB_FILE.stat().st_size:
             raise ValueError("数据库为空或路径异常，请核查后再启动")
@@ -136,6 +157,13 @@ def _check() -> bool:
             }
             if not {"users", "forecast_runs"}.issubset(tables):
                 raise ValueError("目标数据库缺少本项目核心表，请核实 NEV_DB_FILE")
+            columns = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+            enabled = " AND is_active=1" if "is_active" in columns else ""
+            has_admin = bool(
+                conn.execute(
+                    "SELECT 1 FROM users WHERE role='admin'" + enabled + " LIMIT 1"
+                ).fetchone()
+            )
             versions = set()
             if "schema_migrations" in tables:
                 versions = {row[0] for row in conn.execute("SELECT version FROM schema_migrations")}
@@ -145,15 +173,36 @@ def _check() -> bool:
         print("SQLite 检查通过" + ("，启动前将备份并迁移" if pending else ""))
     else:
         print("新环境，启动时初始化数据库")
-    with socket.socket() as sock:
-        if os.name != "nt":
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            sock.bind((HOST, cfg.PORT))
-        except OSError as exc:
-            raise RuntimeError(f"端口 {cfg.PORT} 不可用。可通过 --port 指定空闲端口") from exc
-    print(f"{HOST}:{cfg.PORT} 可用", flush=True)
-    return pending
+    return pending, has_admin
+
+
+def _init_admin() -> None:
+    from fastapi import HTTPException
+
+    from .services.auth_service import initialize_admin
+
+    print(f"环境 {cfg.PROFILE} · 数据库 {cfg.DB_FILE.resolve()}。请在服务停止时初始化管理员。")
+    pending, has_admin = _check_database()
+    if has_admin:
+        print("已有启用管理员，保留原账号，无需初始化。")
+        return
+    if not sys.stdin.isatty():
+        raise ValueError("请在本机交互终端中运行 init-admin")
+    username = input("新管理员用户名（3 至 24 位字母、数字或下划线） ").strip()
+    with warnings.catch_warnings():
+        # 终端不能关闭回显时，禁止 getpass 回退到可见输入。
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        password = getpass.getpass("输入密码（至少 8 位） ")
+        if getpass.getpass("再次输入密码 ") != password:
+            raise ValueError("两次输入的密码不一致")
+    if pending:
+        _backup("pre_migration")
+    migrator.run_migrations()
+    try:
+        initialize_admin(username, password)
+    except HTTPException as exc:
+        raise ValueError(exc.detail) from exc
+    print("管理员已创建，可启动服务并登录。")
 
 
 def _logging() -> None:
@@ -239,6 +288,8 @@ def execute(args) -> None:
         with instance_lock(cfg.DB_FILE):
             if args.command == "start":
                 _serve(args.no_browser)
+            elif args.command == "init-admin":
+                _init_admin()
             elif args.command == "backup":
                 _backup("manual")
             elif args.command == "restore":

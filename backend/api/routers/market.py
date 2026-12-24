@@ -2,13 +2,16 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from ...schemas.market import (
     DataQualityResponse,
     EnergyDistributionResponse,
     FiltersResponse,
+    IssueKind,
+    IssuesResponse,
     MonthlySeriesResponse,
+    OverviewResponse,
     TopVehiclesResponse,
     VehiclesListResponse,
     VersionsResponse,
@@ -22,7 +25,8 @@ from ...services.market_service import (
     get_vehicles,
     get_versions,
 )
-from ...services.quality_service import get_data_quality
+from ...services.quality_service import get_data_quality, get_quality_issues
+from ..dependencies import require_analyst
 
 router = APIRouter(tags=["market"])
 
@@ -37,7 +41,7 @@ def filters():
     return get_filters()
 
 
-@router.get("/api/overview")
+@router.get("/api/overview", response_model=OverviewResponse)
 def overview(energy_type: Optional[str] = None):
     return get_overview(energy_type)
 
@@ -73,3 +77,22 @@ def energy_distribution():
 @router.get("/api/data-quality", response_model=DataQualityResponse)
 def data_quality():
     return get_data_quality()
+
+
+@router.get(
+    "/api/data-quality/issues",
+    response_model=IssuesResponse,
+    dependencies=[Depends(require_analyst)],
+)
+def quality_issues(
+    version_digest: str = Query(..., pattern=r"^[a-f0-9]{64}$"),
+    kind: IssueKind = "unclassified",
+    month: str | None = Query(None, pattern=r"^\d{4}-(?:0[1-9]|1[0-2])$"),
+    maker: str = Query("", max_length=120),
+    q: str = Query("", max_length=120),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    return get_quality_issues(
+        version_digest, kind, month, maker.strip(), q.strip(), page, page_size
+    )

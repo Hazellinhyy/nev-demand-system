@@ -25,7 +25,7 @@ def test_all_live_files_and_extension(client, register_login):
 
     from backend.verification.audit import BUNDLE, check_source, load_json
 
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
     status = client.get("/api/update-center/summary", headers=admin).json()
     for month in ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10"]:
         check_source(load_json(BUNDLE / (month + ".json")), month)
@@ -145,7 +145,7 @@ def test_crawler_replay_real_pages():
 def test_empty_result_is_not_a_zero_sale_or_network_failure(monkeypatch, client, register_login):
     from backend.verification.audit import BUNDLE, load_json
 
-    _, admin = register_login()
+    _, admin = register_login(admin=True)
 
     def replay(month, report):
         return load_json(BUNDLE / "2026-11.json")

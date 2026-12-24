@@ -131,14 +131,24 @@ def snapshots_for_task(conn: sqlite3.Connection, task_id: int) -> list[sqlite3.R
     ).fetchall()
 
 
-def quality_counts(conn: sqlite3.Connection) -> tuple[int, int, int, int]:
+def last_sales_update(conn: sqlite3.Connection) -> str | None:
+    """只显示此发布视图有任务来源的入库时间，不把随包初始化当在线更新。"""
+    return conn.execute(
+        "SELECT MAX(reviewed) FROM ev_snapshots WHERE state='已入库' AND task_id IS NOT NULL"
+    ).fetchone()[0]
+
+
+def quality_counts(conn: sqlite3.Connection) -> tuple[int, int, int, int, int]:
     """按同一快照统计隔离销量、最新隔离参数页、配置问题和有效配置。"""
     row = conn.execute(
         """
         SELECT (SELECT COUNT(*) FROM ev_snapshots WHERE state='异常隔离'),
                COALESCE(SUM(CASE WHEN status='异常隔离' THEN 1 ELSE 0 END), 0),
                COALESCE(SUM(issue), 0),
-               (SELECT COUNT(*) FROM ah_active)
+               (SELECT COUNT(*) FROM ah_active),
+               COALESCE((SELECT state IN ('失败','部分失败','异常隔离','中断')
+                         FROM ev_runs WHERE kind IN ('next','both') AND state<>'运行中'
+                         ORDER BY id DESC LIMIT 1),0)
         FROM ah_pages
         WHERE id IN (
             SELECT MAX(id) FROM ah_pages

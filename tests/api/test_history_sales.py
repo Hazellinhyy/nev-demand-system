@@ -9,7 +9,7 @@ def test_group_ledger_roles_and_records(client, register_login):
     import csv
     import io
 
-    _, a = register_login()
+    _, a = register_login(admin=True)
     _, v = register_login()
     path = "/api/update-center/historical-groups.csv"
     assert client.get(path, headers=v).status_code == 403
@@ -41,7 +41,7 @@ def test_resolved_history_in_model_and_download(client, register_login):
 
     from backend.domain.history_clean import baseline
 
-    _, a = register_login()
+    _, a = register_login(admin=True)
     data = client.get("/api/update-center/history.csv", headers=a)
     rows = list(csv.reader(io.StringIO(data.content.decode("utf-8-sig"))))[1:]
     assert rows[:68641] == [list(map(str, r)) for r in baseline()]

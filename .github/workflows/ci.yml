@@ -1,0 +1,71 @@
+name: Test and build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Verify LFS objects and the materialized archive
+        shell: bash
+        run: |
+          git lfs fsck
+          archive='evidence/full/历史存档_教师列.csv'
+          pointer=$(git show "HEAD:$archive")
+          size=$(awk '$1 == "size" {print $2}' <<< "$pointer")
+          oid=$(awk -F 'sha256:' '/^oid sha256:/ {print $2}' <<< "$pointer")
+          test "$(stat -c %s "$archive")" = "$size"
+          printf '%s  %s\n' "$oid" "$archive" | sha256sum --check
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements-dev.txt -r requirements-optional.txt
+      - name: Verify the delivered application
+        run: |
+          python -m pip check
+          test ! -e frontend
+          python start.py check --profile demo
+          python -m ruff check backend scripts tests web/tests start.py
+          python -m ruff format --check backend scripts tests web/tests start.py
+          python -m compileall -q backend scripts tests
+      - name: Check, typecheck and build Vue
+        working-directory: web
+        run: |
+          npm ci
+          npm run lint
+          npm run format:check
+          npm run build
+          git diff --exit-code -- dist
+          test -z "$(git ls-files --others --exclude-standard -- dist)"
+      - name: Run API, data and delivery tests
+        run: python -m pytest -q
+      - name: Exercise the real server in Chromium
+        run: |
+          python -m playwright install --with-deps chromium
+          python web/tests/browser_vue.py --channel chromium
+          python web/tests/browser_research.py --channel chromium
+          python web/tests/browser_concurrency.py --channel chromium

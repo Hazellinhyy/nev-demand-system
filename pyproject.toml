@@ -1,0 +1,11 @@
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+extend-exclude = ["web/dist"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B006"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-config --strict-markers"

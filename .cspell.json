@@ -205,6 +205,7 @@
     "tsbuildinfo",
     "tsconfig",
     "tsgo",
+    "typeCheckingMode",
     "tzdata",
     "uploadfile",
     "uploads",

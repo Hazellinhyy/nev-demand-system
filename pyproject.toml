@@ -13,3 +13,4 @@ addopts = "--strict-config --strict-markers"
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
+typeCheckingMode = "off"

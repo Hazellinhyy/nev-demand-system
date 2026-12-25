@@ -32,7 +32,10 @@ def extract_sale(body):
         if len(a) != 1:
             raise ValueError("停售表链接异常")
         name = a[0].get("title") or a[0].text_content().strip()
-        spec = re.search(r"/spec/([0-9]+)/", a[0].get("href"))[1]
+        match = re.search(r"/spec/([0-9]+)/", a[0].get("href") or "")
+        if not match:
+            raise ValueError("停售表链接异常")
+        spec = match[1]
         price = row.xpath('string(.//div[contains(@class,"price01")])').strip()
         result.append([spec, name, price])
     if not result and "/spec/" in s and re.search(r"/spec/\d+/", s):

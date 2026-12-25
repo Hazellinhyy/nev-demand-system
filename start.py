@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import importlib.metadata
+import importlib.util
 import os
+import site
 import subprocess
 import sys
 import venv
@@ -13,35 +16,70 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent
 ENV = BASE / ".venv"
 PY = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+MODULES = {
+    "python-multipart": "multipart",
+    "scikit-learn": "sklearn",
+}
 
 
 def _missing(requirements: str) -> list[str]:
+    lines = [
+        line.strip()
+        for line in (BASE / requirements).read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    if not lines:
+        return []
+    importlib.invalidate_caches()
     try:
         from packaging.requirements import Requirement
     except ImportError:
         return ["packaging"]
     missing = []
-    for line in (BASE / requirements).read_text(encoding="utf-8").splitlines():
-        if not line.strip() or line.startswith("#"):
-            continue
+    for line in lines:
         req = Requirement(line)
         if req.marker and not req.marker.evaluate():
             continue
+        module = MODULES.get(req.name, req.name.replace("-", "_"))
         try:
-            if importlib.metadata.version(req.name) in req.specifier:
+            if (
+                importlib.metadata.version(req.name) in req.specifier
+                and importlib.util.find_spec(module) is not None
+            ):
+                if req.name in {"fastapi", "uvicorn", "pydantic"}:
+                    importlib.import_module(module)
                 continue
-        except importlib.metadata.PackageNotFoundError:
+        except (importlib.metadata.PackageNotFoundError, ImportError):
             pass
         missing.append(line)
     return missing
 
 
+def _usable_venv() -> bool:
+    if not PY.is_file():
+        return False
+    if Path(sys.prefix).resolve() == ENV.resolve():
+        return True
+    return (
+        subprocess.call(
+            [str(PY), "-c", "import pip, sys; raise SystemExit(sys.version_info < (3, 10))"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        == 0
+    )
+
+
 def _environment(command: str) -> None:
-    if not PY.exists() and command in {"start", "install"}:
+    if not _usable_venv() and command in {"start", "install"}:
+        if sys.version_info < (3, 10):
+            raise SystemExit("需要 Python 3.10 及以上，推荐 3.11 或 3.12")
         print("正在创建 .venv …", flush=True)
         # 与 python -m venv 一致，保留依赖解释器相对路径查找动态库的 Python 安装。
-        venv.create(ENV, with_pip=True, symlinks=os.name != "nt")
+        venv.create(ENV, with_pip=True, clear=ENV.exists(), symlinks=os.name != "nt")
     if PY.is_file() and Path(sys.prefix).resolve() != ENV.resolve():
+        os.environ.pop("__PYVENV_LAUNCHER__", None)
+        os.environ.pop("PYTHONHOME", None)
         args = [str(PY), str(BASE / "start.py"), *sys.argv[1:]]
         if os.name == "nt":
             raise SystemExit(subprocess.call(args))
@@ -52,8 +90,15 @@ def _environment(command: str) -> None:
     if command == "install" or (command == "start" and missing):
         pip = [sys.executable, "-m", "pip", "install", "-r"]
         subprocess.check_call([*pip, "requirements.txt"])
+        site.main()
+        if still := _missing("requirements.txt"):
+            subprocess.check_call(
+                [sys.executable, "-m", "pip", "install", "--force-reinstall", *still]
+            )
+            site.main()
         if subprocess.call([*pip, "requirements-optional.txt"]):
             print("可选的 XGBoost 未安装，其余算法可继续使用")
+        site.main()
     elif missing:
         raise SystemExit("缺少依赖或版本不匹配，请执行 start.py install\n" + "\n".join(missing))
     elif _missing("requirements-optional.txt"):

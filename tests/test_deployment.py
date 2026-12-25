@@ -23,22 +23,35 @@ def _write(file: Path, text: str) -> None:
     file.write_text(text, encoding="utf-8")
 
 
-def test_fresh_launcher_creates_runnable_interpreter(tmp_path):
+def test_fresh_launcher_creates_runnable_interpreter(tmp_path, monkeypatch):
     # 仅测试首次创建解释器与 pip 引导，在空目录中禁止联网安装项目依赖。
+    import start as launcher
+
     script = tmp_path / "start.py"
     shutil.copyfile(operations.cfg.ROOT / "start.py", script)
     for filename in ("requirements.txt", "requirements-optional.txt"):
         _write(tmp_path / filename, "")
-    env = {**os.environ, "PIP_NO_INDEX": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
-    subprocess.run([sys.executable, str(script), "install"], cwd=tmp_path, env=env, check=True)
     venv = tmp_path / ".venv"
     python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if os.name != "nt":
-        assert python.is_symlink()
+        python.parent.mkdir(parents=True, exist_ok=True)
+        (python.parent / "python3.99").symlink_to("/nonexistent/python3.99")
+        python.symlink_to("python3.99")
+    env = {**os.environ, "PIP_NO_INDEX": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
+    subprocess.run([sys.executable, str(script), "install"], cwd=tmp_path, env=env, check=True)
+    if os.name != "nt":
+        assert python.is_symlink() and python.is_file()
     prefix = subprocess.check_output(
         [python, "-I", "-c", "import pip, sys; print(sys.prefix)"], text=True
     )
     assert Path(prefix.strip()).resolve() == venv.resolve()
+    assert launcher._missing("requirements.txt") == []
+    monkeypatch.setattr(
+        launcher.importlib,
+        "import_module",
+        lambda name: (_ for _ in ()).throw(ImportError(name)) if name == "fastapi" else None,
+    )
+    assert any(line.startswith("fastapi") for line in launcher._missing("requirements.txt"))
 
 
 def _sha(file: Path) -> str:

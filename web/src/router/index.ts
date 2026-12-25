@@ -5,59 +5,70 @@ import {
   BookOpenCheck,
   ChartNoAxesCombined,
   Database,
-  Layers,
   FileCheck2,
   FileStack,
   Gauge,
   GitCompareArrows,
   History,
+  LayoutDashboard,
+  Layers,
   ListChecks,
   Users,
 } from '@lucide/vue'
 import { useSession } from '../stores/session'
 
-export const sections = [
+export interface Section {
+  path: string
+  title: string
+  /** 顶部栏显示的一级模块名称。 */
+  group: string
+  /** 页面标题下方的一句话说明。 */
+  desc: string
+  icon: typeof Gauge
+  access?: 'admin' | 'analyst' | 'user'
+  component: () => Promise<unknown>
+}
+
+export const sections: Section[] = [
   {
     path: '/',
     title: '市场总览',
     group: '市场洞察',
-    icon: Gauge,
-    component: () => import('../views/Market.vue'),
+    desc: '按车系月销量观察样本市场，销量用于近似衡量需求',
+    icon: LayoutDashboard,
+    component: () => import('../views/Overview.vue'),
   },
   {
     path: '/analysis',
-    title: '市场趋势与车型',
+    title: '市场分析',
     group: '市场洞察',
+    desc: '按月份、车型、厂商和能源类型分析销量、份额与同比环比',
     icon: BarChart3,
-    component: () => import('../views/Market.vue'),
-  },
-  {
-    path: '/quality',
-    title: '数据质量',
-    group: '市场洞察',
-    icon: ListChecks,
-    component: () => import('../views/Quality.vue'),
+    component: () => import('../views/Analysis.vue'),
   },
   {
     path: '/forecast',
-    title: '销量预测',
-    group: '预测研究',
+    title: '需求预测',
+    group: '预测与研究',
+    desc: '选择车型、查看历史销量、设定周期与算法后生成未来销量预测',
     icon: ChartNoAxesCombined,
     access: 'analyst',
-    component: () => import('../views/Prediction.vue'),
+    component: () => import('../views/Forecast.vue'),
   },
   {
     path: '/compare',
-    title: '模型比较',
-    group: '预测研究',
+    title: '模型评估与比较',
+    group: '预测与研究',
+    desc: '在相同的训练期与测试期比较误差，查看回测曲线并保存实验',
     icon: GitCompareArrows,
     access: 'analyst',
-    component: () => import('../views/Prediction.vue'),
+    component: () => import('../views/Compare.vue'),
   },
   {
     path: '/research',
-    title: '专题研究与预测',
-    group: '预测研究',
+    title: '专题研究',
+    group: '预测与研究',
+    desc: '车型两阶段预测、多车型对比与动力电池需求情景分析',
     icon: BookOpenCheck,
     access: 'analyst',
     component: () => import('../views/Research.vue'),
@@ -65,55 +76,71 @@ export const sections = [
   {
     path: '/reports',
     title: '报告中心',
-    group: '预测研究',
+    group: '数据管理与报告',
+    desc: '查看、导出和重跑已保存的实验与预测报告',
     icon: FileStack,
     access: 'user',
     component: () => import('../views/Reports.vue'),
   },
   {
+    path: '/quality',
+    title: '数据质量',
+    group: '数据管理与报告',
+    desc: '销量样本的覆盖、完整性与待核验记录',
+    icon: ListChecks,
+    component: () => import('../views/Quality.vue'),
+  },
+  {
     path: '/datasets',
     title: '数据资产',
-    group: '数据管理',
+    group: '数据管理与报告',
+    desc: '上传、审核和管理用于分析的销量与配置数据',
     icon: Database,
     access: 'analyst',
     component: () => import('../views/Datasets.vue'),
   },
+  // 以下为管理后台：日常分析不显示这些菜单，权限由各接口独立校验。
   {
     path: '/versions',
-    title: '数据版本管理',
+    title: '数据版本',
     group: '数据管理',
+    desc: '查看版本差异、数据来源与配置核验结果',
     icon: Layers,
     access: 'admin',
     component: () => import('../views/DataManagement.vue'),
   },
   {
     path: '/governance',
-    title: '数据治理记录',
+    title: '数据治理',
     group: '数据管理',
+    desc: '历史核验批次、修订记录与治理流程',
     icon: FileCheck2,
     access: 'admin',
     component: () => import('../views/DataManagement.vue'),
   },
   {
     path: '/history',
-    title: '历史数据核验',
+    title: '历史核验',
     group: '数据管理',
+    desc: '历史销量核验报告与原始材料',
     icon: History,
     access: 'admin',
     component: () => import('../views/Updates.vue'),
   },
   {
     path: '/updates',
-    title: '任务监控',
-    group: '系统管理',
+    title: '数据采集任务',
+    group: '任务与权限',
+    desc: '采集计划、任务执行、停止、重试与续跑',
     icon: Activity,
     access: 'admin',
     component: () => import('../views/Updates.vue'),
   },
   {
     path: '/users',
-    title: '用户管理',
-    group: '系统管理',
+    title: '用户与审计',
+    group: '任务与权限',
+    desc: '账号、角色、启停状态与操作审计',
     icon: Users,
     access: 'admin',
     component: () => import('../views/Users.vue'),
@@ -135,12 +162,12 @@ export function allowed(access: unknown) {
 
 export const router = createRouter({
   history: createWebHashHistory(),
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior: (to, from, saved) => saved ?? (to.path !== from.path ? { top: 0 } : false),
   routes: [
-    ...sections.map(({ path, component, title, group, access }) => ({
+    ...sections.map(({ path, component, title, group, desc, access }) => ({
       path,
       component,
-      meta: { title, group, access },
+      meta: { title, group, desc, access },
     })),
     { path: '/overview', redirect: '/' },
     { path: '/admin', redirect: '/versions' },
@@ -152,7 +179,7 @@ export const router = createRouter({
 function destination(to: RouteLocationNormalized) {
   const {
     path,
-    query: { id, vehicle, q },
+    query: { id, vehicle, q, algorithm, horizon },
   } = to
   const query: Record<string, string> = {}
   if (path === '/reports' && typeof id === 'string' && /^[1-9]\d{0,17}$/.test(id)) query.id = id
@@ -162,6 +189,14 @@ function destination(to: RouteLocationNormalized) {
     vehicle.trim().length <= 100
   )
     query.vehicle = vehicle.trim()
+  if (
+    ['/compare', '/forecast'].includes(path) &&
+    typeof horizon === 'string' &&
+    ['1', '3', '6', '12'].includes(horizon)
+  )
+    query.horizon = horizon
+  if (path === '/forecast' && typeof algorithm === 'string' && algorithm.trim().length <= 40)
+    query.algorithm = algorithm.trim()
   if (path === '/updates' && typeof q === 'string' && q.trim() && q.trim().length <= 60)
     query.q = q.trim()
   return { path, query }

@@ -82,7 +82,7 @@ void refresh()
         <section class="panel stack" id="versionTable">
           <header class="section-head">
             <h2>已发布数据集</h2>
-            <RouterLink to="/updates">任务监控 <ArrowUpRight :size="14" /></RouterLink>
+            <RouterLink to="/updates">数据采集任务 <ArrowUpRight :size="14" /></RouterLink>
           </header>
           <div v-for="v in data.versions" :key="v.version_key" class="edition">
             <div class="edition-row">
@@ -191,7 +191,7 @@ void refresh()
         <section class="panel stack" id="liveValidation">
           <header class="section-head">
             <h2>当前配置核验与隔离</h2>
-            <RouterLink to="/governance">数据治理记录 <ArrowUpRight :size="14" /></RouterLink>
+            <RouterLink to="/governance">数据治理 <ArrowUpRight :size="14" /></RouterLink>
           </header>
           <dl class="facts">
             <div>

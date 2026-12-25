@@ -4,6 +4,12 @@ import { api, message } from '.'
 export const fmt = (n: number | null | undefined, digits = 3) =>
   n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('zh-CN', { maximumFractionDigits: digits })
 export const pct = (n: number | null | undefined) => (n == null ? '—' : fmt(n) + '%')
+// 份额接口保留两位小数，正销量被舍入到零时避免误读为零销量。
+export const marketShare = (share: number | null, sales: number) =>
+  share === 0 && sales > 0 ? '＜0.01%' : pct(share)
+// 环比、同比等带正负号的变化率；没有可比较的月份时显示为占位符而不是 0%。
+export const signed = (n: number | null | undefined, digits = 2) =>
+  n == null || !Number.isFinite(n) ? '—' : (n > 0 ? '+' : '') + fmt(n, digits) + '%'
 export function size(n?: number | null) {
   if (n == null) return '未采集'
   if (!n) return '0 B'

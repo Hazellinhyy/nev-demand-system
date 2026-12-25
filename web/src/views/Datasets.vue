@@ -92,7 +92,7 @@ void refresh()
     <section class="panel stack">
       <header class="section-head">
         <h2>归档新数据</h2>
-        <RouterLink to="/research">专题研究与预测 →</RouterLink>
+        <RouterLink to="/research">专题研究 →</RouterLink>
       </header>
       <form class="toolbar" @submit.prevent="upload">
         <input

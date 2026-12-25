@@ -538,8 +538,8 @@ const metrics = computed(() =>
           </table>
         </div>
         <p v-if="session.analyst && index?.total === 0" class="muted">
-          可在 <RouterLink to="/compare">模型比较</RouterLink> 或
-          <RouterLink to="/research">专题研究与预测</RouterLink> 中运行实验并保存报告。
+          可在 <RouterLink to="/compare">模型评估与比较</RouterLink> 或
+          <RouterLink to="/research">专题研究</RouterLink> 中运行实验并保存报告。
         </p>
         <div v-if="pages > 1" class="toolbar compact-controls">
           <button :disabled="page <= 1 || loading" @click="search(page - 1)">上一页</button>{{ page }} /

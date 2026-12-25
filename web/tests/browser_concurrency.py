@@ -281,28 +281,71 @@ def history_resume(tab):
 
 
 def search_and_versions(tab):
-    visit(tab, "analysis", "#topTable tr")
-    tab.get_by_label("查找车系").fill("Model")
-    hold(tab, "/api/vehicles")
-    btn(tab, "检索").click()
+    visit(tab, "analysis", "#monthlyChart .plot")
+    # 总览与排行读到不同快照时，显示真实的 409，重试必须重新读取总览及其摘要。
+    tab.route(
+        "**/api/market/ranking?*",
+        lambda route: route.continue_(
+            headers={**route.request.headers, "x-nev-version": "baseline"}
+        ),
+        times=1,
+    )
+    tab.get_by_role("tab", name="车型销量").click()
+    expect(tab.locator("main [role=alert]")).to_contain_text("市场数据已更新")
+    expect(tab.locator("#exportCsvBtn")).to_be_disabled()
+    with tab.expect_response("**/api/market/overview?*") as refreshed:
+        btn(tab, "重试").click()
+    assert refreshed.value.json()["meta"]["version_key"] == "extended"
+    expect(tab.locator(".rank-bars")).to_be_visible()
+    btn(tab, "表格").click()
+    tab.locator("#topTable tr").first.wait_for()
+    tab.get_by_label("搜索车型或厂商").fill("Model")
+    hold(tab, "/api/market/ranking")
+    btn(tab, "查询").click()
     tab.wait_for_function("() => !!window.resume")
-    btn(tab, "检索").click()
-    assert count(tab, "/api/vehicles") == 1
-    tab.get_by_label("查找车系").fill("零跑C11")
-    btn(tab, "检索").click()
-    table = tab.locator("section", has=tab.get_by_label("查找车系")).locator("tbody")
-    expect(table).to_contain_text("零跑C11")
+    tab.get_by_label("搜索车型或厂商").fill("零跑C11")
+    btn(tab, "查询").click()
+    expect(tab.locator("#topTable")).to_contain_text("零跑C11")
     release(tab)
-    expect(table).not_to_contain_text("Model")
-    assert count(tab, "/api/vehicles") == 2
+    # The late response for the earlier keyword must not overwrite the newer result.
+    expect(tab.locator("#topTable")).not_to_contain_text("Model")
+    assert count(tab, "/api/market/ranking") == 2
+
+    # Hold a real filtered summary, change the energy constraint and reject the stale total.
+    visit(tab, "", "#kpiTotal")
+    hold(tab, "/api/market/overview")
+    btn(tab, "近 12 个月").click()
+    tab.wait_for_function("() => !!window.resume")
+    with tab.expect_response("**/api/market/overview?*") as summary:
+        tab.locator("#energyFilter").select_option("纯电动")
+    current = summary.value.json()
+    assert current["scope"]["energy_type"] == "纯电动" and current["scope"]["months"] == 12
+    expected_total = f"{current['kpis']['total_sales']:,}"
+    expect(tab.locator("#kpiTotal")).to_have_text(expected_total)
+    release(tab)
+    expect(tab.locator("#kpiTotal")).to_have_text(expected_total)
+    expect(tab.locator("#energyBars .bar span")).to_have_text(["纯电动"])
+    tab.locator("#resetFiltersBtn").click()
+    expect(tab.locator("#kpiTotal")).to_be_visible()
 
     # Change version twice, letting the baseline filters arrive last.
     hold(tab, "/api/filters")
     tab.locator("#dataVersion").select_option("baseline")
     tab.wait_for_function("() => !!window.resume")
-    with tab.expect_response("**/api/filters") as active:
+    with (
+        tab.expect_response("**/api/filters") as active,
+        tab.expect_response(
+            lambda r: (
+                "/api/market/overview?" in r.url
+                and r.request.headers.get("x-nev-version") == "extended"
+            )
+        ) as summary,
+    ):
         tab.locator("#dataVersion").select_option("extended")
     assert active.value.request.headers["x-nev-version"] == "extended"
+    payload = summary.value.json()
+    assert payload["meta"]["version_key"] == "extended"
+    expect(tab.locator("#kpiTotal")).to_have_text(f"{payload['kpis']['total_sales']:,}")
     expect(tab.locator(".version small")).to_have_text("2026-10")
     release(tab)
     expect(tab.locator(".version small")).to_have_text("2026-10")
@@ -629,7 +672,7 @@ def sign_in_at_prompt(tab, name, password):
 
 
 def first_login(tab, url, name, initial, password):
-    tab.goto(url + "/web/#/forecast?vehicle=Model%20Y")
+    tab.goto(url + "/web/#/forecast?vehicle=Model%20Y&horizon=3")
     expect(tab.locator("#authSubmitBtn")).to_be_visible()
     check_widths(tab, "受限入口登录")
     sign_in_at_prompt(tab, name, initial)
@@ -649,6 +692,8 @@ def first_login(tab, url, name, initial, password):
     assert tab.evaluate("localStorage.getItem('nev_auth_token')") is None
     sign_in_at_prompt(tab, name, password)
     expect(tab.locator("#vehicleInput")).to_have_value("Model Y")
+    expect(tab.locator("#horizonSelect")).to_have_value("3")
+    expect(tab.locator("#historyChart .plot")).to_be_visible()
     menu(tab, ANALYST)
     check_widths(tab, "重新登录后恢复车系与角色")
     print("PASS 两个独立浏览器环境，管理员创建账号、首登改密与受限目标恢复")
@@ -818,6 +863,7 @@ def main():
         assert errors == [
             (409, "/api/auth/register"),
             (401, "/api/auth/login"),
+            (409, "/api/market/ranking"),
             (409, "/api/data-quality/issues"),
             (401, "/api/forecast-runs"),
         ], errors

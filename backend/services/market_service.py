@@ -359,8 +359,10 @@ def get_filters() -> dict:
     }
 
 
-def get_overview(energy_type: Optional[str] = None) -> dict:
-    snapshot = current_snapshot()
+def get_overview(
+    energy_type: Optional[str] = None, *, snapshot: MarketSnapshot | None = None
+) -> dict:
+    snapshot = snapshot or current_snapshot()
     d = filtered_sales(energy_type, snapshot)
     all_rows = len(snapshot.sales)
     totals = coverage_counts(energy_flags(snapshot.sales.energy_type), snapshot.sales.sales)
@@ -480,16 +482,61 @@ def get_top(
     }
 
 
+def _month(value: Optional[str], label: str) -> Optional[pd.Timestamp]:
+    if not value:
+        return None
+    try:
+        return pd.Timestamp(value + "-01")
+    except ValueError:
+        raise HTTPException(400, f"{label}格式应为 YYYY-MM") from None
+
+
+def scoped_rows(
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    energy_type: Optional[str] = None,
+    maker: Optional[str] = None,
+    vehicle: Optional[str] = None,
+    snapshot: MarketSnapshot | None = None,
+    *,
+    identify: bool = False,
+) -> pd.DataFrame:
+    """时间、能源、厂商、车型四个条件依次收窄，空结果由调用方按“暂无数据”处理。"""
+    snapshot = snapshot or current_snapshot()
+    history = d = filtered_sales(energy_type, snapshot)
+    low, high = _month(start, "起始月份"), _month(end, "结束月份")
+    if low and high and low > high:
+        raise HTTPException(400, "起始月份不能晚于结束月份")
+    if low is not None:
+        d = d[d.month >= low]
+    if high is not None:
+        d = d[d.month <= high]
+    if maker:
+        d = d[d.maker.eq(maker)]
+    if vehicle:
+        d = d[d.vehicle.eq(query_name(vehicle, snapshot.sales))]
+    if identify:
+        # 预测入口只接收能源类型与名称。缩短月份、限定厂商不能消除全历史中的同名冲突。
+        if d is not history:
+            history = history[history.vehicle.isin(d.vehicle.unique())]
+        ambiguous, codes = vehicle_identity(history)
+        d = d.assign(code=codes, ambiguous=d.vehicle.isin(ambiguous))
+    return d
+
+
 def get_vehicles(
     q: str = "",
     energy_type: Optional[str] = None,
     limit: int = 100,
+    *,
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    maker: Optional[str] = None,
 ) -> dict:
-    d = filtered_sales(energy_type)
-    ambiguous, codes = vehicle_identity(d)
+    d = scoped_rows(start, end, energy_type, maker, identify=True)
+    ambiguous = set(d.loc[d.ambiguous, "vehicle"])
     d = (
-        d.assign(code=codes)
-        .groupby(["vehicle", "maker", "energy_type", "code", "month"], as_index=False)
+        d.groupby(["vehicle", "maker", "energy_type", "code", "month"], as_index=False)
         .sales.sum()
         .sort_values("month")
     )

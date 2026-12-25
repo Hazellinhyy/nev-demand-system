@@ -16,10 +16,12 @@ export const roleName: Record<User['role'], string> = {
   analyst: '分析员',
   viewer: '普通用户',
 }
+export const DEFAULT_ENERGY = '新能源汽车'
 export const useSession = defineStore('session', () => {
   const version = ref<'baseline' | 'extended'>(activeVersion())
   const versions = ref<Versions>()
-  const energy = ref('新能源汽车')
+  const energy = ref(sessionStorage.getItem('nev-energy') || DEFAULT_ENERGY)
+  watch(energy, (value) => sessionStorage.setItem('nev-energy', value))
   const filters = ref<string[]>([])
   const user = ref<User | null>(null)
   const authOpen = ref(false)
@@ -65,7 +67,7 @@ export const useSession = defineStore('session', () => {
       if (signal.aborted || token !== localStorage.getItem(TOKEN_KEY)) return
       versions.value = v
       filters.value = f.energy_types
-      if (!filters.value.includes(energy.value)) energy.value = '新能源汽车'
+      if (!filters.value.includes(energy.value)) energy.value = DEFAULT_ENERGY
     } catch (e) {
       if (!signal.aborted && token === localStorage.getItem(TOKEN_KEY)) configError.value = message(e)
     } finally {

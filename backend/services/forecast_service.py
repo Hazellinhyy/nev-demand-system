@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 
@@ -10,6 +11,7 @@ from ..domain.forecasting import (
     compute_time_scope,
     extract_last_contiguous_series,
 )
+from ..domain.forecasting.registry import PRESETS
 from .market_service import (
     MarketSnapshot,
     current_snapshot,
@@ -65,10 +67,51 @@ def capture_history(vehicle: str, energy_type: Optional[str], snapshot: MarketSn
     return rows, series, time_scope(series, snapshot), _observations(rows, series)
 
 
+AUTO_ALGORITHM = "auto"
+
+
+def named_metrics(values: np.ndarray, name: str, minimum: int) -> Optional[dict]:
+    """指定算法时按时间顺序留出最近月份，与模型比较使用同一切分规则。"""
+    size = len(values)
+    test_size = min(12, max(3, size // 5))
+    if size - test_size < minimum:
+        return None
+    try:
+        pred = forecasting._predict_named(values[:-test_size], test_size, name)
+    except ValueError:
+        return None
+    return {
+        **forecasting._metrics(values[-test_size:], pred),
+        "test_months": test_size,
+        "train_months": size - test_size,
+        "validation_model": name,
+    }
+
+
+def get_history(vehicle: str, energy_type: Optional[str] = None) -> dict:
+    """预测流程第二步：先核对历史销量，不触发任何模型拟合。"""
+    snapshot = current_snapshot()
+    d, series, scope, obs = capture_history(vehicle, energy_type, snapshot)
+    labels = month_text(pd.Series(series.index))
+    return {
+        "vehicle": vehicle,
+        "maker": str(d.iloc[-1]["maker"]),
+        "energy_type": str(d.iloc[-1]["energy_type"]),
+        "history_months": len(series),
+        "history_labels": labels,
+        "history_values": [int(x) for x in series],
+        "observations": obs,
+        **scope,
+        "version": snapshot.label,
+        "version_key": snapshot.version_key,
+    }
+
+
 def get_forecast(
     vehicle: str,
     horizon: int = 6,
     energy_type: Optional[str] = None,
+    algorithm: Optional[str] = None,
 ) -> dict:
     snapshot = current_snapshot()
     d, series, scope, obs = capture_history(vehicle, energy_type, snapshot)
@@ -77,7 +120,27 @@ def get_forecast(
     values = series.astype(float).values
     if len(values) < 8:
         raise HTTPException(400, "该车型历史月份少于8个月，暂不适合进行可靠预测")
-    forecast_values, model_name, metrics = forecasting.fit_forecast(values, horizon)
+    selected = (algorithm or AUTO_ALGORITHM).strip()
+    if selected == AUTO_ALGORITHM:
+        forecast_values, model_name, metrics = forecasting.fit_forecast(values, horizon)
+        if metrics:
+            metrics["train_months"] = len(values) - metrics["test_months"]
+        selected = None
+    else:
+        # 沿用模型比较的同一套算法与参数，只更换执行入口，不改变任何拟合逻辑。
+        if selected not in PRESETS:
+            raise HTTPException(400, "未知算法，请从算法目录中重新选择")
+        minimum = PRESETS[selected][0]
+        if len(values) < minimum:
+            raise HTTPException(
+                400, f"{selected} 至少需要 {minimum} 个月连续销量，当前只有 {len(values)} 个月"
+            )
+        try:
+            forecast_values = forecasting._predict_named(values, horizon, selected)
+            metrics = named_metrics(values, selected, minimum)
+        except ValueError as exc:
+            raise HTTPException(400, f"{selected} 无法完成预测：{exc}") from exc
+        model_name = selected
     future_idx = pd.date_range(
         series.index.max() + pd.offsets.MonthBegin(1),
         periods=horizon,
@@ -92,6 +155,7 @@ def get_forecast(
         **scope,
         "model": model_name,
         "selected_model": model_name,
+        "algorithm": selected,
         "energy_type": resolved_energy,
         **snapshot.metadata(),
         "history_labels": month_text(pd.Series(series.index)),
@@ -104,5 +168,6 @@ def get_forecast(
         "series_note": scope["date_note"],
         "note": scope["date_note"]
         + snapshot.label
-        + "。从该车系最近连续销量记录的下一个月起预测。预测值为统计估计，不能替代实际销量。",
+        + "。从该车系最近连续销量记录的下一个月起预测。预测值为统计估计，不能替代实际销量。"
+        "当前算法不提供预测区间，结果中不展示区间。",
     }

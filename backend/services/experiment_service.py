@@ -93,6 +93,16 @@ def _capture_inputs(vehicle: str, horizon: int, energy_type: Optional[str]) -> d
     return inputs
 
 
+def _failure_reason(exc: Exception) -> str:
+    """只向页面输出可理解的失败原因，不回传依赖库堆栈、路径或内部对象。"""
+    text = str(exc).strip()
+    if "xgboost" in text.lower():
+        return "未安装可选依赖 XGBoost，该算法不可用"
+    if isinstance(exc, ValueError) and 0 < len(text) <= 60 and not set("/\\") & set(text):
+        return text
+    return f"模型拟合失败（{type(exc).__name__}），未参与评选"
+
+
 def _evaluate(inputs: dict) -> dict:
     """仅用冻结输入和切分，不查当前市场版本。"""
     values = np.asarray(inputs["history_values"], dtype=float)
@@ -124,7 +134,7 @@ def _evaluate(inputs: dict) -> dict:
                     "status": "拟合未收敛，仅展示" if issues else "成功",
                 }
             )
-        except Exception:
+        except Exception as exc:
             results.append(
                 {
                     "algorithm": name,
@@ -137,6 +147,7 @@ def _evaluate(inputs: dict) -> dict:
                     "forecast_raw": [],
                     "validation_forecast_raw": [],
                     "status": "计算失败，未参与评选",
+                    "reason": _failure_reason(exc),
                 }
             )
     valid = [x for x in results if x["mae"] is not None and x["status"] == "成功"]

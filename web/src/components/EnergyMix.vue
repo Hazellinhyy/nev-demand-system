@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { fmt, pct } from '../api/view'
+import { fmt, marketShare } from '../api/view'
 import Feedback from './Feedback.vue'
 
-const props = defineProps<{
-  distribution: { labels: string[]; sales: number[]; vehicles: number[] }
-  expanded: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    distribution: { labels: string[]; sales: number[]; vehicles: number[] }
+    expanded: boolean
+    embedded?: boolean
+    title?: string
+    note?: string
+  }>(),
+  { title: '能源结构', note: '全部能源 · 累计销量（辆）' },
+)
 const colors = [
   '#126e69',
   '#6d94b3',
@@ -20,6 +26,7 @@ const colors = [
   '#889bac',
   '#ce8651',
   '#516e7e',
+  '#80519e',
 ]
 const focus = ref<number>()
 const pinned = ref(0)
@@ -40,7 +47,7 @@ const items = computed(() => {
       label,
       sales: sales[i],
       count: i < size ? d.vehicles[i] : null,
-      color: colors[i],
+      color: colors[i % colors.length],
       offset,
       ratio,
     }
@@ -51,10 +58,10 @@ const items = computed(() => {
 const current = computed(() => items.value[focus.value ?? pinned.value] || items.value[0])
 </script>
 <template>
-  <section class="panel mix" id="energyBars">
+  <section class="mix" :class="{ panel: !embedded }" id="energyBars">
     <header class="section-head">
-      <h2>能源结构</h2>
-      <small>全部能源 · 累计销量（辆）</small>
+      <h2>{{ title }}</h2>
+      <small>{{ note }}</small>
     </header>
     <template v-if="total && current">
       <div class="composition">
@@ -76,7 +83,9 @@ const current = computed(() => items.value[focus.value ?? pinned.value] || items
             />
           </svg>
           <div aria-live="polite">
-            <b>{{ pct(+current.ratio.toFixed(2)) }}</b><small>{{ current.label }}</small>
+            <b>{{ marketShare(+current.ratio.toFixed(2), current.sales) }}</b><small>{{
+              current.label
+            }}</small>
           </div>
         </div>
         <div class="mix-legend">
@@ -102,7 +111,9 @@ const current = computed(() => items.value[focus.value ?? pinned.value] || items
         <b :style="{ color: current.color }">●</b> {{ current.label }} · {{ fmt(current.sales) }} 辆
         <template v-if="current.count != null"> · {{ fmt(current.count) }} 个车系</template>
       </footer>
-      <small v-if="distribution.labels.length >= 12">占比按累计销量前 12 类的合计值计算。</small>
+      <small v-if="distribution.labels.length > items.length"
+        >其余类别合并展示，占比以当前筛选的全部销量计算。</small
+      >
     </template>
     <Feedback v-else :empty="true" />
   </section>
@@ -121,6 +132,7 @@ const current = computed(() => items.value[focus.value ?? pinned.value] || items
   flex: 1;
 }
 .ring {
+  max-width: 242px;
   position: relative;
   display: grid;
   place-items: center;

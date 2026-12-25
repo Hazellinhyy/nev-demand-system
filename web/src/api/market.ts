@@ -17,7 +17,7 @@ export interface Vehicle {
   vehicle_id?: string | null
 }
 
-interface Candidate extends Vehicle {
+export interface Candidate extends Vehicle {
   latest_month: string
   total_sales: number
   latest_sales: number
@@ -34,6 +34,119 @@ export function useVehicleSearch(energy: string) {
     return load(url)
   }
   return { ...state, search }
+}
+
+export interface MarketScope {
+  start: string | null
+  end: string | null
+  maker: string | null
+  vehicle: string | null
+  energy_type: string | null
+  vehicle_ambiguous: boolean
+  rows: number
+  months: number
+  start_month: string | null
+  end_month: string | null
+}
+
+export interface RankItem {
+  rank: number
+  name: string
+  maker: string | null
+  energy_type: string | null
+  vehicle_id: string | null
+  ambiguous: boolean | null
+  price_range?: string | null
+  sales: number
+  share: number | null
+  months: number
+  vehicles: number | null
+  latest_month: string | null
+  latest_sales: number
+  mom: number | null
+  yoy: number | null
+}
+
+export interface MonthlyPoint {
+  month: string
+  sales: number
+  mom: number | null
+  yoy: number | null
+}
+
+export interface MarketMeta {
+  version: string
+  version_key: string
+  version_digest: string
+  cutoff: string | null
+  updated_at: string | null
+  available_months: string[]
+  makers: string[]
+  definitions: Record<string, string>
+}
+
+export interface MarketOverview {
+  scope: MarketScope
+  kpis: {
+    total_sales: number
+    latest_month: string | null
+    latest_sales: number
+    vehicle_count: number
+    maker_count: number
+    mom: number | null
+    yoy: number | null
+  }
+  monthly: MonthlyPoint[]
+  energy: { energy_type: string; sales: number; vehicles: number; share: number | null }[]
+  top_vehicles: RankItem[]
+  top_makers: RankItem[]
+  meta: MarketMeta
+  profile: {
+    all_sales_rows: number
+    all_sales_start: string | null
+    all_sales_end: string | null
+    spec_rows: number
+    all_sales_volume: number
+    all_energy_matched_rows: number
+    all_energy_match_rate: number | null
+    all_energy_matched_sales: number
+    all_energy_weighted_rate: number | null
+    nev_rows: number
+    energy_unmatched_rows: number
+    pending_verify_rows: number
+    energy_unknown_rows: number
+  }
+}
+
+export interface Ranking {
+  scope: MarketScope
+  dim: 'vehicle' | 'maker'
+  q: string
+  sort: string
+  order: 'asc' | 'desc'
+  page: number
+  page_size: number
+  pages: number
+  total: number
+  items: RankItem[]
+  meta: MarketMeta
+}
+
+// 「近 N 个月」以真实截止月倒推，缺月不会让预设区间向前多算。
+export function presetStart(preset: string, months: string[]) {
+  const latest = months.at(-1)
+  if (!latest || !['12', '36'].includes(preset)) return ''
+  const date = new Date(latest + '-01T00:00:00Z')
+  date.setUTCMonth(date.getUTCMonth() + 1 - Number(preset))
+  return date.toISOString().slice(0, 7)
+}
+
+export function rangePreset(start: string, end: string, months: string[]) {
+  if (!start && !end) return 'all'
+  if (!end && start) {
+    for (const span of ['12', '36']) if (start === presetStart(span, months)) return span
+  }
+  return 'custom'
 }
 
 export interface DataQuality extends QualityBlocks {

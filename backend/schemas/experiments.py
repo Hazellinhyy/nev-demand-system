@@ -21,6 +21,7 @@ class AlgorithmComparisonItem(BaseModel):
     validation_forecast_raw: list[float] = Field(default_factory=list)
     forecast_raw: list[float] = Field(default_factory=list)
     status: str
+    reason: Optional[str] = None
 
 
 class CompareModelsResponse(MarketProvenance):

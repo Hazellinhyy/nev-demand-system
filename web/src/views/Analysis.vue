@@ -1,0 +1,517 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowUpRight, ChevronRight, Download, Search } from '@lucide/vue'
+import { download, query } from '../api'
+import type { Ranking } from '../api/market'
+import { useMarket } from '../composables/useMarket'
+import MonthlyTable from '../components/MonthlyTable.vue'
+import { monthLabel } from '../api/terms'
+import { fmt, marketShare, signed, useAction, useLoad } from '../api/view'
+import { useSession } from '../stores/session'
+import AdminPagination from '../components/AdminPagination.vue'
+import EnergyMix from '../components/EnergyMix.vue'
+import Feedback from '../components/Feedback.vue'
+import LineChart from '../components/LineChart.vue'
+import RankBars from '../components/RankBars.vue'
+import ScopeBar from '../components/ScopeBar.vue'
+import SortTh from '../components/SortTh.vue'
+import ViewToggle from '../components/ViewToggle.vue'
+
+defineOptions({ name: 'MarketAnalysis' })
+
+type Tab = 'monthly' | 'vehicle' | 'maker' | 'energy'
+const tabs: { value: Tab; label: string }[] = [
+  { value: 'monthly', label: '月度走势' },
+  { value: 'vehicle', label: '车型销量' },
+  { value: 'maker', label: '厂商销量' },
+  { value: 'energy', label: '能源结构' },
+]
+const session = useSession()
+const route = useRoute()
+const router = useRouter()
+const {
+  data,
+  loading,
+  error,
+  refresh,
+  filters,
+  start,
+  end,
+  maker,
+  vehicle,
+  months,
+  makers,
+  scope,
+  monthly,
+  distribution,
+  trend,
+} = useMarket()
+const tab = computed(() => tabs.find((t) => route.query.tab === t.value)?.value ?? 'monthly')
+function selectTab(value: Tab) {
+  void router.replace({ path: '/analysis', query: { ...route.query, tab: value } })
+}
+const view = ref<'chart' | 'table'>('chart')
+const search = ref('')
+const q = ref('')
+const sort = ref('sales')
+const order = ref<'asc' | 'desc'>('desc')
+const page = ref(1)
+const pageSize = ref(10)
+const ranking = useLoad<Ranking>()
+const { busy, problem, perform } = useAction()
+
+const ranked = computed(() => tab.value === 'vehicle' || tab.value === 'maker')
+const params = computed(() => ({
+  ...filters.value,
+  version_digest: data.value?.meta.version_digest,
+  dim: tab.value,
+  ...(ranked.value ? { q: q.value, sort: sort.value, order: order.value } : {}),
+}))
+function loadRanking() {
+  if (!ranked.value || !data.value?.scope.rows) return ranking.reset()
+  return ranking.load(
+    '/api/market/ranking' +
+      query({
+        ...params.value,
+        page: page.value,
+        page_size: pageSize.value,
+      }),
+  )
+}
+function find() {
+  const next = search.value.trim()
+  if (q.value === next && page.value === 1) return loadRanking()
+  q.value = next
+  page.value = 1
+}
+function resetRanking() {
+  search.value = q.value = ''
+  sort.value = 'sales'
+  order.value = 'desc'
+  page.value = 1
+  pageSize.value = 10
+}
+function sortBy(field: string, numeric: boolean) {
+  if (sort.value === field) order.value = order.value === 'asc' ? 'desc' : 'asc'
+  else {
+    sort.value = field
+    order.value = numeric ? 'desc' : 'asc'
+  }
+  page.value = 1
+}
+watch(tab, resetRanking, { flush: 'sync' })
+watch(
+  [filters, pageSize],
+  () => {
+    page.value = 1
+  },
+  { flush: 'sync' },
+)
+watch(
+  [params, page, pageSize],
+  () => {
+    problem.value = ''
+    void loadRanking()
+  },
+  { immediate: true },
+)
+const items = computed(() => ranking.data.value?.items ?? [])
+const makerGroups = computed(() => {
+  const totals = new Map<string, number>()
+  for (const row of items.value) {
+    if (row.maker) totals.set(row.maker, (totals.get(row.maker) ?? 0) + row.sales)
+  }
+  return [...totals].sort((a, b) => b[1] - a[1])
+})
+const rangeText = computed(() =>
+  scope.value?.start_month
+    ? monthLabel(scope.value.start_month) +
+      ' — ' +
+      monthLabel(scope.value.end_month) +
+      '（' +
+      scope.value.months +
+      ' 个月）'
+    : '暂无记录',
+)
+const criterion = computed(() =>
+  [
+    '统计口径：' + rangeText.value,
+    '能源类型：' + (scope.value?.energy_type || '全部能源类型'),
+    '厂商：' + (scope.value?.maker || '全部厂商'),
+    '车型：' + (scope.value?.vehicle || '全部车型'),
+    '单位：辆',
+    '数据版本：' +
+      (data.value?.meta.version || '—') +
+      '，数据截止 ' +
+      monthLabel(data.value?.meta.cutoff),
+  ].join(' · '),
+)
+const tabLabel = computed(() => tabs.find((item) => item.value === tab.value)?.label ?? '')
+const definition = computed(() => data.value?.meta.definitions ?? {})
+
+function exportCsv() {
+  return perform(async (signal) => {
+    const controller = new AbortController()
+    const stop = watch(params, () => controller.abort())
+    const period = [scope.value?.start_month, scope.value?.end_month].filter(Boolean).join('_')
+    try {
+      await download(
+        '/api/market/export.csv' + query(params.value),
+        '市场分析_' + tabLabel.value + '_' + (period || '全部') + '.csv',
+        AbortSignal.any([signal, controller.signal]),
+      )
+    } catch (error) {
+      if (!controller.signal.aborted) throw error
+    } finally {
+      stop()
+    }
+  })
+}
+</script>
+
+<template>
+  <div class="stack analysis">
+    <ScopeBar
+      v-model:start="start"
+      v-model:end="end"
+      v-model:maker="maker"
+      v-model:vehicle="vehicle"
+      :months="months"
+      :makers="makers"
+      :has-search="
+        !!search || !!q || sort !== 'sales' || order !== 'desc' || page !== 1 || pageSize !== 10
+      "
+      @reset="resetRanking"
+    />
+    <Feedback :error="error" :loading="loading" :on-retry="refresh" />
+    <template v-if="data && scope">
+      <section v-if="!scope.rows" class="panel empty-state" role="status">
+        <h2>当前筛选条件下没有销量记录</h2>
+        <p class="note">请调整时间范围、能源类型、厂商或车型后重试。</p>
+      </section>
+      <template v-else>
+        <section class="panel">
+          <header class="section-head">
+            <div class="tabs" role="tablist" aria-label="分析维度">
+              <button
+                v-for="item in tabs"
+                :key="item.value"
+                role="tab"
+                type="button"
+                :aria-selected="tab === item.value"
+                @click="selectTab(item.value)"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+            <div class="toolbar">
+              <ViewToggle v-model:view="view" />
+              <button
+                id="exportCsvBtn"
+                type="button"
+                :disabled="busy || (ranked && (!items.length || search.trim() !== q))"
+                @click="exportCsv"
+              >
+                <Download :size="15" />{{ busy ? '导出中…' : '导出 CSV' }}
+              </button>
+            </div>
+          </header>
+          <p class="note caption">{{ criterion }}</p>
+          <p class="notice" v-if="scope.vehicle_ambiguous">
+            同名车系的月销量按名称汇总，排行中按厂商、能源和编号分列。
+          </p>
+          <div v-if="vehicle && session.analyst && !scope.vehicle_ambiguous" class="toolbar caption">
+            <RouterLink :to="{ path: '/forecast', query: { vehicle } }"
+              >预测此车型 <ChevronRight :size="14"
+            /></RouterLink>
+            <RouterLink :to="{ path: '/compare', query: { vehicle } }"
+              >比较模型 <ArrowUpRight :size="14"
+            /></RouterLink>
+            <small>预测使用所选能源范围内最近的连续历史销量。</small>
+          </div>
+        </section>
+
+        <section class="panel stack" role="tabpanel" :aria-label="tabLabel">
+          <template v-if="tab === 'monthly'">
+            <header class="section-head">
+              <h2>月度销量<small>逐月销量及环比、同比</small></h2>
+            </header>
+            <LineChart v-if="view === 'chart'" id="monthlyChart" v-bind="trend" />
+            <MonthlyTable v-else :monthly="monthly" />
+            <p class="note">
+              {{ definition.mom }}；{{
+                definition.yoy
+              }}。上月或去年同月没有记录时，对应变化率显示为“—”，不按 0 计算。
+            </p>
+          </template>
+
+          <template v-else-if="tab === 'energy'">
+            <h2 v-if="view === 'table'">能源结构</h2>
+            <EnergyMix
+              v-if="view === 'chart'"
+              :distribution="distribution"
+              :expanded="true"
+              note="区间累计销量（辆）"
+              embedded
+            />
+            <div v-else class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>能源类型</th>
+                    <th class="num">销量（辆）</th>
+                    <th class="num">市场份额</th>
+                    <th class="num">车系数量</th>
+                  </tr>
+                </thead>
+                <tbody id="energyTable">
+                  <tr v-for="item in data.energy" :key="item.energy_type">
+                    <td>{{ item.energy_type }}</td>
+                    <td class="num">{{ fmt(item.sales) }}</td>
+                    <td class="num">{{ marketShare(item.share, item.sales) }}</td>
+                    <td class="num">{{ fmt(item.vehicles) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="note">
+              {{ definition.share }}。能源类型依据车辆配置识别，未识别的记录归入“未匹配”。
+            </p>
+          </template>
+
+          <template v-else>
+            <header class="section-head">
+              <h2>
+                {{ tab === 'vehicle' ? '车型销量排行' : '厂商销量排行'
+                }}<small>{{ scope.end_month ? '区间累计' : '累计' }}销量、份额与末月变化</small>
+              </h2>
+            </header>
+            <form class="toolbar" @submit.prevent="find">
+              <input
+                type="search"
+                id="rankSearch"
+                v-model="search"
+                aria-label="搜索车型或厂商"
+                :placeholder="tab === 'vehicle' ? '搜索车型或厂商' : '搜索厂商'"
+                maxlength="120"
+              />
+              <button type="submit"><Search :size="15" />查询</button>
+              <small v-if="search.trim() !== q" role="status">点击查询应用新关键词</small>
+              <small v-else-if="ranking.data.value"
+                >共 {{ fmt(ranking.data.value.total) }} 条 ·
+                {{ view === 'table' ? '点击表头排序' : '条长表示本页相对销量' }} ·
+                导出全部匹配记录</small
+              >
+            </form>
+            <Feedback
+              :error="ranking.error.value"
+              :loading="ranking.loading.value"
+              :empty="!items.length"
+              empty-text="没有匹配的排行记录，请修改关键词或重置筛选。"
+              :on-retry="refresh"
+            />
+            <RankBars
+              v-if="view === 'chart' && items.length"
+              :items="items"
+              :selectable="tab === 'maker'"
+              @select="maker = $event.name"
+            />
+            <div v-else-if="items.length" class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <SortTh
+                      field="name"
+                      :numeric="false"
+                      label="名称"
+                      :sort="sort"
+                      :order="order"
+                      @select="sortBy"
+                    />
+                    <template v-if="tab === 'vehicle'">
+                      <th>厂商</th>
+                      <th>能源类型</th>
+                      <th>售价（万元）</th>
+                    </template>
+                    <SortTh
+                      v-else
+                      field="vehicles"
+                      :numeric="true"
+                      label="车系数量"
+                      :sort="sort"
+                      :order="order"
+                      @select="sortBy"
+                    />
+                    <SortTh
+                      field="sales"
+                      :numeric="true"
+                      label="区间销量（辆）"
+                      :sort="sort"
+                      :order="order"
+                      @select="sortBy"
+                    />
+                    <SortTh
+                      field="share"
+                      :numeric="true"
+                      label="市场份额"
+                      :sort="sort"
+                      :order="order"
+                      @select="sortBy"
+                    />
+                    <th>有销量月份</th>
+                    <th>末月</th>
+                    <SortTh
+                      field="latest_sales"
+                      :numeric="true"
+                      label="末月销量（辆）"
+                      :sort="sort"
+                      :order="order"
+                      @select="sortBy"
+                    />
+                    <SortTh
+                      field="mom"
+                      :numeric="true"
+                      label="末月环比"
+                      :sort="sort"
+                      :order="order"
+                      @select="sortBy"
+                    />
+                    <SortTh
+                      field="yoy"
+                      :numeric="true"
+                      label="末月同比"
+                      :sort="sort"
+                      :order="order"
+                      @select="sortBy"
+                    />
+                    <th v-if="tab === 'maker' || session.analyst">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="topTable">
+                  <tr v-for="item in items" :key="item.rank + item.name + (item.maker || '')">
+                    <td>
+                      <span class="rank" :class="{ high: item.rank <= 3 }">{{ item.rank }}</span>
+                      <b class="name">{{ item.name }}</b>
+                      <small v-if="item.ambiguous" class="warn wraptext"
+                        >同名车系 · 编号 {{ item.vehicle_id || '缺失' }}</small
+                      >
+                    </td>
+                    <template v-if="tab === 'vehicle'">
+                      <td>{{ item.maker }}</td>
+                      <td>
+                        <span class="tag">{{ item.energy_type }}</span>
+                      </td>
+                      <td>{{ item.price_range || '暂无报价' }}</td>
+                    </template>
+                    <td v-else class="num">{{ fmt(item.vehicles) }}</td>
+                    <td class="num">{{ fmt(item.sales) }}</td>
+                    <td class="num">{{ marketShare(item.share, item.sales) }}</td>
+                    <td class="num">{{ item.months }}</td>
+                    <td>{{ item.latest_month }}</td>
+                    <td class="num">{{ fmt(item.latest_sales) }}</td>
+                    <td class="num">{{ signed(item.mom) }}</td>
+                    <td class="num">{{ signed(item.yoy) }}</td>
+                    <td v-if="tab === 'maker' || session.analyst" class="wrap actions">
+                      <button v-if="tab === 'maker'" class="link" @click="maker = item.name">
+                        按此厂商筛选
+                      </button>
+                      <template v-else-if="session.analyst">
+                        <span v-if="item.ambiguous" class="muted">身份待核验，暂不可预测</span>
+                        <RouterLink v-else :to="{ path: '/forecast', query: { vehicle: item.name } }"
+                          >预测 <ChevronRight :size="13"
+                        /></RouterLink>
+                        <RouterLink
+                          v-if="!item.ambiguous"
+                          class="push"
+                          :to="{ path: '/compare', query: { vehicle: item.name } }"
+                          >模型比较 <ArrowUpRight :size="13"
+                        /></RouterLink>
+                      </template>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <details v-if="tab === 'vehicle' && makerGroups.length">
+              <summary>按厂商汇总本页 {{ items.length }} 条车型记录</summary>
+              <p class="note">仅合计当前页显示的车系。查看整个筛选范围请切换至厂商销量。</p>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>厂商</th>
+                      <th class="num">本页销量（辆）</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="[name, sales] in makerGroups" :key="name">
+                      <td>{{ name }}</td>
+                      <td class="num">{{ fmt(sales) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+            <AdminPagination
+              :sizes="[10, 20, 50, 100]"
+              v-if="items.length"
+              v-model:page-size="pageSize"
+              :page="ranking.data.value?.page ?? 1"
+              :total="ranking.data.value?.total ?? 0"
+              :disabled="ranking.loading.value"
+              @go="page = $event"
+            />
+            <p class="note">
+              {{ definition.share }}；{{ definition.mom }}；{{ definition.yoy }}。{{
+                definition.vehicle_count
+              }}。
+            </p>
+          </template>
+          <p v-if="problem" class="error toolbar">
+            {{ problem }} <button type="button" @click="refresh">重新加载分析</button>
+          </p>
+        </section>
+      </template>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.empty-state {
+  text-align: center;
+  padding: 40px 20px;
+}
+.rank {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  width: 25px;
+  height: 25px;
+  margin-right: 6px;
+  color: #607088;
+}
+.rank.high {
+  background: #dcf4ee;
+  color: #086b62;
+  font-weight: 650;
+}
+.name {
+  font-weight: 600;
+}
+.actions a + a {
+  margin-left: 12px;
+}
+#topTable td:first-child {
+  white-space: normal;
+  min-width: 150px;
+}
+#topTable td:first-child small {
+  display: block;
+}
+@media (max-width: 740px) {
+  .panel > .section-head .toolbar {
+    width: 100%;
+  }
+}
+</style>

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 
-const props = defineProps<{ page: number; total: number; disabled: boolean }>()
+const props = defineProps<{ page: number; total: number; disabled: boolean; sizes?: number[] }>()
 const size = defineModel<number>('pageSize', { required: true })
 defineEmits<{ go: [page: number] }>()
 const pages = computed(() => Math.max(1, Math.ceil(props.total / size.value)))
@@ -13,7 +13,7 @@ const pages = computed(() => Math.max(1, Math.ceil(props.total / size.value)))
     <label
       >每页条数
       <select v-model.number="size" :disabled="disabled">
-        <option v-for="value in [20, 50, 100]" :key="value">{{ value }}</option>
+        <option v-for="value in sizes ?? [20, 50, 100]" :key="value">{{ value }}</option>
       </select>
     </label>
     <button

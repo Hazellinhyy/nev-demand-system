@@ -563,7 +563,7 @@ function reloadBundled() {
           <summary>从公开月报新建候选批次</summary>
           <p class="muted">
             在所选版本上补采单月。支持 NE
-            时代、第一财经的装车月报，汽车流通协会的乘用车分析和工信部的产销月报。提交前核对月份与口径，失败后可在任务监控中重试。
+            时代、第一财经的装车月报，汽车流通协会的乘用车分析和工信部的产销月报。提交前核对月份与口径，失败后可在数据采集任务中重试。
           </p>
           <form class="toolbar" @submit.prevent="collect(true)">
             <label

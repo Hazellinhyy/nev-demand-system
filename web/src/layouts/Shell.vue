@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, nextTick, onScopeDispose } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   PanelLeftOpen,
@@ -12,7 +12,6 @@ import {
   Layers,
   PanelsTopLeft,
   Settings2,
-  ChevronRight,
 } from '@lucide/vue'
 import { useSession, roleName } from '../stores/session'
 import { versionTitle } from '../api/terms'
@@ -26,14 +25,32 @@ const route = useRoute()
 const router = useRouter()
 const collapsed = ref(localStorage.getItem('nev_sidebar_collapsed') === '1')
 const drawer = ref(false)
+const openButton = ref<HTMLButtonElement>()
+const closeButton = ref<HTMLButtonElement>()
+const compact = window.matchMedia('(max-width: 1000px)')
+function closeDrawer() {
+  drawer.value = false
+}
+compact.addEventListener('change', closeDrawer)
+onScopeDispose(() => compact.removeEventListener('change', closeDrawer))
+watch(drawer, async (open) => {
+  await nextTick()
+  if (open) closeButton.value?.focus()
+  else if (compact.matches) openButton.value?.focus({ preventScroll: true })
+})
 const backOffice = computed(() => inBackOffice(route.path, session.admin))
 const visible = computed(() =>
-  sections.filter((s) => allowed(s.access) && inBackOffice(s.path, session.admin) === backOffice.value),
+  sections
+    .filter((s) => allowed(s.access) && inBackOffice(s.path, session.admin) === backOffice.value)
+    .map((s) => (backOffice.value && s.path === '/datasets' ? { ...s, group: '数据管理' } : s)),
 )
+const currentGroup = computed(() => visible.value.find((s) => s.path === route.path)?.group)
 const groups = computed(() => [...new Set(visible.value.map((s) => s.group))])
-const showEnergy = computed(() => ['/', '/analysis', '/forecast', '/compare'].includes(route.path))
-
+// 能源范围在首页和市场分析中并入页面筛选栏，预测与模型比较仍显示在标题行。
+const inlineEnergy = computed(() => ['/', '/analysis'].includes(route.path))
+const showEnergy = computed(() => inlineEnergy.value || ['/forecast', '/compare'].includes(route.path))
 const showVersion = computed(() => showEnergy.value || ['/quality', '/research'].includes(route.path))
+const description = computed(() => String(route.meta.desc || ''))
 
 // 任务与历史页的汇总已经包含版本，直接从这两个页面进入时复用该响应。
 watch(
@@ -65,7 +82,7 @@ watch(
 <template>
   <div class="shell" :class="{ collapsed, drawer, backOffice }" @keydown.esc="drawer = false">
     <button v-if="drawer" aria-label="收起导航" class="scrim" @click="drawer = false"></button>
-    <aside class="rail">
+    <aside class="rail" id="navigation" aria-label="工作区导航">
       <header class="brand">
         <svg viewBox="0 0 36 36" width="34" height="34" fill="none" aria-hidden="true">
           <rect rx="10" width="36" height="36" fill="#47dfba" />
@@ -80,7 +97,7 @@ watch(
         <b
           >NEV <span>{{ backOffice ? '管理后台' : 'Intelligence' }}</span></b
         >
-        <button class="mobile icon" aria-label="关闭导航" @click="drawer = false">
+        <button ref="closeButton" class="mobile icon" aria-label="关闭导航" @click="drawer = false">
           <X :size="18" />
         </button>
       </header>
@@ -92,6 +109,7 @@ watch(
             :key="s.path"
             :to="s.path"
             :title="s.title"
+            :aria-label="s.title"
             @click="drawer = false"
           >
             <component :is="s.icon" :size="18" :stroke-width="1.8" /><span>{{ s.title }}</span>
@@ -101,6 +119,8 @@ watch(
       <footer>
         <button
           class="desktop"
+          :aria-label="collapsed ? '展开导航' : '折叠导航'"
+          :aria-expanded="!collapsed"
           @click="collapsed = !collapsed"
           :title="collapsed ? '展开导航' : '折叠导航'"
         >
@@ -108,13 +128,20 @@ watch(
         </button>
       </footer>
     </aside>
-    <div class="workspace">
+    <div class="workspace" :inert="drawer">
       <header class="topbar">
-        <button class="mobile icon" aria-label="打开导航" @click="drawer = true">
+        <button
+          ref="openButton"
+          class="mobile icon"
+          aria-label="打开导航"
+          :aria-expanded="drawer"
+          aria-controls="navigation"
+          @click="drawer = true"
+        >
           <Menu :size="20" />
         </button>
         <div class="breadcrumbs desktop">
-          {{ route.meta.group }} <ChevronRight :size="14" /> <b>{{ route.meta.title }}</b>
+          {{ currentGroup }} <span class="sep">/</span> <b>{{ route.meta.title }}</b>
         </div>
         <RouterLink
           v-if="session.admin"
@@ -133,10 +160,11 @@ watch(
               {{ versionTitle(key) }}
             </option>
           </select>
-          <small v-if="session.cutoff && route.path !== '/' && route.path !== '/quality'">{{
-            session.cutoff
-          }}</small>
+          <small v-if="session.cutoff && route.path !== '/quality'">{{ session.cutoff }}</small>
         </div>
+        <span v-else class="edition-label desktop" title="分析工作区所选版本，历史报告按保存时的版本展示"
+          ><Layers :size="15" />{{ versionTitle(session.version) }}</span
+        >
         <template v-if="session.user">
           <div class="identity" :title="session.user.username">
             <b>{{ session.user.username }}</b><small>{{ roleName[session.user.role] }}</small>
@@ -175,9 +203,14 @@ watch(
         <div class="section-head page-title">
           <div class="title-group">
             <h1>{{ route.meta.title }}</h1>
-            <span v-if="route.path === '/'">新能源汽车市场分析与需求预测</span>
+            <p v-if="description" class="page-desc">{{ description }}</p>
           </div>
-          <select id="energyFilter" v-if="showEnergy" v-model="session.energy" aria-label="能源类型">
+          <select
+            id="energyFilter"
+            v-if="showEnergy && !inlineEnergy"
+            v-model="session.energy"
+            aria-label="能源类型"
+          >
             <option v-for="t in session.filters.length ? session.filters : [session.energy]" :key="t">
               {{ t }}
             </option>
@@ -196,7 +229,7 @@ watch(
               session.user?.id,
               session.user?.role,
               session.user?.must_change_password,
-              showEnergy && session.energy,
+              showEnergy && !inlineEnergy && session.energy,
             ].join('-')
           "
         />
@@ -230,11 +263,23 @@ watch(
   min-height: 36px;
   color: var(--blue);
 }
+.edition-label {
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.edition-label svg {
+  margin-right: 6px;
+}
 .topbar > .breadcrumbs {
   margin-right: auto;
 }
 .topbar > .version {
   margin-left: 0;
+}
+.breadcrumbs .sep {
+  color: #9db0b6;
 }
 @media (max-width: 1000px) {
   .topbar > .mobile {
@@ -261,17 +306,9 @@ watch(
     max-width: 12vw;
   }
 }
-
 .title-group {
   display: flex;
-  align-items: center;
-  gap: 15px;
-}
-.title-group span {
-  font-size: 13px;
-  color: var(--muted);
-  border-left: 1px solid #cedadd;
-  padding-left: 15px;
+  min-width: 0;
 }
 .guest-label {
   display: flex;
@@ -289,7 +326,6 @@ watch(
   background: #0c8a7f;
 }
 @media (max-width: 700px) {
-  .title-group span,
   .guest-label::before {
     display: none;
   }

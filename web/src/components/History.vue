@@ -114,7 +114,7 @@ function closePreview() {
         <button id="transferHistoryBtn" :disabled="locked" @click="emit('run', 'transfer')">
           提交在售配置
         </button>
-        <RouterLink to="/updates" class="push">任务监控 →</RouterLink>
+        <RouterLink to="/updates" class="push">数据采集任务 →</RouterLink>
       </div>
       <p class="muted">历史年款用于对照。仅提交符合条件的在售记录，需通过参数校验后方可入库。</p>
     </section>

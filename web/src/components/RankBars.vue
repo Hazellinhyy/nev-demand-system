@@ -1,0 +1,75 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { RankItem } from '../api/market'
+import { fmt, marketShare } from '../api/view'
+
+defineOptions({ name: 'RankBars' })
+// 条长相对于本页最大销量绘制，份额以全部筛选结果为分母，数值始终取自接口，不在前端二次估算。
+const props = withDefaults(defineProps<{ items: RankItem[]; unit?: string; selectable?: boolean }>(), {
+  unit: '辆',
+  selectable: false,
+})
+const emit = defineEmits<{ select: [item: RankItem] }>()
+const largest = computed(() => Math.max(1, ...props.items.map((item) => item.sales)))
+</script>
+
+<template>
+  <div class="rank-bars">
+    <component
+      :is="selectable ? 'button' : 'div'"
+      v-for="item in items"
+      :key="item.rank + item.name"
+      class="share-bar"
+      :class="{ 'is-top': item.rank === 1, selectable }"
+      :type="selectable ? 'button' : undefined"
+      :title="selectable ? '按 ' + item.name + ' 筛选' : fmt(item.sales) + ' ' + unit"
+      @click="selectable && emit('select', item)"
+    >
+      <span>{{ item.rank }}. {{ item.name }}</span>
+      <span class="track" aria-hidden="true"
+        ><i :style="{ width: (100 * item.sales) / largest + '%' }"></i
+      ></span>
+      <b>{{ fmt(item.sales) }}</b>
+      <small v-if="item.share != null">{{ marketShare(item.share, item.sales) }}</small>
+    </component>
+  </div>
+</template>
+
+<style scoped>
+.rank-bars {
+  display: grid;
+  gap: 6px;
+}
+.rank-bars .share-bar {
+  grid-template-columns: minmax(90px, 33%) minmax(36px, 1fr) auto auto;
+  gap: 8px;
+}
+.rank-bars b {
+  text-align: right;
+  min-width: 56px;
+}
+.rank-bars small {
+  min-width: 52px;
+  text-align: right;
+}
+button.selectable {
+  justify-content: start;
+  text-align: left;
+  border-color: transparent;
+  background: none;
+  font-weight: 450;
+  padding-inline: 6px;
+}
+button.selectable:not(:disabled):hover {
+  text-decoration: none;
+  background: var(--surface-2);
+  border-color: transparent;
+  color: var(--ink);
+}
+@media (max-width: 740px) {
+  .rank-bars .share-bar {
+    grid-template-columns: minmax(76px, 34%) minmax(24px, 1fr) auto auto;
+    gap: 6px;
+  }
+}
+</style>

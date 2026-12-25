@@ -11,13 +11,35 @@ class SingleForecastMetrics(BaseModel):
     mae: float
     rmse: float
     mape: Optional[float] = None
+    smape: Optional[float] = None
     test_months: int
+    train_months: Optional[int] = None
     validation_model: str
+
+
+class ForecastHistoryResponse(BaseModel):
+    """只读取销量序列，不拟合模型。"""
+
+    vehicle: str
+    maker: Optional[str] = None
+    energy_type: Optional[str] = None
+    history_months: int
+    history_labels: list[str]
+    history_values: list[int]
+    observations: list[dict[str, Any]]
+    mode: str
+    stale: bool
+    last_observation: str
+    as_of: str
+    date_note: str
+    version: Optional[str] = None
+    version_key: Optional[str] = None
 
 
 class ForecastResponse(MarketProvenance):
     vehicle: str
     maker: Optional[str] = None
+    algorithm: Optional[str] = None
     months: Optional[int] = None
     mode: str
     stale: bool

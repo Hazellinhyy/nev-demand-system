@@ -213,7 +213,7 @@ def product_copy(tab):
 def role_pages(tab, names):
     for path, ready in {
         "": "#kpiTotal",
-        "analysis": "#topTable tr",
+        "analysis": "#monthlyChart .plot",
         "quality": "#qualityGrid",
         "forecast": "#forecastBtn",
         "compare": "#compareBtn",
@@ -271,7 +271,8 @@ def kpis(tab, overview):
 
 def expected_market():
     """独立读取随包能源依据，按同一截止月汇总。七列销量表尚未统一历史别名。"""
-    totals = Counter()
+    # 首页默认按“新能源汽车”筛选，能源结构只统计新能源类别。
+    shares = Counter()
     monthly = Counter()
     vehicles, makers = set(), set()
     models = defaultdict(set)
@@ -282,10 +283,10 @@ def expected_market():
         for row in csv.DictReader(file):
             energy, vehicle, maker = row["能源类别"], row["车型"], row["厂商"]
             month, sales = row["年月"], int(row["销量"])
-            totals[energy] += sales
             models[energy].add(vehicle)
             if energy not in {"纯电动", "插电式混合动力", "增程式", "氢燃料", "新能源（多种动力）"}:
                 continue
+            shares[energy] += sales
             monthly[month] += sales
             vehicles.add(vehicle)
             makers.add(maker)
@@ -300,8 +301,101 @@ def expected_market():
         maker_count=len(makers),
         latest_month=max(monthly),
     )
-    distribution = [(k, v, len(models[k])) for k, v in totals.most_common(12)]
+    distribution = [(k, shares[k], len(models[k])) for k, _ in shares.most_common(12)]
     return kpi, sorted(monthly.items()), distribution, sorted(history.items())
+
+
+def market_controls(tab, initial):
+    """组合四项筛选，核对月度样本、排行跳转、重置和移动端导航。"""
+    tab.set_viewport_size({"width": 390, "height": 900})
+    toggle = btn(tab, "打开导航")
+    toggle.click()
+    expect(btn(tab, "关闭导航")).to_be_focused()
+    expect(tab.locator("#navigation")).to_be_visible()
+    tab.keyboard.press("Escape")
+    expect(toggle).to_be_focused()
+    toggle.click()
+    tab.get_by_role("link", name="市场分析", exact=True).click()
+    expect(tab.locator("#navigation")).to_be_hidden()
+    expect(tab.locator("#monthlyChart .plot")).to_be_visible()
+    toggle.click()
+    tab.get_by_role("link", name="市场总览", exact=True).click()
+    expect(tab.locator("#kpiTotal")).to_be_visible()
+    tab.set_viewport_size({"width": 1440, "height": 900})
+    btn(tab, "折叠导航").click()
+    expect(tab.get_by_role("link", name="市场分析", exact=True)).to_be_visible()
+    btn(tab, "展开导航").click()
+
+    def change(action):
+        payload = response(tab, "/api/market/overview", action, auth=False).json()
+        if payload["scope"]["rows"]:
+            kpis(tab, payload["kpis"])
+        return payload
+
+    change(btn(tab, "自定义").click)
+    change(lambda: tab.get_by_label("起始月份").select_option("2026-01"))
+    change(lambda: tab.get_by_label("结束月份").select_option("2026-06"))
+    change(lambda: tab.get_by_label("厂商", exact=True).select_option("特斯拉中国"))
+    field = tab.locator("#scopeVehicle")
+    matches = response(tab, "/api/vehicles", lambda: field.fill(VEHICLE), auth=False)
+    assert parse_qs(urlsplit(matches.url).query) == {
+        "q": [VEHICLE],
+        "energy_type": [ENERGY],
+        "maker": ["特斯拉中国"],
+        "start": ["2026-01"],
+        "end": ["2026-06"],
+        "limit": ["12"],
+    }
+    option = tab.locator("#scopeVehicleOptions").get_by_text(VEHICLE, exact=True)
+    change(option.first.click)
+    selected = change(lambda: tab.locator("#energyFilter").select_option("纯电动"))
+    history = [(m, n) for m, n in expected_market()[3] if "2026-01" <= m <= "2026-06"]
+    scope = selected["scope"]
+    assert scope["maker"] == "特斯拉中国" and scope["vehicle"] == VEHICLE
+    assert scope["months"] == 6 and scope["energy_type"] == "纯电动"
+    assert selected["kpis"]["total_sales"] == sum(n for _, n in history)
+    assert selected["kpis"]["latest_sales"] == history[-1][1]
+    assert (
+        len(selected["top_makers"]) == len(selected["top_vehicles"]) == len(selected["energy"]) == 1
+    )
+    vue_chart(tab, "monthlyChart", [m for m, _ in history], [[n] for _, n in history])
+    check_widths(tab, "总览自定义区间")
+    assert change(tab.reload) == selected
+    expect(tab.locator("#energyFilter")).to_have_value("纯电动")
+    with tab.expect_response("**/api/market/ranking?*") as ranked:
+        tab.locator(".vehicle-leaders").get_by_role("link", name="完整排行").click()
+    assert ranked.value.ok and ranked.value.json()["scope"] == scope
+    expect(tab.get_by_role("tab", name="车型销量")).to_have_attribute("aria-selected", "true")
+    expect(tab.locator(".rank-bars")).to_contain_text(VEHICLE)
+    tab.go_back()
+    kpis(tab, selected["kpis"])
+    expect(field).to_have_value(VEHICLE)
+    missing = change(lambda: tab.locator("#energyFilter").select_option("增程式"))
+    assert not missing["scope"]["rows"]
+    expect(tab.locator(".empty-state")).to_be_visible()
+    expect(tab.locator("#kpiTotal,#monthlyChart,#topVehicles")).to_have_count(0)
+    restored = change(tab.locator("#resetFiltersBtn").click)
+    assert restored == initial
+    expect(tab.locator("#energyFilter")).to_have_value(ENERGY)
+    expect(tab.get_by_label("厂商", exact=True)).to_have_value("")
+    expect(field).to_have_value("")
+    expect(tab.locator("#resetFiltersBtn")).to_be_disabled()
+    recent = btn(tab, "近 12 个月")
+    change(recent.click)
+    for version, start in (("baseline", "2025-06"), ("extended", "2025-11")):
+        switched = response(
+            tab,
+            "/api/market/overview",
+            lambda version=version: tab.locator("#dataVersion").select_option(version),
+            version=version,
+            auth=False,
+        ).json()
+        assert switched["scope"]["months"] == 12
+        assert switched["scope"]["start_month"] == start
+        kpis(tab, switched["kpis"])
+        expect(recent).to_have_attribute("aria-pressed", "true")
+    assert change(tab.locator("#resetFiltersBtn").click) == initial
+    print("PASS 导航抽屉与折叠、四项组合筛选、区间排行跳转、空态和一键重置")
 
 
 def check_metrics(result, values):
@@ -326,14 +420,17 @@ def check_metrics(result, values):
     )
 
 
-def check_points(tab, months, series):
+def check_points(tab, months, series, *, single_forecast=False):
     rows = tab.locator("#forecastPoints tr")
     expect(rows).to_have_count(len(months))
     cells = rows.evaluate_all(
         "rows => rows.map(r => Array.from(r.cells, c => c.textContent.trim()))"
     )
     for i, month in enumerate(months):
-        assert cells[i] == [month, *[f"{v[i]:,}" if v else "—" for v in series]], cells[i]
+        expected = [month, *[f"{v[i]:,}" if v else "—" for v in series]]
+        if single_forecast:
+            expected.append("统计估计")
+        assert cells[i] == expected, cells[i]
 
 
 def check_predictions(tab, url):
@@ -341,21 +438,35 @@ def check_predictions(tab, url):
     labels = [month for month, _ in history]
     values = [v for _, v in history]
     future = ["2026-11", "2026-12", "2027-01", "2027-02", "2027-03", "2027-04"]
-    with (
-        tab.expect_response("**/api/monthly?*") as sequence,
-        tab.expect_response("**/api/energy-distribution") as bars,
-    ):
-        overview = response(tab, "/api/overview", lambda: tab.goto(url + "/"), auth=True).json()
-    assert {k: overview[k] for k in expected} == expected
-    kpis(tab, expected)
-    data = sequence.value.json()
+    overview = response(tab, "/api/market/overview", lambda: tab.goto(url + "/"), auth=True).json()
+    assert {k: overview["kpis"][k] for k in expected} == expected
+    assert overview["scope"] == {
+        "start": None,
+        "end": None,
+        "energy_type": ENERGY,
+        "maker": None,
+        "vehicle": None,
+        "vehicle_ambiguous": False,
+        "rows": 17014,
+        "months": len(monthly),
+        "start_month": monthly[0][0],
+        "end_month": monthly[-1][0],
+    }
+    kpis(tab, overview["kpis"])
+    data = {
+        "labels": [point["month"] for point in overview["monthly"]],
+        "values": [point["sales"] for point in overview["monthly"]],
+    }
     assert data == {"labels": [m for m, _ in monthly], "values": [v for _, v in monthly]}
     vue_chart(tab, "monthlyChart", data["labels"], [[v] for _, v in monthly])
     plot = tab.locator("#monthlyChart .plot")
     plot.hover(position={"x": 53, "y": 75})
     expect(plot.locator(".tip")).to_contain_text(monthly[0][0])
-    dist = bars.value.json()
-    assert list(zip(dist["labels"], dist["sales"], dist["vehicles"], strict=True)) == distribution
+    # 能源结构、车型前十、厂商前十都取自同一次总览响应。
+    dist = overview["energy"]
+    assert [(e["energy_type"], e["sales"], e["vehicles"]) for e in dist] == distribution
+    total = sum(n for _, n, _ in distribution)
+    assert [e["share"] for e in dist] == [round(100 * n / total, 2) for _, n, _ in distribution]
     assert tab.locator("#energyBars .bar span").all_text_contents() == [
         key for key, _, _ in distribution[:7]
     ]
@@ -363,18 +474,59 @@ def check_predictions(tab, url):
         f"{n:,}" for _, n, _ in distribution[:7]
     ]
     tab.locator("#energyBars .bar", has_text="纯电动").click()
-    share = 100 * dist["sales"][dist["labels"].index("纯电动")] / sum(dist["sales"])
+    share = dist[[e["energy_type"] for e in dist].index("纯电动")]["share"]
+    assert share == round(100 * distribution[0][1] / total, 2)
     expect(tab.locator("#energyBars .ring b")).to_have_text(
         f"{share:.2f}".rstrip("0").rstrip(".") + "%"
     )
     expect(tab.locator("#energyBars footer")).to_contain_text("纯电动")
-    btn(tab, "近一年").click()
+    assert tab.locator("#topVehicles tr td:nth-child(2) a:first-child").all_text_contents() == [
+        item["name"] for item in overview["top_vehicles"]
+    ]
+    assert [
+        int(text.replace(",", ""))
+        for text in tab.locator("#topVehicles tr td:nth-child(5)").all_text_contents()
+    ] == [item["sales"] for item in overview["top_vehicles"]]
+    bars = tab.locator(".rank-bars .share-bar")
+    assert bars.locator("span:first-child").all_text_contents() == [
+        f"{i + 1}. {item['name']}" for i, item in enumerate(overview["top_makers"])
+    ]
+    assert [int(text.replace(",", "")) for text in bars.locator("b").all_text_contents()] == [
+        item["sales"] for item in overview["top_makers"]
+    ]
+    assert [
+        float(text.rstrip("%").replace(",", ""))
+        for text in bars.locator("small").all_text_contents()
+    ] == [item["share"] for item in overview["top_makers"]]
+    # 时间范围预设与图表、表格切换：表格显示最近月份在前的逐月销量和环比。
+    recent = response(tab, "/api/market/overview", btn(tab, "近 12 个月").click, auth=True).json()
+    assert recent["scope"]["months"] == 12
+    kpis(tab, recent["kpis"])
     vue_chart(tab, "monthlyChart", data["labels"][-12:], [[v] for _, v in monthly[-12:]])
-    btn(tab, "全部").click()
+    btn(tab, "表格").click()
+    expect(tab.locator("#monthlyTable tr")).to_have_count(12)
+    rows = tab.locator("#monthlyTable tr").evaluate_all(
+        "rows => rows.map(r => Array.from(r.cells, c => c.textContent.trim()))"
+    )
+    assert [row[1] for row in rows] == [f"{v:,}" for _, v in reversed(monthly[-12:])]
+    change = round(100 * (monthly[-1][1] - monthly[-2][1]) / monthly[-2][1], 2)
+    assert abs(float(rows[0][2].rstrip("%")) - change) < 0.005, rows[0]
+    btn(tab, "图表").click()
+    restored = response(tab, "/api/market/overview", btn(tab, "全部").click, auth=True).json()
+    assert restored == overview
+    kpis(tab, restored["kpis"])
+    vue_chart(tab, "monthlyChart", data["labels"], [[v] for _, v in monthly])
     print("PASS 独立核算 KPI、能源结构、127 个月销量和键盘、鼠标、触控查看")
     menu(tab, ANALYST)
-    visit(tab, "forecast", "#vehicleInput")
-    tab.locator("#vehicleInput").fill(VEHICLE)
+    # 打开预测页先读历史数据，不需要用户再次输入默认车型或先执行预测。
+    history_response = response(
+        tab, "/api/forecast/history", lambda: visit(tab, "forecast", "#vehicleInput"), auth=True
+    ).json()
+    expect(tab.locator("#vehicleInput")).to_have_value(VEHICLE)
+    assert history_response["history_values"] == values
+    assert history_response["history_labels"] == labels
+    vue_chart(tab, "historyChart", labels, [[n] for n in values])
+    expect(tab.locator("#forecastChart")).to_have_count(0)
     tab.locator("#horizonSelect").select_option("6")
     after = response(tab, "/api/forecast", tab.locator("#forecastBtn").click, auth=True)
     before = after.json()
@@ -382,12 +534,17 @@ def check_predictions(tab, url):
         "vehicle": [VEHICLE],
         "horizon": ["6"],
         "energy_type": [ENERGY],
+        "algorithm": ["auto"],
     }
     assert before["vehicle"] == VEHICLE and before["forecast_labels"] == future
+    assert before["algorithm"] is None
     assert before["source_digest"] == before["base_file_digest"][:12]
     assert before["version_key"] == "extended"
     # 直接请求测试服务，逐项断言权限与版本冲突。页面自身仍禁止任何非预期错误。
-    headers = {"Authorization": after.request.headers["authorization"]}
+    headers = {
+        "Authorization": after.request.headers["authorization"],
+        "X-NEV-Version": after.request.headers["x-nev-version"],
+    }
     assert tab.request.get(url + "/api/admin/users", headers=headers).status == 403
     assert (
         tab.request.get(url + "/api/forecast?vehicle=UnknownModel1234", headers=headers).status
@@ -399,9 +556,31 @@ def check_predictions(tab, url):
     vue_chart(
         tab, "forecastChart", labels + future, [[n] for n in values + before["forecast_values"]]
     )
-    check_points(tab, future, [before["forecast_values"]])
+    check_points(tab, future, [before["forecast_values"]], single_forecast=True)
     tab.locator("details.panel summary").click()
     expect(tab.locator("details.panel tbody tr")).to_have_count(len(values))
+    # 历史实线和预测虚线在连接点仅展示实际销量。
+    expect(tab.locator("#forecastChart .legend")).to_contain_text("预测销量（统计估计）")
+    expect(tab.locator("#forecastChart path[stroke]:not([stroke-dasharray])")).to_have_count(1)
+    expect(tab.locator("#forecastChart path[stroke][stroke-dasharray]")).to_have_count(1)
+    check_widths(tab, "单车预测结果与样本明细")
+    # 手动选择移动平均时，结果应与直接请求指定算法得到的预测一致。
+    chosen = tab.request.get(
+        url + "/api/forecast",
+        params={"vehicle": VEHICLE, "horizon": 6, "energy_type": ENERGY, "algorithm": "移动平均"},
+        headers=headers,
+    ).json()
+    assert chosen["version_digest"] == before["version_digest"]
+    assert chosen["model"] == chosen["algorithm"] == "移动平均"
+    mean = sum(values[-3:]) / 3
+    assert chosen["forecast_values"] == [round(mean)] * 6
+    tab.locator("#algorithmSelect").select_option("移动平均")
+    named = response(tab, "/api/forecast", tab.locator("#forecastBtn").click, auth=True).json()
+    assert named == chosen
+    check_points(tab, future, [chosen["forecast_values"]], single_forecast=True)
+    expect(tab.locator("#exportXlsxBtn")).to_have_count(0)
+    tab.locator("#algorithmSelect").select_option("auto")
+    print("PASS 预测流程六步、历史销量、指定算法与自动选择结果一致")
     print("PASS Model Y 单车样本依据和预测边界", list(zip(future, before["forecast_values"])))
     visit(tab, "compare", "#compareVehicleInput")
     tab.locator("#compareVehicleInput").fill(VEHICLE)
@@ -424,13 +603,26 @@ def check_predictions(tab, url):
     ]
     assert best[0]["algorithm"] == latest["best_by_rmse"] == "季节性朴素"
     for result in latest["results"]:
-        if result["algorithm"] == "XGBoost" and result["status"].startswith("不可用"):
+        if result["algorithm"] == "XGBoost" and result["rmse"] is None:
+            assert "不可用" in result["status"] or "XGBoost" in (result["reason"] or "")
             assert not result["forecast"] and result["rmse"] is None
             continue
         check_metrics(result, values)
     check_points(tab, future, [r["forecast"] for r in latest["results"]])
-    for key in ("rmse", "mae", "rmse"):
-        btn(tab, key.upper()).click()
+    # 排名与表格分开检查，避免显示顺序与指标表头错位。
+    winner = best[0]
+    row = tab.locator("#compareTable tr").filter(
+        has=tab.get_by_text(winner["algorithm"], exact=True)
+    )
+    expect(row).to_have_count(1)
+    for index, key in enumerate(("rmse", "mae", "mape", "smape"), start=2):
+        expected_score = f"{winner[key]:,.3f}".rstrip("0").rstrip(".")
+        if key in ("mape", "smape"):
+            expected_score += "%"
+        expect(row.locator(f"td:nth-child({index})")).to_have_text(expected_score)
+    for label in ("RMSE", "MAE", "MAPE", "sMAPE", "RMSE"):
+        key = label.lower()
+        btn(tab.get_by_role("group", name="误差排名指标"), label).click()
         placed = sorted(
             [r for r in latest["results"] if r["status"] == "成功" and r[key] is not None],
             key=lambda r: r[key],
@@ -465,6 +657,7 @@ def check_predictions(tab, url):
         [[n] for n in prior["history_values"]]
         + [[r["forecast"][i] for r in best] for i in range(prior["horizon"])],
     )
+    check_widths(tab, "模型比较与外推结果")
     btn(tab, "查看回测").click()
     check_points(
         tab, labels[-12:], [values[-12:], *[r["validation_forecast"] for r in latest["results"]]]
@@ -497,23 +690,129 @@ def check_predictions(tab, url):
         "前 3 条曲线",
         [r["algorithm"] for r in best],
     )
+    # 从比较页直接采用最低 RMSE 模型，单车预测复用相同输入和算法。
+    link = tab.locator('main a[href^="#/forecast?"]').filter(has_text=winner["algorithm"])
+    link.click()
+    expect(tab.locator("#vehicleInput")).to_have_value(prior["vehicle"])
+    expect(tab.locator("#horizonSelect")).to_have_value(str(prior["horizon"]))
+    expect(tab.locator("#algorithmSelect")).to_have_value(winner["algorithm"])
+    selected = response(tab, "/api/forecast", tab.locator("#forecastBtn").click, auth=True).json()
+    assert selected["algorithm"] == selected["model"] == winner["algorithm"]
+    assert selected["version_digest"] == prior["version_digest"]
+    assert selected["forecast_labels"] == prior["forecast_labels"]
+    assert selected["forecast_values"] == winner["forecast"]
+    for key in ("mae", "rmse", "mape", "smape"):
+        assert selected["metrics"][key] == winner[key]
+    check_points(tab, future, [winner["forecast"]], single_forecast=True)
+    print("PASS 比较页最低 RMSE 模型用于单车预测，逐月结果和四项指标一致")
     return rid, md
 
 
 def admin_pages(tab, shots):
-    visit(tab, "analysis", "#topTable tr")
-    tab.reload()
-    tab.locator("#topTable tr").first.wait_for()
+    visit(tab, "analysis", "#monthlyChart .plot")
+    overview = response(tab, "/api/market/overview", tab.reload, auth=True).json()
+    tab.locator("#monthlyChart .plot").wait_for()
     visit(tab, "quality", "#qualityGrid")
     tab.go_back()
-    tab.locator("#topTable tr").first.wait_for()
-    tab.get_by_label("榜单长度").select_option("10")
-    expect(tab.locator("#topTable tr")).to_have_count(10)
-    tab.locator(".makers summary").click()
-    tab.locator(".makers tr").first.wait_for()
-    tab.get_by_label("查找车系").fill(VEHICLE)
-    btn(tab, "检索").click()
-    tab.locator("tr", has_text=VEHICLE).first.wait_for()
+    tab.locator("#monthlyChart .plot").wait_for()
+
+    def check_bars(items):
+        bars = tab.locator(".rank-bars .share-bar")
+        expect(bars.locator("span:first-child")).to_have_text(
+            [f"{item['rank']}. {item['name']}" for item in items]
+        )
+        expect(bars.locator("b")).to_have_text([f"{item['sales']:,}" for item in items])
+
+    def check_table(items):
+        rows = tab.locator("#topTable tr")
+        expect(rows).to_have_count(len(items))
+        expect(rows.locator("td:first-child b")).to_have_text([item["name"] for item in items])
+        expect(rows.locator("td:nth-child(3)")).to_have_text(
+            [item["energy_type"] for item in items]
+        )
+        expect(rows.locator("td:nth-child(5)")).to_have_text(
+            [f"{item['sales']:,}" for item in items]
+        )
+
+    def rank(action, **expected):
+        reply = response(tab, "/api/market/ranking", action, auth=True)
+        result = reply.json()
+        digest = overview["meta"]["version_digest"]
+        assert result["meta"]["version_digest"] == digest
+        assert parse_qs(urlsplit(reply.url).query)["version_digest"] == [digest]
+        assert result["dim"] == "vehicle" and result["scope"]["energy_type"] == ENERGY
+        assert {k: result[k] for k in expected} == expected
+        check_table(result["items"])
+        return result
+
+    def export_csv(**expected):
+        with tab.expect_download() as saved:
+            result = response(
+                tab, "/api/market/export.csv", tab.locator("#exportCsvBtn").click, auth=True
+            )
+        args = parse_qs(urlsplit(result.url).query)
+        assert args["energy_type"] == [ENERGY]
+        assert args["version_digest"] == [overview["meta"]["version_digest"]]
+        assert all(args.get(k) == [v] for k, v in expected.items()), args
+        with saved.value.path().open(encoding="utf-8-sig", newline="") as source:
+            return list(csv.DictReader(source))
+
+    # 从实际界面触发的响应核对名次与数值，切换每页条数时应从第一页开始。
+    tab.get_by_role("tab", name="车型销量").click()
+    first = overview["top_vehicles"]
+    assert len(first) == 10
+    check_bars(first)
+    btn(tab, "表格").click()
+    check_table(first)
+    size = tab.get_by_label("每页条数")
+    expect(size).to_have_value("10")
+    second = rank(btn(tab, "下一页").click, page=2, page_size=10)
+    twenty = rank(lambda: size.select_option("20"), page=1, page_size=20)
+    assert len(twenty["items"]) == 20 and twenty["items"] == first + second["items"]
+    assert rank(lambda: size.select_option("10"), page=1, page_size=10)["items"] == first
+    check_widths(tab, "车型排行与分页")
+
+    # 第一次选择数值指标按降序，再次选择切换为升序。搜索和导出均保留此顺序。
+    share = tab.get_by_role("button", name="市场份额", exact=True)
+    for order in ("desc", "asc"):
+        ranked = rank(share.click, sort="share", order=order, page=1)
+        values = [item["share"] for item in ranked["items"]]
+        assert values == sorted(values, reverse=order == "desc")
+    tab.get_by_label("搜索车型或厂商").fill("Model")
+    matched = rank(btn(tab, "查询").click, q="Model", sort="share", order="asc")
+    assert 1 < matched["total"] <= 10
+    exported = export_csv(dim="vehicle", q="Model", sort="share", order="asc")
+    assert len(exported) == matched["total"]
+    assert [(r["车型"], r["厂商"], int(r["区间销量（辆）"])) for r in exported] == [
+        (item["name"], item["maker"], item["sales"]) for item in matched["items"]
+    ]
+    tab.get_by_label("搜索车型或厂商").fill(VEHICLE)
+    found = rank(btn(tab, "查询").click, q=VEHICLE)
+    expect(tab.locator("#topTable")).to_contain_text(VEHICLE)
+    assert 0 < found["total"] <= 10
+    # 图表沿用检索结果，切换维度时不应把车名当作厂商筛选条件。
+    btn(tab, "图表").click()
+    check_bars(found["items"])
+    tab.get_by_role("tab", name="厂商销量").click()
+    assert len(overview["top_makers"]) == 10
+    check_bars(overview["top_makers"])
+    makers = export_csv(dim="maker")
+    assert len(makers) == overview["kpis"]["maker_count"]
+    assert [(r["厂商"], int(r["区间销量（辆）"])) for r in makers[:10]] == [
+        (item["name"], item["sales"]) for item in overview["top_makers"]
+    ]
+    tab.get_by_role("tab", name="能源结构").click()
+    distribution = expected_market()[2]
+    expect(tab.locator("#energyBars .bar span")).to_have_text([k for k, _, _ in distribution])
+    btn(tab, "表格").click()
+    energy = tab.locator("#energyTable tr")
+    expect(energy).to_have_count(len(distribution))
+    expect(energy.locator("td:first-child")).to_have_text([k for k, _, _ in distribution])
+    expect(energy.locator("td:nth-child(2)")).to_have_text([f"{n:,}" for _, n, _ in distribution])
+    expect(energy.locator("td:last-child")).to_have_text([f"{n:,}" for _, _, n in distribution])
+    expect(tab.locator("main")).to_contain_text("统计口径：")
+    expect(tab.locator("main .error, .toast.error")).to_have_count(0)
+    check_widths(tab, "市场分析")
     visit(tab, "quality", "#qualityGrid")
     visit(tab, "research", "form.panel")
     visit(tab, "datasets", "tbody tr")
@@ -566,10 +865,12 @@ def admin_pages(tab, shots):
     visit(tab, "governance", "#historyScope")
     expect(tab.locator("#historyScope .batch")).to_have_count(4)
     assert downloaded(tab, btn(tab, "下载明细")).stat().st_size > 100
-    print("PASS 市场检索、质量、研究入口、上传审核删除、计划、配置快照、历史报告、用户停启")
+    print(
+        "PASS 市场分析维度、排序、检索、导出、质量、研究入口、上传审核删除、计划、配置快照、历史报告、用户停启"
+    )
     for path, ready in [
         ("", "#kpiTotal"),
-        ("analysis", "#topTable tr"),
+        ("analysis", "#monthlyChart .plot"),
         ("quality", "#qualityGrid"),
         ("forecast", "#forecastBtn"),
         ("compare", "#compareBtn"),
@@ -583,20 +884,15 @@ def admin_pages(tab, shots):
         ("governance", "#historyScope .batch"),
     ]:
         visit(tab, path, ready)
+        if path == "forecast":
+            expect(tab.locator("#historyChart .plot")).to_be_visible()
+        if path == "compare":
+            expect(tab.locator("#compareBtn")).to_be_enabled()
+        if shots:
+            expect(tab.locator(".toast")).to_have_count(0)
         expect(tab.locator(".placeholder .spinner")).to_have_count(0)
         product_copy(tab)
-        for width in (1440, 1024, 768, 390):
-            tab.set_viewport_size({"width": width, "height": 900})
-            tab.evaluate(
-                "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
-            )
-            assert tab.evaluate("document.body.scrollWidth <= innerWidth"), (
-                path,
-                width,
-            )
-            if shots:
-                tab.screenshot(path=shots / f"{path or 'overview'}-{width}.png")
-        tab.set_viewport_size({"width": 1440, "height": 900})
+        check_widths(tab, path or "overview", shots)
     visit(tab, "", "#monthlyChart .plot")
     plot = tab.locator("#monthlyChart .plot")
     plot.tap(position={"x": 53, "y": 80})
@@ -604,18 +900,27 @@ def admin_pages(tab, shots):
     print("PASS 13 路由 × 1440 / 1024 / 768 / 390 px 无页面横向溢出")
 
 
-def check_widths(tab, area):
+def check_widths(tab, area, shots=None):
     for width in (1440, 1024, 768, 390):
         tab.set_viewport_size({"width": width, "height": 900})
         tab.evaluate(
             "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
         )
         assert tab.evaluate("""() => document.body.scrollWidth <= innerWidth &&
+            document.documentElement.scrollWidth <= innerWidth &&
             [...document.querySelectorAll('dialog[open]')].every(
-              d => d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().right <= innerWidth)"""), (
+              d => d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().left >= 0 &&
+                   d.getBoundingClientRect().right <= innerWidth)"""), (
             area,
             width,
         )
+        if area == "overview":
+            expect(tab.locator("#topVehicles tr")).to_have_count(10)
+            assert tab.locator(".vehicle-leaders .table-wrap").evaluate(
+                "el => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1"
+            ), ("首页前十应完整展开", width)
+        if shots:
+            tab.screenshot(path=shots / f"{area}-{width}.png", full_page=area == "overview")
     tab.set_viewport_size({"width": 1440, "height": 900})
 
 
@@ -623,7 +928,7 @@ def guest_pages(tab, url, calls):
     expect(tab.locator(".topbar")).to_contain_text("游客浏览")
     expect(tab.locator("#marketScope")).to_contain_text("17,014 条")
     expect(tab.locator("#marketScope")).to_contain_text("67.15%")
-    visit(tab, "analysis", "#topTable")
+    visit(tab, "analysis", "#monthlyChart .plot")
     visit(tab, "quality", "#qualityGrid")
     expect(tab.locator("#qualityGrid b")).to_have_text(
         ["71,717", ">99.99%", "67.15%", "62.87%", "100%", "23,556"]
@@ -671,6 +976,7 @@ def guest_pages(tab, url, calls):
         "/api/monthly",
         "/api/top",
         "/api/energy-distribution",
+        "/api/market/overview",
         "/api/vehicles",
         "/api/data-quality",
     }, calls
@@ -695,7 +1001,7 @@ def issue_records(tab, admin):
         )
         product_copy(tab)
         tab.keyboard.press("Escape")
-    visit(tab, "analysis", "#topTable")
+    visit(tab, "analysis", "#monthlyChart .plot")
     visit(tab, "quality", "#qualityGrid")
     tab.locator("#showUnclassified").click()
     first = response(
@@ -730,28 +1036,31 @@ def issue_records(tab, admin):
 def run(tab, url, shots, admin):
     calls = []
     tab.on("request", lambda r: calls.append(urlsplit(r.url).path) if "/api/" in r.url else None)
-    initial = response(tab, "/api/overview", lambda: tab.goto(url + "/web/"), auth=False).json()
+    initial = response(
+        tab, "/api/market/overview", lambda: tab.goto(url + "/web/"), auth=False
+    ).json()
     menu(tab, PUBLIC)
     assert tab.request.get(url + "/api/forecast?vehicle=Model%20Y").status == 401
-    kpis(tab, initial)
+    kpis(tab, initial["kpis"])
     for version in ("baseline", "extended"):
         ov = response(
             tab,
-            "/api/overview",
+            "/api/market/overview",
             lambda version=version: tab.locator("#dataVersion").select_option(version),
             version=version,
             auth=False,
         ).json()
-        kpis(tab, ov)
+        kpis(tab, ov["kpis"])
     assert initial == ov
     for energy in ("纯电动", "插电式混合动力", ENERGY):
         ov = response(
             tab,
-            "/api/overview",
+            "/api/market/overview",
             lambda energy=energy: tab.locator("#energyFilter").select_option(energy),
             auth=False,
         ).json()
-        kpis(tab, ov)
+        kpis(tab, ov["kpis"])
+        assert ov["scope"]["energy_type"] == energy
         for key in (
             "all_energy_match_rate",
             "all_sales_volume",
@@ -762,14 +1071,16 @@ def run(tab, url, shots, admin):
             "pending_verify_rows",
             "energy_unknown_rows",
         ):
-            assert initial[key] == ov[key], key
+            # 样本概况统计整个数据版本，不随能源筛选变化。
+            assert initial["profile"][key] == ov["profile"][key], key
     print("PASS 游客双版本、切换能源与请求头")
+    tab.locator("#marketData summary").click()
     expect(tab.locator("#marketData")).to_contain_text("23,064 款")
     expect(tab.locator("#marketData")).to_contain_text("165,474,471 / 263,221,673 辆")
-    tab.locator("#marketData summary").click()
     product_copy(tab)
     role_pages(tab, PUBLIC)
     guest_pages(tab, url, calls)
+    market_controls(tab, initial)
     analyst = secrets.token_urlsafe(18)
     viewer = secrets.token_urlsafe(18)
     account(tab, "test_admin", admin, register=False)

@@ -109,11 +109,13 @@ jobs:
         run: ${{ matrix.python }} -m scripts.audit.recommendation_study --verify
       - name: Recompute rolling-window scores from the frozen forecasts
         run: ${{ matrix.python }} -m scripts.audit.rolling_study --verify
+      - name: Verify pending predictions without using future sales
+        run: ${{ matrix.python }} -m scripts.audit.forward_study --verify
       - name: Test deployment, permissions, offline update and reports
         run: >-
           ${{ matrix.python }} -m pytest -q tests/test_desktop.py tests/test_deployment.py
           tests/test_application.py tests/test_offline_schedule.py tests/test_offline_feed.py tests/api/test_single_report.py
-          tests/api/test_forecast_outcomes.py
+          tests/api/test_forecast_outcomes.py tests/test_research_restore.py
       - run: ${{ matrix.python }} -m playwright install --with-deps chromium
       - name: Launch through the native entry point and drill a backup
         run: ${{ matrix.python }} web/tests/browser_desktop.py --channel chromium

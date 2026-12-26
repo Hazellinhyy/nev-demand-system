@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import socket
 import tempfile
 from pathlib import Path
 
@@ -19,6 +20,21 @@ for key, name in {
     "LOG_DIR": "logs",
 }.items():
     os.environ["NEV_" + key] = str(_root / name)
+
+
+@pytest.fixture
+def no_external_network(monkeypatch):
+    # Windows 的 asyncio 使用回环地址构造 socketpair。仅放行本机回环连接。
+    def guard(connect):
+        def checked(sock, address):
+            if isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1"):
+                return connect(sock, address)
+            pytest.fail("离线操作不应访问外部网络")
+
+        return checked
+
+    for method in ("connect", "connect_ex"):
+        monkeypatch.setattr(socket.socket, method, guard(getattr(socket.socket, method)))
 
 
 @pytest.fixture(scope="session")

@@ -141,14 +141,10 @@ def test_backup_rollback_drill(tmp_path, bundle, source):
         ]["test"] == [12]
 
 
-def test_restored_report_without_network(tmp_path, bundle, monkeypatch):
+def test_restored_report_without_network(tmp_path, bundle, no_external_network):
     from backend.repositories.experiment_repository import search_experiment_runs
     from backend.services.report_service import saved_markdown_response
 
-    def refuse_network(*args, **kwargs):
-        pytest.fail("离线报告不应连接网络")
-
-    monkeypatch.setattr(socket.socket, "connect", refuse_network)
     db = tmp_path / "offline/system.db"
     migrator.restore_backup_bundle(bundle, db)
     with closing(sqlite3.connect(db)) as c:

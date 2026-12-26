@@ -2,7 +2,6 @@
 
 import hashlib
 import shutil
-import socket
 from pathlib import Path
 
 import pytest
@@ -32,16 +31,12 @@ def _select(monkeypatch, directory):
     return db, uploads, research
 
 
-def test_offline_research_snapshot_roundtrip(tmp_path, monkeypatch, seed_db):
+def test_offline_research_snapshot_roundtrip(tmp_path, monkeypatch, seed_db, no_external_network):
     src, dst = tmp_path / "source", tmp_path / "restore"
     db, uploads, research = _select(monkeypatch, src)
     shutil.copytree(config.ROOT / "data/research", research)
     migrator.run_migrations(db)
 
-    def block_network(*args, **kwargs):
-        pytest.fail("归档和重跑必须可以离线完成")
-
-    monkeypatch.setattr(socket.socket, "connect", block_network)
     api = TestClient(app, headers={"X-NEV-Version": "extended"})
     credentials = {"username": "restore_admin", "password": "test-session-only"}
     assert auth_service.initialize_admin(**credentials)["role"] == "admin"

@@ -7,12 +7,26 @@ from typing import Optional
 from .config import get_db_file
 
 
+class _ScopedConnection(sqlite3.Connection):
+    """连接上下文拥有文件句柄。SQLite 默认退出上下文时只提交或回滚。"""
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
+
+
 def db_conn(db_path: Optional[Path] = None) -> sqlite3.Connection:
     """建立 SQLite 连接，配置 busy_timeout=5000ms 并启用按列名访问的 sqlite3.Row。"""
     target = Path(db_path) if db_path is not None else get_db_file()
     target.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(target, timeout=30.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA busy_timeout = 5000")
-    return conn
+    conn = sqlite3.connect(target, timeout=30.0, factory=_ScopedConnection)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA busy_timeout = 5000")
+        return conn
+    except BaseException:
+        conn.close()
+        raise

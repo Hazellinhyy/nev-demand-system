@@ -77,3 +77,36 @@ def test_redirected_check_handles_legacy_console_encoding(tmp_path):
     assert check.returncode == 0, check.stderr
     assert str(db) in check.stdout and "摘要校验通过" in check.stdout
     assert not db.exists()
+
+
+def test_transaction_releases_file_on_success_and_rollback(tmp_path):
+    import sqlite3
+
+    from backend.core.database import db_conn
+
+    path = tmp_path / "释放.db"
+    with db_conn(path) as successful:
+        successful.execute("create table sample (value integer)")
+        successful.execute("insert into sample values (1)")
+    with pytest.raises(sqlite3.ProgrammingError):
+        successful.execute("select 1")
+    with pytest.raises(RuntimeError, match="中断"):
+        with db_conn(path) as failed:
+            failed.execute("insert into sample values (2)")
+            raise RuntimeError("中断")
+    with pytest.raises(sqlite3.ProgrammingError):
+        failed.execute("select 1")
+    with db_conn(path) as check:
+        assert [r[0] for r in check.execute("select value from sample")] == [1]
+    # 所有连接变量仍存活时也必须释放文件，Windows 不允许删除打开的库。
+    path.unlink()
+
+
+def test_offline_guard_allows_asyncio_and_rejects_external_addresses(no_external_network):
+    import asyncio
+
+    asyncio.run(asyncio.sleep(0))
+    with socket.socket() as sock:
+        for operation in (sock.connect, sock.connect_ex):
+            with pytest.raises(pytest.fail.Exception, match="外部网络"):
+                operation(("example.invalid", 443))

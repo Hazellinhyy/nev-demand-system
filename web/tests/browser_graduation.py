@@ -54,6 +54,31 @@ def vehicle_and_brand(tab, shots):
     print("PASS 车型详情与预测、品牌榜及完整 CSV、四屏宽")
 
 
+def recommendation(tab, shots):
+    visit(tab, "forecast", "#historyChart .plot")
+    data = response(
+        tab, "/api/forecast/recommendation", tab.locator("#recommendBtn").click, auth=True
+    ).json()
+    assert data["algorithm"] and [p["horizon"] for p in data["periods"]] == [1, 3, 6, 12]
+    expect(tab.locator("#rollingResults tr")).to_have_count(len(data["periods"][2]["results"]))
+    expect(tab.locator("#rollingChart .plot")).to_be_visible()
+    tab.locator("#recommendation .periods button").last.click()
+    expect(tab.locator("#recommendation .periods button").last).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    check_widths(tab, "recommendation", shots)
+    tab.locator("#useRecommendation").click()
+    expect(tab.locator("#algorithmSelect")).to_have_value(data["algorithm"])
+    result = response(tab, "/api/forecast", tab.locator("#forecastBtn").click, auth=True).json()
+    assert (
+        result["algorithm"] == data["algorithm"]
+        and result["version_digest"] == data["version_digest"]
+    )
+    tab.locator("#horizonSelect").select_option("3")
+    expect(tab.locator("#rollingResults")).to_have_count(0)
+    print("PASS 四周期滚动回测、推荐与单车预测", data["algorithm"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", default="chromium")
@@ -82,6 +107,7 @@ def main():
             visit(tab, "", "#kpiTotal")
             account(tab, "grad_admin", secret, register=False)
             vehicle_and_brand(tab, args.shots)
+            recommendation(tab, args.shots)
             assert not errors, errors
         except Exception:
             if args.shots:

@@ -98,6 +98,7 @@ def get_history(vehicle: str, energy_type: Optional[str] = None) -> dict:
         "maker": str(d.iloc[-1]["maker"]),
         "energy_type": str(d.iloc[-1]["energy_type"]),
         "history_months": len(series),
+        "version_digest": snapshot.version_digest,
         "history_labels": labels,
         "history_values": [int(x) for x in series],
         "observations": obs,

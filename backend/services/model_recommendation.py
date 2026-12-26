@@ -1,0 +1,232 @@
+"""以同一版本的末段连续月销量做扩窗验证，复用现有单车算法与误差定义。"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+import numpy as np
+from fastapi import HTTPException
+
+from ..domain import forecasting
+from ..domain.forecasting.registry import PRESETS
+from .forecast_service import capture_history
+from .market_service import current_snapshot
+
+HORIZONS = (1, 3, 6, 12)
+_MIN_TRAIN = 8  # 与单车预测的历史样本下限一致。
+_MAX_FOLDS = 3
+_SEASONAL = {"季节性朴素", "Holt-Winters", "SARIMA"}
+_PROTOCOL = (
+    "仅使用最近连续月份。各周期均以预测期为步长，向前取最近 2 至 3 个互不重叠的测试窗口，"
+    "从相同的起点逐折扩充训练集，首折至少 8 个月。同周期内所有算法使用相同切分。"
+    "以未取整的预测减实际计算逐月误差，合并全部测试月计算指标。MAE、RMSE 单位为辆，"
+    "MAPE、sMAPE 单位为 %，MAPE 排除销量为零的月份。未收敛或未完成全部折的算法不参与评选。"
+    "波动系数为总体标准差除以均值，季节性为相隔 12 个月的销量相关系数，至少需要 24 个月。"
+    "整段历史指标仅供描述。选模规则仅参考首折训练数据，波动系数达到 50% 时优先降低 MAE，"
+    "否则优先降低 RMSE。同分且相关系数达到 0.5 时优先季节模型，否则优先非季节模型。"
+    "阈值为经验规则。滚动误差用于辅助选模，不代表未来准确率。"
+)
+
+
+def _profile(values: np.ndarray) -> dict:
+    mean = float(np.mean(values))
+    cv = round(float(np.std(values)) * 100 / mean, 3) if mean > 0 else None
+    seasonal = None
+    if len(values) >= 24:
+        past, current = values[:-12], values[12:]
+        if np.ptp(past) and np.ptp(current):
+            seasonal = round(float(np.corrcoef(past, current)[0, 1]), 4)
+    return {"volatility_pct": cv, "seasonality": seasonal}
+
+
+def _origins(size: int, horizon: int) -> list[int]:
+    """返回每折首个测试月的位置。训练数据严格止于该位置之前。"""
+    folds = min(_MAX_FOLDS, (size - _MIN_TRAIN) // horizon)
+    if folds < 2:
+        return []
+    return [size - k * horizon for k in range(folds, 0, -1)]
+
+
+@lru_cache(maxsize=384)
+def _fit(
+    version_digest: str, algorithm: str, train: tuple[float, ...], steps: int
+) -> tuple[tuple[float, ...], bool]:
+    """只缓存不可变的预测值，版本摘要和训练序列同时参与键，失败不写缓存。"""
+    issues: list[str] = []
+    predicted = np.asarray(
+        forecasting._predict_named(np.asarray(train), steps, algorithm, issues),
+        dtype=float,
+    )
+    if predicted.shape != (steps,) or not np.all(np.isfinite(predicted)):
+        raise ValueError("预测值不完整")
+    return tuple(map(float, predicted)), bool(issues)
+
+
+def _failure(algorithm: str, exc: Exception) -> str:
+    if algorithm == "XGBoost" and "xgboost" in str(exc).lower():
+        return "XGBoost 依赖不可用，请检查可选依赖。"
+    if isinstance(exc, ImportError):
+        return "当前环境缺少算法依赖。"
+    return f"模型拟合或指标计算失败（{type(exc).__name__}），未参与评选。"
+
+
+def _evaluate(
+    name: str,
+    series: tuple[float, ...],
+    labels: list[str],
+    horizon: int,
+    origins: list[int],
+    max_steps: dict[int, int],
+    digest: str,
+) -> dict:
+    minimum = max(_MIN_TRAIN, PRESETS[name][0])
+    result = {
+        "algorithm": name,
+        "mae": None,
+        "rmse": None,
+        "mape": None,
+        "smape": None,
+        "points": [],
+        "status": "样本不足",
+        "reason": None,
+    }
+    if not origins or origins[0] < minimum:
+        result["reason"] = (
+            f"首折至少需要 {minimum} 个月训练数据，当前只有 {origins[0]} 个月。"
+            if origins
+            else f"至少需要 {_MIN_TRAIN + 2 * horizon} 个月连续销量才能完成两折回测。"
+        )
+        return result
+
+    incomplete = []
+    points = []
+    for fold, start in enumerate(origins, 1):
+        try:
+            # 同一个训练截止月只拟合一次，短期取长预测的前缀，不读取任何测试月。
+            predictions, issues = _fit(digest, name, series[:start], max_steps[start])
+        except Exception as exc:
+            result.update(status="计算失败", reason=f"第 {fold} 折" + _failure(name, exc))
+            return result
+        if issues:
+            incomplete.append(str(fold))
+        for offset, predicted in enumerate(predictions[:horizon]):
+            i = start + offset
+            points.append(
+                {
+                    "fold": fold,
+                    "train_start": labels[0],
+                    "train_end": labels[start - 1],
+                    "month": labels[i],
+                    "actual": int(series[i]),
+                    "predicted": predicted,
+                    "error": predicted - series[i],
+                }
+            )
+    try:
+        scores = forecasting._metrics(
+            np.array([point["actual"] for point in points], dtype=float),
+            np.array([point["predicted"] for point in points]),
+        )
+        if any(value is not None and not np.isfinite(value) for value in scores.values()):
+            raise ValueError("误差指标不是有限数")
+    except Exception as exc:
+        result.update(status="计算失败", reason=_failure(name, exc))
+        return result
+    result.update(**scores, points=points, status="成功")
+    if incomplete:
+        result.update(status="未收敛", reason=f"第 {'、'.join(incomplete)} 折未收敛，仅供核对。")
+    elif name == "季节性朴素" and origins[0] < 12:
+        result["reason"] = "不足 12 个月的训练折按原算法使用历史均值。"
+    return result
+
+
+def _period(
+    horizon: int,
+    origins: list[int],
+    series: tuple[float, ...],
+    labels: list[str],
+    max_steps: dict[int, int],
+    digest: str,
+) -> dict:
+    # 先按首折训练样本确定比较准则，再计算所有候选的留出误差。
+    profile = (
+        _profile(np.asarray(series[: origins[0]]))
+        if origins
+        else {"volatility_pct": None, "seasonality": None}
+    )
+    metric = "mae" if (profile["volatility_pct"] or 0) >= 50 else "rmse"
+    seasonal = (profile["seasonality"] or 0) >= 0.5
+    results = [
+        _evaluate(name, series, labels, horizon, origins, max_steps, digest)
+        for name in forecasting.ALGORITHM_NAMES
+    ]
+    winner = min(
+        (r for r in results if r["status"] == "成功"),
+        key=lambda r: (r[metric], (r["algorithm"] in _SEASONAL) != seasonal),
+        default=None,
+    )
+    if not origins:
+        reason = (
+            f"{horizon} 个月周期至少需要 {_MIN_TRAIN + 2 * horizon} 个月连续销量才能完成两折回测。"
+        )
+    elif winner is None:
+        reason = "没有成功完成全部回测折的算法，请核对各模型状态。"
+    else:
+        reason = (
+            f"{horizon} 个月周期共 {len(origins)} 折，{winner['algorithm']} 的滚动 "
+            f"{metric.upper()} 最低（{winner[metric]:,.3f} 辆）。"
+        )
+    return {
+        "horizon": horizon,
+        "folds": len(origins),
+        **profile,
+        "metric": metric,
+        "best_algorithm": winner["algorithm"] if winner else None,
+        "reason": reason,
+        "results": results,
+    }
+
+
+def get_recommendation(vehicle: str, horizon: int = 6, energy_type: str | None = None) -> dict:
+    if horizon not in HORIZONS:
+        raise HTTPException(422, "预测周期请选择 1、3、6 或 12 个月。")
+    snapshot = current_snapshot()
+    vehicle = vehicle.strip()
+    rows, history, scope, _ = capture_history(vehicle, energy_type, snapshot)
+    series = tuple(map(float, history))
+    labels = history.index.strftime("%Y-%m").tolist()
+    origins = {h: _origins(len(series), h) for h in HORIZONS}
+    # 升序覆盖相同起点，记录该起点所需的最长预测步数。
+    max_steps = {start: h for h in HORIZONS for start in origins[h]}
+    periods = [
+        _period(h, origins[h], series, labels, max_steps, snapshot.version_digest) for h in HORIZONS
+    ]
+    selected = next(p for p in periods if p["horizon"] == horizon)
+    algorithm, reason = selected["best_algorithm"], selected["reason"]
+    if scope["stale"]:
+        algorithm = None
+        reason = "该车系的末次观测早于数据截止月，仅可查看历史回测。"
+    elif algorithm:
+        # 最后单独核对模型能否在完整历史上拟合。该步骤不参与选模或回测误差计算。
+        try:
+            _, issues = _fit(snapshot.version_digest, algorithm, series, horizon)
+            if issues:
+                reason += "完整历史拟合未收敛，暂不推荐。"
+                algorithm = None
+        except Exception as exc:
+            reason += "完整历史重拟合失败，暂不推荐。" + _failure(algorithm, exc)
+            algorithm = None
+    return {
+        "vehicle": vehicle,
+        "maker": str(rows.iloc[-1].maker),
+        "energy_type": energy_type or str(rows.iloc[-1].energy_type),
+        "horizon": horizon,
+        "history_months": len(series),
+        **scope,
+        **snapshot.metadata(),
+        **_profile(np.asarray(series)),
+        "algorithm": algorithm,
+        "reason": reason,
+        "protocol": _PROTOCOL,
+        "periods": periods,
+    }

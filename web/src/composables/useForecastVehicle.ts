@@ -19,6 +19,7 @@ export interface VehicleHistory {
   date_note: string
   version: string
   version_key: string
+  version_digest: string
 }
 
 export const horizons = [1, 3, 6, 12]

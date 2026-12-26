@@ -7,6 +7,7 @@ import ForecastEvidence from '../components/ForecastEvidence.vue'
 import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
 import { versionTitle } from '../api/terms'
 import { useSession } from '../stores/session'
+import Recommendation from '../components/Recommendation.vue'
 import Feedback from '../components/Feedback.vue'
 import LineChart from '../components/LineChart.vue'
 import SortTh from '../components/SortTh.vue'
@@ -160,6 +161,7 @@ const bestLink = computed(() => ({
   query: {
     vehicle: vehicle.value.trim(),
     algorithm: data.value?.best_by_rmse || '',
+    digest: data.value?.version_digest,
     horizon: horizon.value,
   },
 }))
@@ -256,10 +258,18 @@ function exportFile(ext: 'xlsx' | 'md') {
         {{ historyData.stale ? '仅历史回测' : '可回测与外推' }}</small
       >
       <p class="note">
-        至少需要 22
+        单次留出比较至少需要 22
         个月连续销量。各算法使用相同的训练集和测试集，按时间顺序留出最近月份验证。预测周期只影响外推时长，缺少截止月销量的车型仅做历史回测。
       </p>
     </section>
+    <Recommendation
+      v-if="historyData"
+      :vehicle="historyData.vehicle"
+      :horizon="horizon"
+      :digest="historyData.version_digest"
+      :disabled="busy || loading"
+      compare
+    />
     <Feedback :error="error" :loading="loading" :on-retry="run" label="正在逐一拟合算法并计算误差…" />
     <section v-if="!data && !loading && suggestions.length" class="panel stack">
       <header class="section-head">
@@ -399,7 +409,7 @@ function exportFile(ext: 'xlsx' | 'md') {
           <RouterLink v-if="data.best_by_rmse && !data.stale" class="button primary" :to="bestLink"
             >用 {{ data.best_by_rmse }} 生成单车预测 <ArrowUpRight :size="15"
           /></RouterLink>
-          <RouterLink to="/research">多期滚动回测与多车型对比见专题研究</RouterLink>
+          <RouterLink to="/research">前往专题研究比较多车型</RouterLink>
         </div>
         <p class="note">{{ data.protocol }}</p>
       </section>

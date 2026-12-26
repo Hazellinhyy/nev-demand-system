@@ -24,6 +24,7 @@ class ForecastHistoryResponse(BaseModel):
     maker: Optional[str] = None
     energy_type: Optional[str] = None
     history_months: int
+    version_digest: str
     history_labels: list[str]
     history_values: list[int]
     observations: list[dict[str, Any]]

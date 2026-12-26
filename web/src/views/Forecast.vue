@@ -2,12 +2,13 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowRight, CarFront, ChartNoAxesCombined, FileDown, Info } from '@lucide/vue'
-import { download, query } from '../api'
+import { api, download, query } from '../api'
 import { horizons, useForecastVehicle } from '../composables/useForecastVehicle'
 import ForecastEvidence from '../components/ForecastEvidence.vue'
 import { fmt, pct, useAction, useLoad } from '../api/view'
 import { versionTitle } from '../api/terms'
 import { useSession } from '../stores/session'
+import Recommendation from '../components/Recommendation.vue'
 import Feedback from '../components/Feedback.vue'
 import LineChart from '../components/LineChart.vue'
 
@@ -123,7 +124,18 @@ void loadCatalog()
 async function run() {
   if (blocked.value) return
   problem.value = ''
-  await load('/api/forecast' + params.value)
+  const expected = historyData.value?.version_digest
+  const fromComparison =
+    route.query.digest &&
+    route.query.vehicle === vehicle.value &&
+    route.query.algorithm === algorithm.value
+  await load(async (signal) => {
+    if (fromComparison && route.query.digest !== expected)
+      throw new Error('比较时的数据版本已改变，请按当前版本重新比较或选择其他算法。')
+    const result = await api<Prediction>('/api/forecast' + params.value, { signal })
+    if (result.version_digest !== expected) throw new Error('数据已更新，请刷新历史销量后重新预测。')
+    return result
+  })
   if (data.value) {
     await nextTick()
     resultPanel.value?.focus({ preventScroll: true })
@@ -284,6 +296,14 @@ function exportFile(ext: 'xlsx' | 'md') {
         <p v-if="unavailable" class="notice">{{ unavailable }}</p>
       </form>
     </div>
+    <Recommendation
+      v-if="historyData"
+      :vehicle="historyData.vehicle"
+      :horizon="horizon"
+      :digest="historyData.version_digest"
+      :disabled="busy || loading"
+      @choose="algorithm = $event"
+    />
     <Feedback :error="error" :loading="loading" :on-retry="run" label="正在拟合模型、计算验证误差…" />
     <section
       v-if="data && display"

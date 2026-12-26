@@ -1,0 +1,62 @@
+"""单车滚动回测与推荐的公开响应。"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+from .market import MarketProvenance
+
+
+class ValidationPoint(BaseModel):
+    fold: int
+    train_start: str
+    train_end: str
+    month: str
+    actual: int
+    predicted: float
+    error: float
+
+
+class RollingResult(BaseModel):
+    algorithm: str
+    status: Literal["成功", "样本不足", "计算失败", "未收敛"]
+    reason: str | None
+    mae: float | None
+    rmse: float | None
+    mape: float | None
+    smape: float | None
+    points: list[ValidationPoint]
+
+
+class RollingPeriod(BaseModel):
+    horizon: int
+    folds: int
+    metric: Literal["mae", "rmse"]
+    volatility_pct: float | None
+    seasonality: float | None
+    best_algorithm: str | None
+    reason: str
+    results: list[RollingResult]
+
+
+class ModelRecommendation(MarketProvenance):
+    vehicle: str
+    maker: str
+    energy_type: str
+    horizon: int
+    version: str
+    spec_revision: str
+    history_months: int
+    mode: str
+    last_observation: str
+    as_of: str
+    stale: bool
+    date_note: str
+    volatility_pct: float | None
+    seasonality: float | None
+    algorithm: str | None
+    reason: str
+    protocol: str
+    periods: list[RollingPeriod]

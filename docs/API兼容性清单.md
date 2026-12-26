@@ -1,15 +1,15 @@
 # API 兼容性与权限清单
 
-接口清单覆盖 65 个业务路径、68 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
+接口清单覆盖 72 个业务路径、75 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
 
 ## 访问范围
 
 | 表中权限 | 游客 | viewer 普通用户 | analyst 分析员 | admin 管理员 | 操作数 |
 |---|---|---|---|---|---:|
-| 公开 | 可用 | 可用 | 可用 | 可用 | 15 |
-| 登录 | — | 可用 | 可用 | 可用 | 7 |
-| 分析 | — | — | 可用 | 可用 | 14 |
-| 管理 | — | — | — | 可用 | 32 |
+| 公开 | 可用 | 可用 | 可用 | 可用 | 16 |
+| 登录 | — | 可用 | 可用 | 可用 | 8 |
+| 分析 | — | — | 可用 | 可用 | 17 |
+| 管理 | — | — | — | 可用 | 34 |
 
 - 游客表示未登录，不建立账号。下表的登录、分析、管理权限适用于已完成首次改密的用户。管理员创建的账号在首次改密前只能访问公开接口、查看本人身份和修改本人密码。
 - 受保护请求携带 `Authorization: Bearer <token>`，登录会话有效期 12 小时。文件下载也要带凭据。令牌缺失、过期或已失效通常返回 `401`。角色不足、尚未完成强制改密时访问业务接口、停用账号登录均返回 `403`。
@@ -24,7 +24,7 @@
 | `/` | 与 `/web/` 共用同一份 Vue 首页，入口响应禁用直接缓存复用 | 公开 |
 | `/web/`、`/web/{path}` | Vue 首页与构建产物，缺失的资源返回 404 | 公开 |
 | `/docs`、`/docs/oauth2-redirect`、`/redoc`、`/openapi.json` | FastAPI 交互文档、授权跳转、参考文档、接口描述 | 公开 |
-| `#/`、`#/analysis`、`#/quality` | 市场总览、市场分析、数据质量。`#/overview` 重定向到首页 | 公开 |
+| `#/`、`#/analysis`、`#/vehicle`、`#/quality` | 市场总览、市场分析、车型详情、数据质量。`#/overview` 重定向到首页 | 公开 |
 | `#/reports`、`#/reports?id={run_id}` | 报告中心、按实验编号打开详情、算法目录 | 登录 |
 | `#/forecast`、`#/compare`、`#/research`、`#/datasets` | 需求预测、模型评估与比较、专题研究、数据资产 | 分析 |
 | `#/admin`、`#/versions`、`#/governance` | 管理后台入口、数据版本、数据治理。后台入口默认进入数据版本页 | 管理 |
@@ -44,6 +44,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/top` | 公开 | 可选 `month, energy_type`，`limit=10`，范围 1–50 | `month, items`，每项含 `vehicle, maker, sales, energy_type, price_range, ambiguous` | 保留原查询口径，兼容已有调用 |
 | `GET` | `/api/vehicles` | 公开 | 可选 `q, energy_type, start, end, maker`，`limit=100`，范围 1–500 | `items` 含 `vehicle, maker, energy_type, total_sales, latest_month, latest_sales, ambiguous, vehicle_id` | 市场总览、市场分析、需求预测、模型评估与比较 |
 | `GET` | `/api/energy-distribution` | 公开 | 无 | `labels, sales, vehicles` | 保留原查询口径，兼容已有调用 |
+| `GET` | `/api/market/vehicle` | 公开 | 必填 `vehicle`，可选 `start, end, energy_type, variant, maker, vehicle_id, version_digest` | 车型、厂商、历史、价格、排名、份额、版本和预测可用性。`variant` 选择具体能源行，`energy_type` 限制参照市场 | 车型详情 |
 | `GET` | `/api/market/overview` | 公开 | 可选 `start, end, energy_type, maker, vehicle` | `scope, kpis, monthly, energy, top_vehicles, top_makers, meta, profile` | 市场总览、市场分析 |
 | `GET` | `/api/market/ranking` | 公开 | 同总览筛选，可选 `version_digest, dim, q, sort, order, page, page_size` | `scope, dim, q, sort, order, page, page_size, pages, total, items, meta` | 市场分析 |
 | `GET` | `/api/market/export.csv` | 公开 | 同总览筛选，可选 `version_digest, dim, q, sort, order` | 带 UTF-8 BOM 的 CSV，导出全部匹配行，空结果返回提示行 | 市场分析 |
@@ -55,7 +56,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 
 - `start` 和 `end` 采用 `YYYY-MM`，含首尾月份。起始月晚于结束月返回 `400`。厂商按名称精确匹配，`vehicle` 使用完整车系名。查询候选时用 `/api/vehicles` 的 `q` 搜索车型或厂商。直接调用时省略 `energy_type` 包含全部能源，查看新能源样本请传 `新能源汽车`。
 - `scope` 返回实际命中行数、观测月份数及首末月。`kpis`、月销量、能源结构、车型与厂商前十使用相同筛选。车系数按名称去重，销量单位为辆。环比与同比只使用范围内上一自然月和去年同月，基数为零或缺失时返回 `null`。`profile` 统计当前版本全部样本，`meta` 含版本摘要、截止月份、在线更新时间和指标定义。无在线更新时间时 `updated_at` 为 `null`。
-- 榜单按车型（`dim=vehicle`，默认）或厂商（`dim=maker`）查询。`q` 在榜单中查找名称或厂商，份额的分母仍为总览筛选范围内的总销量。默认 `sort=sales&order=desc`，可按 `name, sales, share, latest_sales, mom, yoy` 升降序排列，厂商榜另支持 `vehicles`。默认从第 1 页开始，每页 10 行，最多 100 行。导出沿用榜单搜索和排序，忽略分页，另支持月度（`dim=monthly`）和能源结构（`dim=energy`）导出。
+- 榜单按车型（`dim=vehicle`，默认）、厂商（`dim=maker`）或品牌（`dim=brand`）查询。`q` 在榜单中查找名称或厂商，份额的分母仍为总览筛选范围内的总销量。默认 `sort=sales&order=desc`，可按 `name, sales, share, latest_sales, mom, yoy` 升降序排列，厂商榜另支持 `vehicles`。默认从第 1 页开始，每页 10 行，最多 100 行。导出沿用榜单搜索和排序，忽略分页，另支持月度（`dim=monthly`）和能源结构（`dim=energy`）导出。
 - 查询榜单和导出时可将总览的 `meta.version_digest` 作为 `version_digest` 传回，并保持 `X-NEV-Version` 一致。摘要须为 64 位小写十六进制值。与当前版本不符时返回 `409`，应重新获取总览再查询或导出。省略摘要时使用请求当时的版本。
 
 ### 兼容接口与数据质量
@@ -88,7 +89,9 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 
 | 方法 | 路径 | 权限 | 输入 | 主要输出 | 主要调用页面 |
 |---|---|---|---|---|---|
-| `GET` | `/api/forecast/history` | 分析 | 必填 `vehicle`，可选 `energy_type` | `vehicle, maker, energy_type, history_months, history_labels, history_values, observations, mode, stale, as_of, last_observation, date_note, version, version_key` | 需求预测、模型评估与比较 |
+| `GET` | `/api/forecast/recommendation` | 分析 | 必填 `vehicle`，可选 `energy_type, horizon`，周期限 1、3、6、12 | `algorithm, periods`，含各周期折次、误差、运行状态和建议 | 预测、比较 |
+| `POST` | `/api/forecast/reports` | 分析 | 必填 `vehicle, horizon, expected_digest`，可选 `energy_type, algorithm` | `id, saved`，由服务端计算单车报告，摘要过期返回 `409` | 需求预测 |
+| `GET` | `/api/forecast/history` | 分析 | 必填 `vehicle`，可选 `energy_type` | `vehicle, maker, energy_type, history_months, history_labels, history_values, observations, mode, stale, as_of, last_observation, date_note, version, version_key, version_digest` | 需求预测、模型评估与比较 |
 | `GET` | `/api/forecast` | 分析 | 必填 `vehicle`，可选 `energy_type, algorithm`，`horizon=6`，范围 1–12 | `mode, model, selected_model, algorithm, as_of, last_observation, history_labels, history_values, observations, forecast_labels, forecast_values, metrics, version_digest`。样本滞后返回 `409` | 需求预测 |
 | `GET` | `/api/compare` | 分析 | 必填 `vehicle`，可选 `energy_type`，`horizon=6`，范围 1–12 | `version, spec_revision, history_labels, history_values, train_months, test_months, stale, results, best_by_rmse, protocol, input_digest, snapshot_token`。滞后样本仅回测 | 模型评估与比较 |
 | `GET` | `/api/algorithms` | 登录 | 无 | `items, libraries`，含算法分类、实现位置、预设参数、最短训练月数、依赖、可用性及原因 | 需求预测、报告中心 |
@@ -96,8 +99,9 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/experiment/report.md` | 分析 | `vehicle, energy_type, horizon` 同对比接口 | 按当前请求重新计算，返回对比实验 Markdown | 需求预测、模型评估与比较 |
 | `POST` | `/api/forecast-runs` | 分析 | JSON `comparison` 传回完整对比响应，含临时校验标记。兼容原 `vehicle, energy_type, horizon, algorithm, metrics` 摘要提交 | `id, saved`。账号、样本、版本或结果校验失败返回 `409` | 模型评估与比较 |
 | `GET` | `/api/forecast-runs` | 登录 | 可选 `vehicle, energy_type, algorithm, username, date_from, date_to, version, kind, compact, page, page_size` | `items, total, page, page_size`，默认包含原有 `metrics, result` 和序列化字段 | 报告中心 |
-| `GET` | `/api/forecast-runs/{run_id}` | 登录 | 实验编号 | 单条记录含 `kind, title, parent_id, config, metrics, result, status, summary_only, can_rerun`，结果按类型存入 `result.comparison` 或 `result.research` | 报告中心 |
-| `GET` | `/api/forecast-runs/{run_id}/export.xlsx` | 登录 | 实验编号 | 从已存实验导出 Excel，分析员与管理员按权限另含完整快照分片 | 报告中心、模型评估与比较 |
+| `GET` | `/api/forecast-runs/{run_id}` | 登录 | 实验编号 | 单条记录含 `kind, title, parent_id, config, metrics, result, status, summary_only, can_rerun`，结果按类型存入 `result.single`、`result.comparison` 或 `result.research` | 报告中心 |
+| `GET` | `/api/forecast-runs/{run_id}/export.xlsx` | 登录 | 实验编号 | 从已存实验导出 Excel，单车报告含可编辑图表，其他类型为分析员与管理员附快照分片 | 报告中心、模型评估与比较 |
+| `GET` | `/api/forecast-runs/{run_id}/report.pdf` | 登录 | 有权限的单车报告编号 | 从已保存记录渲染中文 PDF，其他类型返回 `409` | 报告中心 |
 | `GET` | `/api/forecast-runs/{run_id}/report.md` | 登录 | 实验编号 | 从已存实验导出 Markdown | 报告中心、模型评估与比较 |
 | `POST` | `/api/forecast-runs/{run_id}/rerun` | 分析 | 本人或管理员可见的实验编号，无请求体 | `id, saved`。用冻结输入重跑并生成私有子记录，输入不全或摘要不符返回 `409` | 报告中心 |
 | `PATCH` | `/api/admin/forecast-runs/{run_id}/publish` | 管理 | JSON `published` 布尔值，传 `false` 撤回 | `id, status`，状态为 `published` 或 `private` | 报告中心 |
@@ -120,6 +124,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `PATCH` | `/api/admin/datasets/{dataset_id}/review` | 管理 | JSON `decision`，兼容 `action`，取 `approve` 或 `reject` | `id, status, source_type, note` | 数据资产 |
 | `DELETE` | `/api/datasets/{dataset_id}` | 管理 | 归档编号 | `deleted` 对应被删除的归档编号 | 数据资产 |
 | `GET` | `/api/research/overview` | 分析 | 可选正整数 `release_id`，缺省使用内置补证包 | `books, version, release_id, releases, supplement_count, digest, checked, methods`，含车系核对或电池月份 | 专题研究 |
+| `POST` | `/api/research/comparison` | 分析 | `books` 选 2–4 个档案，`horizon` 支持 1、3、6，可选 `gate, change_pct, release_id` | `vehicles, months, scenarios`，销量、容量和需求量分列 | 专题研究 |
 | `POST` | `/api/research/rolling` | 分析 | JSON `book, release_id, save, gate`，`gate=0.25`，范围 0–1 | `id, series, metrics, scores, details, later, reference, events, checks, protocol` | 专题研究 |
 | `POST` | `/api/research/battery` | 分析 | JSON `book, release_id, save`，可选 `cutoff` 和 `information_date`（YYYY-MM-DD），`horizon=6` 为 1–12，`method=3` 为 0–3，`change=0` 为 −100 至 200 | `id, series, metrics, scores, details, later, vehicles, protocol` | 专题研究 |
 | `POST` | `/api/research/sync` | 管理 | 无 | `id, release_id, inserted, message`。校验内置补证包并按摘要归档 | 专题研究 |
@@ -131,15 +136,17 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 
 | 方法 | 路径 | 权限 | 输入 | 主要输出 | 主要调用页面 |
 |---|---|---|---|---|---|
-| `GET` | `/api/update-center/summary` | 管理 | 无 | `config, parameters, gate, source, items, jobs, next_capture, policy, busy, current, versions`，兼容新字段 `snapshots, runs, october, may, autohome` | 数据采集任务、历史核验 |
+| `GET` | `/api/update-center/summary` | 管理 | 无 | `config, offline, parameters, gate, source, items, jobs, next_capture, policy, busy, current, versions`，兼容新字段 `snapshots, runs, october, may, autohome` | 数据采集任务、历史核验 |
 | `GET` | `/api/update-center/system-status` | 管理 | 无 | `api_health, sqlite_connected, schema_version, disk_free_bytes, backup_count, latest_backup, busy, scheduler, active_data_version, recent_tasks, recent_errors` | 数据采集任务 |
 | `GET` | `/api/update-center/tasks/{task_id}` | 管理 | 任务编号 | `task, related_snapshots, related_spec_pages, retry_attempts_logged, retry_logs, supported_actions` | 数据采集任务、历史核验 |
 | `POST` | `/api/update-center/tasks/{task_id}/retry` | 管理 | 历史任务编号 | `id, kind, retried_from`。沿用原参数并新建关联任务，原任务运行中或缺少关键重放依据时返回 `409` | 数据采集任务、历史核验 |
-| `POST` | `/api/update-center/run/{kind}` | 管理 | `kind` 取 `verify, next, both, specs, catalog, sweep, full, transfer` 之一。可选 `sid` 仅供 `specs`，`limit=8`，范围 1–50 | `id`，已有运行任务时返回 `409` | 数据采集任务、历史核验 |
+| `POST` | `/api/update-center/run/{kind}` | 管理 | `kind` 取 `offline, verify, next, both, specs, catalog, sweep, full, transfer` 之一。可选 `sid` 仅供 `specs`，`limit=8`，范围 1–50 | `id`，已有运行任务时返回 `409` | 数据采集任务、历史核验 |
 | `POST` | `/api/update-center/stop-sweep` | 管理 | 无 | `message`。请求在当前页面完成后停止，无可停止的批次时返回 `409` | 数据采集任务、历史核验 |
-| `PATCH` | `/api/update-center/schedule` | 管理 | JSON `enabled` 布尔值、`hours` 整数，范围 24–8760 | `enabled, hours, next_run_iso` | 数据采集任务 |
+| `PATCH` | `/api/update-center/schedule` | 管理 | JSON `enabled` 布尔值、`hours` 整数，范围 24–8760，可选 `update_mode` 为 `auto, offline, online` | `enabled, hours, update_mode, next_run_iso` | 数据采集任务 |
 | `GET` | `/api/update-center/compare.csv` | 管理 | `mode=rank`，另可选 `model, release` | 按排名、车系或复核口径导出 CSV | 数据采集任务 |
-| `GET` | `/api/update-center/snapshots/{idx}` | 管理 | 销量快照编号，`fmt=csv` 或 `json` | 月度 CSV 或完整 JSON 快照 | 数据采集任务 |
+| `POST` | `/api/update-center/offline-packages` | 管理 | `multipart/form-data` 的 `file`，最大 8 MiB | `name, month, sha256, row_count, created`，仅校验暂存。用 `run/offline` 或定时任务发布 | 数据采集任务 |
+| `GET` | `/api/update-center/snapshots/{idx}/verify` | 管理 | 销量快照编号 | `status, message, evidence, sales, page_count, row_count, sha256` 等。只读复核 | 数据采集任务 |
+| `GET` | `/api/update-center/snapshots/{idx}` | 管理 | 销量快照编号，`fmt=csv`、`json` 或 `package` | 月度 CSV、JSON 快照或复核通过的离线月包 | 数据采集任务 |
 
 动态任务地址展开后，`POST /api/update-center/run/full` 执行全量核验，`POST /api/update-center/run/transfer` 投递在售快照，`POST /api/update-center/run/specs?sid=123&limit=1` 指定车系。三者共用同一项路由和管理员权限。
 

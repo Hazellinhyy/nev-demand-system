@@ -1,31 +1,66 @@
 """应用装配、生命周期、静态资源和迁移的集成约束。"""
 
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
 import sys
 import threading
 from contextlib import closing
+from pathlib import Path
 
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from backend import app as application
+from backend.api.dependencies import current_user, require_admin, require_analyst, session_user
 from backend.core import config
 from backend.db import migrator
 from backend.services import scheduler_service
 from backend.services import spec_service as spec_center
 
 
-def _operations(routes):
+def _business_routes(routes):
     for route in routes:
         # FastAPI 既支持展开后的 APIRoute，也支持延迟装配的子路由。
         if isinstance(route, APIRoute) and route.path.startswith("/api/"):
-            for method in route.methods:
-                yield route.path, method.lower()
+            yield route
         elif hasattr(route, "original_router"):
-            yield from _operations(route.original_router.routes)
+            yield from _business_routes(route.original_router.routes)
+
+
+def _operations(routes):
+    for route in _business_routes(routes):
+        for method in route.methods:
+            yield route.path, method.lower()
+
+
+def test_documented_api_and_access_levels():
+    """接口表逐项与 FastAPI 装配后的方法、路径和角色依赖核对。"""
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "API兼容性清单.md").read_text(
+        encoding="utf-8"
+    )
+    rows = re.findall(r"^\| `([A-Z]+)` \| `(/api/[^\x60]+)` \| (公开|登录|分析|管理) \|", doc, re.M)
+    documented = {(method, path): role for method, path, role in rows}
+    assert len(documented) == len(rows)
+    guards = {
+        session_user: "登录",
+        current_user: "登录",
+        require_analyst: "分析",
+        require_admin: "管理",
+    }
+    actual = {}
+    for route in _business_routes(application.create_app().routes):
+        roles = {
+            guards[dependency.call]
+            for dependency in route.dependant.dependencies
+            if dependency.call in guards
+        }
+        assert len(roles) <= 1
+        for method in route.methods:
+            actual[method, route.path] = next(iter(roles), "公开")
+    assert actual == documented
 
 
 def test_app_factory_and_lifecycle(isolated_local_db, monkeypatch):

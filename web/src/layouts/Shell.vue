@@ -65,6 +65,18 @@ watch(
   { immediate: true },
 )
 
+// 其他电脑送达离线包或后台发布时，已打开的分析页也需重新读取数据。
+function checkPublication() {
+  if (!document.hidden && showVersion.value && session.version === 'extended' && session.versions)
+    void session.updateConfig(undefined, true)
+}
+const publicationTimer = window.setInterval(checkPublication, 30000)
+document.addEventListener('visibilitychange', checkPublication)
+onScopeDispose(() => {
+  window.clearInterval(publicationTimer)
+  document.removeEventListener('visibilitychange', checkPublication)
+})
+
 watch(collapsed, (value) => localStorage.setItem('nev_sidebar_collapsed', value ? '1' : '0'))
 watch(
   () => route.path,
@@ -231,6 +243,7 @@ watch(
             [
               route.path,
               session.version,
+              showVersion && session.revision,
               session.user?.id,
               session.user?.role,
               session.user?.must_change_password,

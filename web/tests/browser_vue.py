@@ -46,7 +46,7 @@ VEHICLE = "Model Y"
 
 
 @contextmanager
-def server(admin_name):
+def server(admin_name, *, prepare=None):
     """No external URL parameter: mutations are permitted only on the fresh DB."""
     if not (ROOT / "web/dist/index.html").is_file():
         raise SystemExit("请先在 web/ 运行 npm run build")
@@ -80,6 +80,8 @@ def server(admin_name):
             input=f"{admin_name}\n{password}\n",
             check=True,
         )
+        if prepare is not None:
+            prepare(root, env)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]

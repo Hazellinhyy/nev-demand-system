@@ -41,6 +41,14 @@ python3 start.py --profile demo
 
 启动时检查 `web/dist/index.html`、Vite 构建清单、入口和各页面的脚本与样式。遇到资源缺失或为空，优先重新取得相同版本的完整交付包。开发者可在 `web/` 下依次运行 `npm ci` 和 `npm run build`，然后返回根目录重新检查并启动。打包时包含 `web/dist/.vite/manifest.json`。
 
+## 断网更新与答辩演示
+
+1. 在装好依赖的联网电脑上运行 `python -m scripts.capture.sales_month 2026-10 --live --output capture-oct` 可复核已发布的 10 月全榜。补采新月份时换成下一个已结束月份并使用新目录。仅在完整核验通过后生成 `.nev-sales.json`，空榜不计为零销量。
+2. 在演示电脑进入「管理后台 → 数据采集任务 → 离线销量包」。从可信设备复制月包至页面显示的目录，或选择文件并点击「校验并暂存」。可点「立即离线更新」验证。重复包不增加记录。原始数据和基准版保持不变。
+3. 「定时更新」选择「仅离线」，勾选启用、设置周期并保存。服务启动时及随后每分钟检查本机目录，有新包即自动校验并导入，到期再复查。没有新包就保留旧数据。若需要同时联网补采，选择「自动」。首次安装依赖和外站抓取仍需网络，已部署的分析、预测、报告与离线更新可在本机完成。
+
+采集证据与复核步骤见[离线更新与实采验收](docs/销量离线更新与实采验收.md)。软件需求和设计图见[毕业设计需求与系统设计](docs/毕业设计需求与系统设计.md)，功能与测试结果见[改造验收记录](docs/毕业设计改造与验收.md)。
+
 ## 开发与测试
 
 激活虚拟环境，macOS 和 Linux 运行 `source .venv/bin/activate`，Windows 命令提示符运行 `.venv\Scripts\activate.bat`。前端重建需要 Node.js 20.19+ 或 22.12+ 和 npm。浏览器测试默认使用本机 Chrome，也可按[前端说明](web/README.md)指定 Chromium 或 Edge。
@@ -64,6 +72,8 @@ cd ..
 python web/tests/browser_vue.py --channel chromium
 python web/tests/browser_research.py --channel chromium
 python web/tests/browser_concurrency.py --channel chromium
+python web/tests/browser_graduation.py --channel chromium
+python web/tests/browser_offline.py --channel chromium
 ```
 
 ## 文档

@@ -20,6 +20,7 @@ export const DEFAULT_ENERGY = '新能源汽车'
 export const useSession = defineStore('session', () => {
   const version = ref<'baseline' | 'extended'>(activeVersion())
   const versions = ref<Versions>()
+  const revision = ref(0)
   const energy = ref(sessionStorage.getItem('nev-energy') || DEFAULT_ENERGY)
   watch(energy, (value) => sessionStorage.setItem('nev-energy', value))
   const filters = ref<string[]>([])
@@ -50,7 +51,7 @@ export const useSession = defineStore('session', () => {
     )
   }
 
-  async function updateConfig(knownVersions?: Versions) {
+  async function updateConfig(knownVersions?: Versions, checkPublication = false) {
     const token = localStorage.getItem(TOKEN_KEY)
     if (!knownVersions && configRequest && configToken === token) return
     configRequest?.abort()
@@ -60,11 +61,26 @@ export const useSession = defineStore('session', () => {
     const { signal } = request
     configError.value = ''
     try {
-      const [v, f] = await Promise.all([
+      const previous = versions.value
+      const loadFilters = () => api<{ energy_types: string[] }>('/api/filters', { signal })
+      const filtersRequest = checkPublication ? undefined : loadFilters()
+      const [v, firstFilters] = await Promise.all([
         knownVersions ?? api<Versions>('/api/versions', { signal }),
-        api<{ energy_types: string[] }>('/api/filters', { signal }),
+        filtersRequest,
       ])
       if (signal.aborted || token !== localStorage.getItem(TOKEN_KEY)) return
+      const changed =
+        previous &&
+        (v.extended !== previous.extended ||
+          v.spec_revision !== previous.spec_revision ||
+          v.approved_specs !== previous.approved_specs)
+      if (checkPublication && !changed) return
+      const f = firstFilters ?? (await loadFilters())
+      if (signal.aborted || token !== localStorage.getItem(TOKEN_KEY)) return
+      if (changed && version.value === 'extended') {
+        revision.value++
+        if (checkPublication) notify('最新发布版本已更新，已重新读取当前页面数据。')
+      }
       versions.value = v
       filters.value = f.energy_types
       if (!filters.value.includes(energy.value)) energy.value = DEFAULT_ENERGY
@@ -203,6 +219,7 @@ export const useSession = defineStore('session', () => {
   return {
     version,
     versions,
+    revision,
     cutoff,
     energy,
     filters,

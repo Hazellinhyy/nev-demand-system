@@ -69,3 +69,31 @@ jobs:
           python web/tests/browser_vue.py --channel chromium
           python web/tests/browser_research.py --channel chromium
           python web/tests/browser_concurrency.py --channel chromium
+          python web/tests/browser_graduation.py --channel chromium
+          python web/tests/browser_offline.py --channel chromium
+
+  desktop-smoke:
+    name: Desktop smoke on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      PYTHONUTF8: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python start.py check --profile demo
+      - run: python -m pytest -q tests/test_application.py tests/test_offline_schedule.py tests/api/test_single_report.py

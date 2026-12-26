@@ -35,12 +35,17 @@ export interface VehicleDetail {
 
 export function vehicleLink(
   item: RankItem,
-  range: { start?: string; end?: string; range?: string },
+  range: { start?: string; end?: string; range?: string; maker?: string; vehicle?: string },
   energy: string,
+  list?: { q?: string; sort?: string; order?: string; view?: string; page?: string; page_size?: string },
 ) {
   return {
     path: '/vehicle',
     query: {
+      // 原榜单范围与点击的具体车型身份可能不同，返回时不能把明细厂商当作榜单筛选。
+      ...list,
+      scope_maker: range.maker,
+      scope_vehicle: range.vehicle,
       vehicle: item.name,
       maker: item.maker || undefined,
       variant: item.energy_type || undefined,

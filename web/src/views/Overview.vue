@@ -20,6 +20,7 @@ const session = useSession()
 const trendView = ref<'chart' | 'table'>('chart')
 const {
   data,
+  waiting,
   loading,
   error,
   refresh,
@@ -81,6 +82,7 @@ function showData() {
 <template>
   <div class="stack overview">
     <ScopeBar
+      v-if="!waiting"
       v-model:start="start"
       v-model:end="end"
       v-model:maker="maker"
@@ -147,8 +149,11 @@ function showData() {
               <RouterLink to="/quality">数据质量与来源 <ArrowUpRight :size="13" /></RouterLink>
             </span>
           </div>
-          <p v-if="scope.vehicle_ambiguous" class="notice">
-            所选车系存在同名记录，趋势按名称汇总，排行按厂商、能源类型和编号分列。
+          <p
+            v-if="scope.vehicle && (scope.vehicle_ambiguous || data.top_vehicles.length > 1)"
+            class="notice"
+          >
+            此筛选按车系名称汇总销量，排行中按厂商、能源和编号分列。
           </p>
         </section>
         <div class="plots">
@@ -209,6 +214,9 @@ function showData() {
                         >预测 <ChevronRight :size="12"
                       /></RouterLink>
                       <small class="compact-meta">{{ item.maker }} · {{ item.energy_type }}</small>
+                      <small v-if="item.ambiguous"
+                        >同名车系 · 编号 {{ item.vehicle_id || '缺失' }}</small
+                      >
                     </td>
                     <td>{{ item.maker }}</td>
                     <td>

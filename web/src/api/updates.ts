@@ -85,6 +85,7 @@ export interface UpdateSummary {
     }
   }
   config: {
+    schedule_version: number
     update_mode: 'auto' | 'offline' | 'online'
     enabled: boolean
     hours: number

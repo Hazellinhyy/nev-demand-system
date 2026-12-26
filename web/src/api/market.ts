@@ -3,6 +3,8 @@ import { query } from '.'
 import { useLoad } from './view'
 
 export interface Versions {
+  baseline_digest: string
+  extended_digest: string
   baseline: string | null
   extended: string | null
   approved_specs: number

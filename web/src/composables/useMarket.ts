@@ -1,18 +1,18 @@
 import { calendarMonths } from '../api/vehicle'
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { query } from '../api'
 import { presetStart, rangePreset, type MarketOverview } from '../api/market'
 import { useLoad } from '../api/view'
 import { useSession } from '../stores/session'
 
 // 总览与分析复用筛选、口径和观测序列。路由只记录已应用的条件，输入中的关键字不参与统计。
-export function useMarket() {
+export function useMarket(listQuery?: () => LocationQueryRaw) {
   const route = useRoute()
   const router = useRouter()
   const path = route.path
   const session = useSession()
-  const { data, loading, error, load } = useLoad<MarketOverview>()
+  const { data, loading, error, load, reset } = useLoad<MarketOverview>()
   const start = ref('')
   const end = ref('')
   const maker = ref('')
@@ -25,7 +25,8 @@ export function useMarket() {
     return !end && (range === '12' || range === '36') ? range : ''
   })
   const cutoff = computed(() => (relative.value ? session.cutoff : null))
-  const waiting = computed(() => !!relative.value && !session.versions && !session.configError)
+  // 配置失败时由外层提供重试。此时仍不能用空起月或链接里旧版本的起月请求统计。
+  const waiting = computed(() => !!relative.value && !session.versions)
   const filters = computed(() => ({
     start: start.value,
     end: end.value,
@@ -57,6 +58,7 @@ export function useMarket() {
   })
 
   function refresh() {
+    if (waiting.value) return reset()
     return load('/api/market/overview' + query(filters.value))
   }
   // 请求期间保留筛选选项，清空旧统计，防止切换条件时下拉框闪空或旧值被误读。
@@ -89,20 +91,22 @@ export function useMarket() {
     },
     { immediate: true },
   )
-  watch([start, end, maker, vehicle], () => {
+  // 同一次操作可能同时重置筛选和榜单页码，仅写一次 URL，避免后一次导航覆盖前一次。
+  watch([start, end, maker, vehicle, () => listQuery?.()], () => {
     if (!waiting.value && route.path === path)
-      void router.replace({ path, query: { ...route.query, ...appliedQuery() } })
+      void router.replace({ path, query: { ...route.query, ...appliedQuery(), ...listQuery?.() } })
   })
   watch(
     [filters, waiting],
     () => {
-      if (!waiting.value && route.path === path) void refresh()
+      if (route.path === path) void refresh()
     },
     { immediate: true },
   )
   return {
     data,
-    loading: computed(() => waiting.value || loading.value),
+    waiting,
+    loading: computed(() => (waiting.value && !session.configError) || loading.value),
     error,
     refresh,
     filters,

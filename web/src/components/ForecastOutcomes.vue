@@ -33,13 +33,23 @@ const check = () => load(`/api/forecast-runs/${props.runId}/outcomes`)
   <section class="stack outcomes" aria-labelledby="outcomeHeading">
     <header class="section-head">
       <h3 id="outcomeHeading">预测期实绩复核</h3>
-      <button id="checkOutcomes" type="button" :disabled="loading" @click="check">
-        {{ data ? '重新核对' : '核对后续实绩' }}
-      </button>
+      <div class="toolbar">
+        <label
+          >实绩复核版本
+          <select id="outcomeVersion" v-model="session.version">
+            <option v-for="key in ['baseline', 'extended']" :key="key" :value="key">
+              {{ versionTitle(key) }}
+            </option>
+          </select>
+        </label>
+        <button id="checkOutcomes" type="button" :disabled="loading" @click="check">
+          {{ data ? '重新核对' : '核对后续实绩' }}
+        </button>
+      </div>
     </header>
     <p class="muted">
       按原报告的车系、厂商和能源范围，从{{ versionTitle(session.version) }}查询预测月份的实际销量。
-      复核结果与历史留出验证分开计算，原报告保持不变。可在市场总览切换版本。
+      选择会同步切换市场版本，切换后请点击「核对后续实绩」。原报告和历史留出验证结果保持不变。
     </p>
     <Feedback :loading="loading" :error="error" label="正在核对逐月销量…" :on-retry="check" />
     <template v-if="data">

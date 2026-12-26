@@ -79,9 +79,11 @@ const { busy, problem, perform } = useAction()
 const blocked = computed(
   () => loading.value || busy.value || !historyData.value || historyData.value.history_months < 22,
 )
-const params = computed(() =>
-  query({ vehicle: vehicle.value.trim(), horizon: horizon.value, energy_type: session.energy }),
-)
+const params = computed(() => ({
+  vehicle: vehicle.value.trim(),
+  horizon: horizon.value,
+  energy_type: session.energy,
+}))
 const metrics: { key: Metric; label: string; note: string }[] = [
   { key: 'rmse', label: 'RMSE', note: '均方根误差，对大误差更敏感' },
   { key: 'mae', label: 'MAE', note: '平均绝对误差' },
@@ -161,7 +163,7 @@ const display = computed(() => {
 const bestLink = computed(() => ({
   path: '/forecast',
   query: {
-    vehicle: vehicle.value.trim(),
+    vehicle: data.value?.vehicle || vehicle.value.trim(),
     algorithm: data.value?.best_by_rmse || '',
     digest: data.value?.version_digest,
     energy: session.energy,
@@ -182,7 +184,7 @@ async function run() {
   model.value = ''
   const digest = historyData.value?.version_digest
   await load(async (signal) => {
-    const result = await api<Comparison>('/api/compare' + params.value, { signal })
+    const result = await api<Comparison>('/api/compare' + query(params.value), { signal })
     if (result.version_digest !== digest)
       throw new Error('所选车型的市场版本已经变化，请刷新历史销量后重新比较。')
     return result
@@ -205,7 +207,9 @@ function exportFile(ext: 'xlsx' | 'md') {
   const path = ext === 'xlsx' ? '/export.xlsx' : '/report.md'
   return perform((signal) =>
     download(
-      base + path + (saved.value ? '' : params.value),
+      base +
+        path +
+        (saved.value ? '' : query({ ...params.value, version_digest: data.value?.version_digest })),
       vehicle.value + '_模型对比' + (saved.value ? '_' + saved.value : '') + '.' + ext,
       signal,
     ),

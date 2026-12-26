@@ -198,7 +198,12 @@ function exportFile(ext: 'xlsx' | 'md') {
     download(
       '/api/experiment' +
         path +
-        query({ vehicle: vehicle.value.trim(), horizon: horizon.value, energy_type: session.energy }),
+        query({
+          vehicle: vehicle.value.trim(),
+          horizon: horizon.value,
+          energy_type: session.energy,
+          version_digest: data.value?.version_digest,
+        }),
       vehicle.value.trim() + '_模型对比.' + ext,
       signal,
     ),
@@ -279,7 +284,7 @@ function exportFile(ext: 'xlsx' | 'md') {
               <dd>{{ historyData.maker }}</dd>
             </div>
             <div>
-              <dt>能源类型</dt>
+              <dt>末月能源类型</dt>
               <dd>{{ historyData.energy_type }}</dd>
             </div>
             <div>
@@ -384,7 +389,7 @@ function exportFile(ext: 'xlsx' | 'md') {
     >
       <div class="kpis">
         <div class="kpi hero">
-          <small>车型 · {{ historyData?.energy_type || data.energy_type }}</small
+          <small>车型 · {{ data.energy_type }}</small
           ><b>{{ data.vehicle }}</b
           ><span>{{ data.maker || versionTitle(data.version_key) }}</span>
         </div>

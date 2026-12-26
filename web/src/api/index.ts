@@ -3,6 +3,8 @@ export const VERSION_KEY = 'nev-version'
 export const activeVersion = () =>
   sessionStorage.getItem(VERSION_KEY) === 'baseline' ? 'baseline' : 'extended'
 export function message(error: unknown) {
+  if (error instanceof Error && error.name === 'TimeoutError')
+    return '等待服务响应超时，请检查本机服务状态后重试。'
   if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message))
     return '暂时无法连接服务，请检查连接后重试。'
   return error instanceof Error ? error.message : String(error)
@@ -45,9 +47,12 @@ export async function request(url: string, options: RequestInit = {}): Promise<R
   if (token) headers.set('Authorization', 'Bearer ' + token)
   if (typeof options.body === 'string' && !headers.has('Content-Type'))
     headers.set('Content-Type', 'application/json')
-  const signal = options.signal
-    ? AbortSignal.any([options.signal, sessionRequests.signal])
-    : sessionRequests.signal
+  const signals = [sessionRequests.signal]
+  if (options.signal) signals.push(options.signal)
+  // 限制启动与轮询请求的等待时间，模型训练、归档下载及写操作不套用这个短时限。
+  if (['/api/auth/me', '/api/filters', '/api/versions'].includes(url))
+    signals.push(AbortSignal.timeout(15000))
+  const signal = AbortSignal.any(signals)
   const res = await fetch(url, { ...options, signal, headers, redirect: 'error' })
   checkSession(token, signal)
   if (!res.ok) {
@@ -65,6 +70,12 @@ export async function request(url: string, options: RequestInit = {}): Promise<R
       : typeof detail === 'string'
         ? detail
         : ''
+    const requestId = res.headers.get('X-Request-ID')
+    if (res.status >= 500 && requestId)
+      throw new ApiError(
+        res.status,
+        (reason || '服务暂时无法完成请求，请稍后重试。') + ' 请求编号 ' + requestId,
+      )
     throw new ApiError(
       res.status,
       reason || (res.status === 403 ? '当前账号无权执行此操作' : '暂时无法完成请求，请稍后重试。'),

@@ -193,6 +193,32 @@ def paired_report(tab, url, shots):
         assert point["month"] == m and point["actual"] == actual[m] and point["error"] == err
     assert isclose(result["metrics"]["mae"], sum(map(abs, errors)) / 3, abs_tol=0.005)
     assert isclose(result["metrics"]["rmse"], sqrt(sum(e * e for e in errors) / 3), abs_tol=0.005)
+    review = dialog.locator("#outcomeVersion")
+    expect(review).to_have_value("extended")
+    review.select_option("baseline")
+    expect(dialog.locator("#outcomeRows")).to_have_count(0)
+    expect(tab.locator("#dataVersion")).to_have_value("baseline")
+    pending = response(
+        tab,
+        f"/api/forecast-runs/{rid}/outcomes",
+        dialog.locator("#checkOutcomes").click,
+        version="baseline",
+        auth=True,
+    ).json()
+    assert pending["paired"] == 0 and pending["metrics"] is None
+    assert pending["forecast_digest"] == result["forecast_digest"] == pending["version_digest"]
+    review.select_option("extended")
+    expect(dialog.locator("#outcomeRows")).to_have_count(0)
+    restored = response(
+        tab,
+        f"/api/forecast-runs/{rid}/outcomes",
+        dialog.locator("#checkOutcomes").click,
+        auth=True,
+    ).json()
+    assert restored["points"] == result["points"]
+    assert [
+        int(t.replace(",", "")) for t in values.locator("td:last-child").all_inner_texts()
+    ] == predicted
     if shots:
         expect(tab.locator(".toast")).to_have_count(0, timeout=12000)
         dialog.locator(".outcomes").screenshot(path=shots / "report-check.png")

@@ -184,7 +184,7 @@ export const router = createRouter({
 function destination(to: RouteLocationNormalized) {
   const {
     path,
-    query: { id, vehicle, q, algorithm, horizon },
+    query: { id, vehicle, q, algorithm, horizon, digest, energy, from },
   } = to
   const query: Record<string, string> = {}
   if (path === '/reports' && typeof id === 'string' && /^[1-9]\d{0,17}$/.test(id)) query.id = id
@@ -202,6 +202,12 @@ function destination(to: RouteLocationNormalized) {
     query.horizon = horizon
   if (path === '/forecast' && typeof algorithm === 'string' && algorithm.trim().length <= 40)
     query.algorithm = algorithm.trim()
+  // 登录流程不能丢掉比较页带来的版本和能源限制。
+  if (path === '/forecast' && query.algorithm && query.vehicle) {
+    if (typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)) query.digest = digest
+    if (typeof energy === 'string' && energy.length <= 40) query.energy = energy
+    if (from === 'rolling') query.from = from
+  }
   if (path === '/updates' && typeof q === 'string' && q.trim() && q.trim().length <= 60)
     query.q = q.trim()
   return { path, query }

@@ -16,4 +16,14 @@ async function bootstrap() {
   await router.isReady()
   app.mount('#app')
 }
-void bootstrap()
+void bootstrap().catch(() => {
+  const root = document.getElementById('app')
+  if (!root) return
+  const status = document.createElement('p')
+  status.setAttribute('role', 'alert')
+  status.textContent = '工作区加载失败，请检查本机服务和前端文件。'
+  const retry = document.createElement('button')
+  retry.textContent = '重新加载'
+  retry.addEventListener('click', () => window.location.reload())
+  root.replaceChildren(status, retry)
+})

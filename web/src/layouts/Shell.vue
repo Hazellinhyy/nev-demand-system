@@ -52,7 +52,7 @@ const groups = computed(() => [...new Set(visible.value.map((s) => s.group))])
 const inlineEnergy = computed(() => ['/', '/analysis'].includes(route.path))
 const showEnergy = computed(() => inlineEnergy.value || ['/forecast', '/compare'].includes(route.path))
 const showVersion = computed(
-  () => showEnergy.value || ['/quality', '/research', '/vehicle'].includes(route.path),
+  () => showEnergy.value || ['/quality', '/research', '/vehicle', '/reports'].includes(route.path),
 )
 const description = computed(() => String(route.meta.desc || ''))
 
@@ -65,10 +65,11 @@ watch(
   { immediate: true },
 )
 
-// 其他电脑送达离线包或后台发布时，已打开的分析页也需重新读取数据。
+// 已打开的报告和后台也要响应其他终端的权限变动。回到标签页时立即核对。
 function checkPublication() {
-  if (!document.hidden && showVersion.value && session.version === 'extended' && session.versions)
-    void session.updateConfig(undefined, true)
+  if (document.hidden) return
+  void session.restore()
+  if (showVersion.value) void session.updateConfig(undefined, true)
 }
 const publicationTimer = window.setInterval(checkPublication, 30000)
 document.addEventListener('visibilitychange', checkPublication)
@@ -242,8 +243,8 @@ watch(
           :key="
             [
               route.path,
-              session.version,
-              showVersion && session.revision,
+              route.path !== '/reports' && session.version,
+              route.path !== '/reports' && showVersion && session.revision,
               session.user?.id,
               session.user?.role,
               session.user?.must_change_password,

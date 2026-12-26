@@ -27,7 +27,7 @@ const horizon = ref(6)
 const page = ref(1)
 const size = ref(12)
 const metric = ref<'sales' | 'share' | 'rank'>('sales')
-const { data, loading, error, load } = useLoad<VehicleDetail>()
+const { data, loading, error, load, reset } = useLoad<VehicleDetail>()
 const forecast = useLoad<Prediction>()
 const history = useLoad<VehicleHistory>()
 watch(data, (item) => {
@@ -48,12 +48,16 @@ const restriction = computed(() => {
     : ''
 })
 const selectedRange = computed(() => !!(field('start') || field('end') || field('range')))
+const relative = computed(() => {
+  const span = period.value === 'selection' ? !field('end') && field('range') : period.value
+  return span === '12' || span === '36' ? span : ''
+})
+const waiting = computed(() => !!relative.value && !session.versions)
 const args = computed(() => {
-  const span = period.value === 'selection' ? field('range') : period.value
   const custom = period.value === 'selection'
   const start =
-    session.cutoff && (span === '12' || span === '36')
-      ? presetStart(span, [session.cutoff])
+    relative.value && session.cutoff
+      ? presetStart(relative.value, [session.cutoff])
       : custom
         ? field('start')
         : undefined
@@ -70,12 +74,12 @@ const args = computed(() => {
 function refresh() {
   page.value = 1
   forecast.reset()
-  if (!vehicle.value || route.path !== '/vehicle') return
+  if (waiting.value || !vehicle.value || route.path !== '/vehicle') return reset()
   const { vehicle_id, ...params } = args.value
   const suffix = vehicle_id == null ? '' : '&vehicle_id=' + encodeURIComponent(vehicle_id)
   return load('/api/market/vehicle' + query(params) + suffix)
 }
-watch(args, refresh, { immediate: true })
+watch([args, waiting], refresh, { immediate: true })
 watch(size, () => (page.value = 1))
 watch(horizon, forecast.reset)
 const kpis = computed(() => data.value?.kpis)
@@ -94,7 +98,7 @@ const trend = computed(() => {
   return { labels, unit, series: [{ name, values: labels.map((l) => points.get(l) ?? null) }] }
 })
 const forecastParams = computed(() => ({
-  vehicle: vehicle.value,
+  vehicle: data.value?.vehicle || vehicle.value,
   horizon: horizon.value,
   energy_type: energy.value,
 }))
@@ -116,7 +120,20 @@ async function predict() {
 const projection = computed(() => forecast.data.value && predictionSeries(forecast.data.value))
 const back = computed(() => ({
   path: '/analysis',
-  query: { tab: 'vehicle', start: field('start'), end: field('end'), range: field('range') },
+  query: {
+    tab: 'vehicle',
+    start: field('start'),
+    end: field('end'),
+    range: field('range'),
+    maker: field('scope_maker'),
+    vehicle: field('scope_vehicle'),
+    q: field('q'),
+    sort: field('sort'),
+    order: field('order'),
+    page: field('page'),
+    page_size: field('page_size'),
+    view: field('view'),
+  },
 }))
 </script>
 
@@ -145,7 +162,7 @@ const back = computed(() => ({
       </div>
     </div>
     <Feedback
-      :loading="loading"
+      :loading="loading || (waiting && !session.configError)"
       :error="error"
       :empty="!vehicle"
       empty-text="请从市场排行选择具体车型。"
@@ -295,7 +312,7 @@ const back = computed(() => ({
                 ['/compare', '评估与比较'],
               ]"
               :key="link[0]"
-              :to="{ path: link[0], query: { vehicle, horizon } }"
+              :to="{ path: link[0], query: { vehicle: data.vehicle, horizon } }"
               @click="switchEnergy"
               >{{ link[1] }}<ArrowUpRight :size="14"
             /></RouterLink>

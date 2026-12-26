@@ -9,6 +9,23 @@ export interface User {
   role: 'admin' | 'analyst' | 'viewer'
   must_change_password?: boolean
 }
+type FilterOptions = {
+  version_key: 'baseline' | 'extended'
+  version_digest: string
+  energy_types: string[]
+}
+
+export function samePublication(a: Versions | undefined, b: Versions) {
+  return (
+    a?.baseline_digest === b.baseline_digest &&
+    a?.extended_digest === b.extended_digest &&
+    a?.baseline === b.baseline &&
+    a?.extended === b.extended &&
+    a?.spec_revision === b.spec_revision &&
+    a?.approved_specs === b.approved_specs
+  )
+}
+
 type Notice = { message: string; kind: 'success' | 'error' | 'info' }
 
 export const roleName: Record<User['role'], string> = {
@@ -62,28 +79,30 @@ export const useSession = defineStore('session', () => {
     configError.value = ''
     try {
       const previous = versions.value
-      const loadFilters = () => api<{ energy_types: string[] }>('/api/filters', { signal })
-      const filtersRequest = checkPublication ? undefined : loadFilters()
-      const [v, firstFilters] = await Promise.all([
-        knownVersions ?? api<Versions>('/api/versions', { signal }),
-        filtersRequest,
-      ])
-      if (signal.aborted || token !== localStorage.getItem(TOKEN_KEY)) return
-      const changed =
-        previous &&
-        (v.extended !== previous.extended ||
-          v.spec_revision !== previous.spec_revision ||
-          v.approved_specs !== previous.approved_specs)
-      if (checkPublication && !changed) return
-      const f = firstFilters ?? (await loadFilters())
-      if (signal.aborted || token !== localStorage.getItem(TOKEN_KEY)) return
-      if (changed && version.value === 'extended') {
-        revision.value++
-        if (checkPublication) notify('最新发布版本已更新，已重新读取当前页面数据。')
+      const scope = version.value
+      const digest = (v: Versions) => (scope === 'baseline' ? v.baseline_digest : v.extended_digest)
+      const current = () => !signal.aborted && token === localStorage.getItem(TOKEN_KEY)
+      const loadFilters = () => api<FilterOptions>('/api/filters', { signal })
+      // 两个请求跨越一次发布时，整组重读一次，不能把旧版筛选项配给新数据。
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const [v, initial] = await Promise.all([
+          (!attempt && knownVersions) || api<Versions>('/api/versions', { signal }),
+          !attempt && checkPublication && previous ? undefined : loadFilters(),
+        ])
+        if (!current() || (!attempt && checkPublication && samePublication(previous, v))) return
+        const f = initial ?? (await loadFilters())
+        if (!current()) return
+        if (!digest(v) || f.version_key !== scope || digest(v) !== f.version_digest) continue
+        if (previous && (digest(previous) !== digest(v) || previous[scope] !== v[scope])) {
+          revision.value++
+          if (checkPublication) notify('数据版本已更新，正在刷新当前页面。')
+        }
+        versions.value = v
+        filters.value = f.energy_types
+        if (!filters.value.includes(energy.value)) energy.value = DEFAULT_ENERGY
+        return
       }
-      versions.value = v
-      filters.value = f.energy_types
-      if (!filters.value.includes(energy.value)) energy.value = DEFAULT_ENERGY
+      throw new Error('数据正在更新，版本和筛选条件暂未同步。请稍后重试。')
     } catch (e) {
       if (!signal.aborted && token === localStorage.getItem(TOKEN_KEY)) configError.value = message(e)
     } finally {

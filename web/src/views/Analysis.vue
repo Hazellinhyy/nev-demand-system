@@ -32,8 +32,44 @@ const tabs: { value: Tab; label: string }[] = [
 const session = useSession()
 const route = useRoute()
 const router = useRouter()
+const tab = computed(() => tabs.find((t) => route.query.tab === t.value)?.value ?? 'monthly')
+const ranked = computed(() => ['vehicle', 'maker', 'brand'].includes(tab.value))
+const initial = route.query
+const pageSizes = [10, 20, 50, 100]
+const sortFields = ['name', 'sales', 'latest_sales', 'share', 'mom', 'yoy']
+if (tab.value !== 'vehicle') sortFields.push('vehicles')
+const view = ref<'chart' | 'table'>(initial.view === 'table' ? 'table' : 'chart')
+const q = ref(ranked.value && typeof initial.q === 'string' ? initial.q.trim().slice(0, 120) : '')
+const search = ref(q.value)
+const sort = ref(
+  ranked.value && typeof initial.sort === 'string' && sortFields.includes(initial.sort)
+    ? initial.sort
+    : 'sales',
+)
+const order = ref<'asc' | 'desc'>(ranked.value && initial.order === 'asc' ? 'asc' : 'desc')
+const page = ref(
+  ranked.value && typeof initial.page === 'string' && /^[1-9]\d{0,5}$/.test(initial.page)
+    ? Number(initial.page)
+    : 1,
+)
+const pageSize = ref(
+  ranked.value && typeof initial.page_size === 'string' && pageSizes.includes(Number(initial.page_size))
+    ? Number(initial.page_size)
+    : 10,
+)
+function listQuery() {
+  return {
+    q: q.value || undefined,
+    sort: sort.value === 'sales' ? undefined : sort.value,
+    order: order.value === 'desc' ? undefined : order.value,
+    page: page.value === 1 ? undefined : String(page.value),
+    page_size: pageSize.value === 10 ? undefined : String(pageSize.value),
+    view: view.value === 'chart' ? undefined : view.value,
+  }
+}
 const {
   data,
+  waiting,
   loading,
   error,
   refresh,
@@ -49,31 +85,25 @@ const {
   monthly,
   distribution,
   trend,
-} = useMarket()
-const tab = computed(() => tabs.find((t) => route.query.tab === t.value)?.value ?? 'monthly')
+} = useMarket(listQuery)
 function selectTab(value: Tab) {
   void router.replace({ path: '/analysis', query: { ...route.query, tab: value } })
 }
-const view = ref<'chart' | 'table'>('chart')
-const search = ref('')
-const q = ref('')
-const sort = ref('sales')
-const order = ref<'asc' | 'desc'>('desc')
-const page = ref(1)
-const pageSize = ref(10)
 const ranking = useLoad<Ranking>()
 const { busy, problem, perform } = useAction()
 
-const ranked = computed(() => ['vehicle', 'maker', 'brand'].includes(tab.value))
 const params = computed(() => ({
   ...filters.value,
   version_digest: data.value?.meta.version_digest,
   dim: tab.value,
   ...(ranked.value ? { q: q.value, sort: sort.value, order: order.value } : {}),
 }))
+function detailLink(item: Ranking['items'][number]) {
+  return vehicleLink(item, appliedQuery(), session.energy, listQuery())
+}
 function selectRank(item: Ranking['items'][number]) {
   if (tab.value === 'maker') maker.value = item.name
-  if (tab.value === 'vehicle') void router.push(vehicleLink(item, appliedQuery(), session.energy))
+  if (tab.value === 'vehicle') void router.push(detailLink(item))
 }
 function loadRanking() {
   if (!ranked.value || !data.value?.scope.rows) return ranking.reset()
@@ -181,6 +211,7 @@ function exportCsv() {
 <template>
   <div class="stack analysis">
     <ScopeBar
+      v-if="!waiting"
       v-model:start="start"
       v-model:end="end"
       v-model:maker="maker"
@@ -229,14 +260,17 @@ function exportCsv() {
             </div>
           </header>
           <p class="note caption">{{ criterion }}</p>
-          <p class="notice" v-if="scope.vehicle_ambiguous">
-            同名车系的月销量按名称汇总，排行中按厂商、能源和编号分列。
+          <p
+            class="notice"
+            v-if="scope.vehicle && (scope.vehicle_ambiguous || data.top_vehicles.length > 1)"
+          >
+            此筛选按车系名称汇总销量，排行中按厂商、能源和编号分列。
           </p>
           <div v-if="vehicle && session.analyst && !scope.vehicle_ambiguous" class="toolbar caption">
-            <RouterLink :to="{ path: '/forecast', query: { vehicle } }"
+            <RouterLink :to="{ path: '/forecast', query: { vehicle: scope.vehicle } }"
               >预测此车型 <ChevronRight :size="14"
             /></RouterLink>
-            <RouterLink :to="{ path: '/compare', query: { vehicle } }"
+            <RouterLink :to="{ path: '/compare', query: { vehicle: scope.vehicle } }"
               >比较模型 <ArrowUpRight :size="14"
             /></RouterLink>
             <small>预测使用所选能源范围内最近的连续历史销量。</small>
@@ -418,10 +452,9 @@ function exportCsv() {
                         item.rank ?? '—'
                       }}</span>
                       <b class="name"
-                        ><RouterLink
-                          v-if="tab === 'vehicle'"
-                          :to="vehicleLink(item, appliedQuery(), session.energy)"
-                          >{{ item.name }}</RouterLink
+                        ><RouterLink v-if="tab === 'vehicle'" :to="detailLink(item)">{{
+                          item.name
+                        }}</RouterLink
                         ><template v-else>{{ item.name }}</template></b
                       >
                       <small v-if="item.ambiguous" class="warn wraptext"
@@ -493,7 +526,7 @@ function exportCsv() {
               </div>
             </details>
             <AdminPagination
-              :sizes="[10, 20, 50, 100]"
+              :sizes="pageSizes"
               v-if="items.length"
               v-model:page-size="pageSize"
               :page="ranking.data.value?.page ?? 1"

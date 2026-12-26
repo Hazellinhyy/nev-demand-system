@@ -34,7 +34,13 @@ const largest = computed(() => Math.max(1, ...props.items.map((item) => item.sal
       "
       @click="selectable && emit('select', item)"
     >
-      <span>{{ item.rank == null ? item.name : item.rank + '. ' + item.name }}</span>
+      <div class="identity">
+        <span>{{ item.rank == null ? item.name : item.rank + '. ' + item.name }}</span>
+        <span v-if="detail" class="variant">
+          {{ item.maker }} · {{ item.energy_type }}
+          <template v-if="item.ambiguous"> · 编号 {{ item.vehicle_id || '缺失' }}</template>
+        </span>
+      </div>
       <span class="track" aria-hidden="true"
         ><i :style="{ width: (100 * item.sales) / largest + '%' }"></i
       ></span>
@@ -52,6 +58,16 @@ const largest = computed(() => Math.max(1, ...props.items.map((item) => item.sal
 .rank-bars .share-bar {
   grid-template-columns: minmax(90px, 33%) minmax(36px, 1fr) auto auto;
   gap: 8px;
+}
+.identity {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.variant {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
 }
 .rank-bars b {
   text-align: right;

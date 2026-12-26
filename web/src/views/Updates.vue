@@ -2,10 +2,10 @@
 import { computed, onScopeDispose, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { RefreshCw } from '@lucide/vue'
-import { api, download, patch, post, query } from '../api'
+import { api, ApiError, download, patch, post, query } from '../api'
 import { taskTitle, monthLabel } from '../api/terms'
 import { dateTime, fmt, size, useAction, useLoad } from '../api/view'
-import { useSession } from '../stores/session'
+import { samePublication, useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
 import Modal from '../components/Modal.vue'
 import SpecCenter from '../components/SpecCenter.vue'
@@ -72,7 +72,27 @@ function close() {
 let timer: number
 let disposed = false
 let generation = 0
-let initialized = false
+type Schedule = Pick<UpdateSummary['config'], 'enabled' | 'hours' | 'update_mode' | 'schedule_version'>
+const saved = ref<Schedule>()
+const planProblem = ref('')
+const planDirty = computed(
+  () =>
+    !!saved.value &&
+    (saved.value.enabled !== enabled.value ||
+      saved.value.hours !== interval.value ||
+      saved.value.update_mode !== mode.value),
+)
+const conflict = computed(
+  () => !!saved.value && !!d.value && saved.value.schedule_version !== d.value.config.schedule_version,
+)
+const modeLabel = { auto: '自动', online: '仅联网', offline: '仅离线' }
+function useSavedPlan(plan: Schedule) {
+  enabled.value = plan.enabled
+  interval.value = plan.hours
+  mode.value = plan.update_mode
+  saved.value = plan
+  planProblem.value = ''
+}
 async function refresh(poll = false) {
   if (disposed) return
   const current = ++generation
@@ -83,23 +103,12 @@ async function refresh(poll = false) {
     if (running.value) timer = window.setTimeout(() => refresh(true), 3500)
     return
   }
-  if (!initialized) {
-    enabled.value = !!d.value.config.enabled
-    interval.value = d.value.config.hours
-    mode.value = d.value.config.update_mode
-    initialized = true
-  } else if (!poll || !running.value) {
-    revision.value++
-  }
+  if (saved.value && (!poll || !running.value)) revision.value++
+  // 其他管理员的修改不能覆盖未提交的草稿，也不能给旧草稿换上新版本号。
+  if (!saved.value || !planDirty.value) useSavedPlan(d.value.config)
   const next = d.value.versions
   const prev = session.versions
-  if (
-    !prev ||
-    prev.extended !== next.extended ||
-    prev.baseline !== next.baseline ||
-    prev.spec_revision !== next.spec_revision ||
-    prev.approved_specs !== next.approved_specs
-  ) {
+  if (!samePublication(prev, next)) {
     void session.updateConfig(next)
   }
   if (!history) void checkStatus()
@@ -145,16 +154,34 @@ function stop() {
     return command('/stop-sweep')
 }
 function schedule() {
+  const previous = saved.value
+  if (!previous || conflict.value || error.value) return
   return perform(async (signal) => {
-    await patch(base + '/schedule', {
-      enabled: enabled.value,
-      hours: interval.value,
-      update_mode: mode.value,
-    })
-    if (signal.aborted) return
-    initialized = false
-    session.notify('更新计划已保存', 'success')
-    await refresh()
+    planProblem.value = ''
+    try {
+      const next = await patch<Schedule>(base + '/schedule', {
+        enabled: enabled.value,
+        hours: interval.value,
+        update_mode: mode.value,
+        schedule_version: previous.schedule_version,
+      })
+      if (signal.aborted) return
+      if (
+        next.schedule_version !== previous.schedule_version + 1 ||
+        next.enabled !== enabled.value ||
+        next.hours !== interval.value ||
+        next.update_mode !== mode.value
+      )
+        throw new Error('未能核对服务器保存的计划，请刷新状态检查。')
+      useSavedPlan(next)
+      session.notify('更新计划已保存', 'success')
+      await refresh()
+    } catch (e) {
+      if (signal.aborted) return
+      if (!(e instanceof ApiError && e.status === 409)) throw e
+      await refresh()
+      if (!conflict.value) planProblem.value = e.message
+    }
   })
 }
 function upload() {
@@ -284,27 +311,47 @@ void refresh()
           </header>
           <form class="toolbar" @submit.prevent="schedule">
             <label
-              >更新方式<select v-model="mode" id="updateMode">
+              >更新方式<select v-model="mode" id="updateMode" :disabled="busy">
                 <option value="auto">自动 · 到件导入和定期联网</option>
                 <option value="offline">仅离线 · 销量包</option>
                 <option value="online">仅联网 · 销量与配置</option>
               </select></label
             >
-            <label><input type="checkbox" id="scheduleEnabled" v-model="enabled" />启用</label>
+            <label
+              ><input
+                type="checkbox"
+                id="scheduleEnabled"
+                v-model="enabled"
+                :disabled="busy"
+              />启用</label
+            >
             <label
               >周期（小时）
               <input
                 type="number"
                 v-model="interval"
                 id="hours"
+                :disabled="busy"
                 min="24"
                 max="8760"
                 required
                 style="width: 110px"
               />
             </label>
-            <button id="saveScheduleBtn" :disabled="busy">保存计划</button>
+            <button id="saveScheduleBtn" :disabled="busy || !!error || conflict">保存计划</button>
           </form>
+          <div v-if="conflict" id="scheduleConflict" role="alert" class="stack notice">
+            <strong>更新计划已被修改，当前草稿尚未保存。</strong>
+            <span
+              >服务器设置 · {{ d.config.enabled ? '已启用' : '未启用' }} ·
+              {{ modeLabel[d.config.update_mode] }} · {{ d.config.hours }} 小时</span
+            >
+            <button type="button" :disabled="busy || !!error" @click="useSavedPlan(d.config)">
+              载入最新计划并放弃草稿
+            </button>
+          </div>
+          <p v-else-if="planProblem" class="error" role="alert">{{ planProblem }}</p>
+          <small v-else-if="planDirty" role="status">有尚未保存的修改</small>
           <small
             >启用自动或仅离线后，每分钟检查一次新包。需要完全断网时请选择仅离线。停服期间暂停，重启后补查。</small
           >

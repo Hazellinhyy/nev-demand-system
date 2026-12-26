@@ -55,6 +55,8 @@ python -m pip install playwright
 python web/tests/browser_vue.py
 python web/tests/browser_research.py
 python web/tests/browser_concurrency.py
+python web/tests/browser_workspace.py --channel chromium
+python web/tests/browser_market.py --channel chromium
 python web/tests/browser_graduation.py --channel chromium
 python web/tests/browser_energy.py --channel chromium
 python web/tests/browser_desktop.py --channel chromium
@@ -69,6 +71,8 @@ python web/tests/browser_offline.py --channel chromium --feed
 - 固定能源、版本、车型和期数，根据随包样本核对市场指标、能源分布、逐月销量、单车预测及多模型对比。核对 API、SVG 提示值和页面表格。显示的整车销量和指标须一致，未取整的浮点数组允许相对误差 1e-12 或绝对误差 1e-9。
 - 检查认证与版本请求头、四类菜单、角色变更、快照保存及导出、发布前后普通用户所见范围、归档上传审核删除、关闭定时调度、配置详情与文件、历史报告、账号退出。
 - `browser_vue.py` 在 1440、1024、768、390 像素下检查 13 个路由是否出现页面级横向溢出，表格可在内部横向滚动。遇到未处理异常、控制台错误或失败的 HTTP 请求时测试失败。
+- `browser_workspace.py` 验证并发修改更新计划、权限变更、停用账号、错版筛选重读和过期的模型比较链接。脚本将计划冲突的 409 与停用会话的 401 作为预期拒绝逐一断言。
+- `browser_market.py` 核对真实车系检索、同名分项、列表与详情往返、全量 CSV 和版本信息缺失时的近 12 个月查询。
 - `browser_research.py` 单独检查教师四车逐月对账、滚动预测、电池需求情景、快照导出和重跑。
 - `browser_energy.py` 逐项核对能源补证分类、双版本、原始文件摘要、分页和两种 CSV。
 - `browser_desktop.py` 通过操作系统启动脚本运行服务，使用含中文和空格的临时目录，验证健康检查、注册、切换版本、正常停服和备份恢复。

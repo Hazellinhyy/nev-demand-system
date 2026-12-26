@@ -48,7 +48,19 @@ const active = computed(
 const { data, loading, error, load, reset: cancelSearch } = useLoad<{ items: Candidate[] }>()
 const open = ref(false)
 const selected = ref(-1)
-const items = computed(() => data.value?.items ?? [])
+// 此处应用的是车系名称。身份分列留给榜单和详情，避免多个候选看似可单选却落到同一范围。
+const items = computed(() => {
+  const names = new Map<string, string>()
+  for (const item of data.value?.items ?? []) {
+    names.set(
+      item.vehicle,
+      names.has(item.vehicle) || item.ambiguous
+        ? '按名称汇总，可在车型排行查看分项'
+        : item.maker + ' · ' + item.energy_type,
+    )
+  }
+  return Array.from(names, ([vehicle, description]) => ({ vehicle, description }))
+})
 function search() {
   return load(
     '/api/vehicles' +
@@ -195,7 +207,7 @@ function reset() {
             @click="apply(item.vehicle)"
           >
             <span>{{ item.vehicle }}</span>
-            <small>{{ item.maker }} · {{ item.energy_type }}</small>
+            <small>{{ item.description }}</small>
           </button>
         </div>
       </div>

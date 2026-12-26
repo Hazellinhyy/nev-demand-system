@@ -1,3 +1,4 @@
+import { calendarMonths } from '../api/vehicle'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { query } from '../api'
@@ -43,15 +44,7 @@ export function useMarket() {
   // 按自然月排列，缺月断线。月均值和统计表仍仅使用实际观测。
   const trend = computed(() => {
     const points = new Map(monthly.value.map((p) => [p.month, p.sales]))
-    const labels: string[] = []
-    if (scope.value?.start_month && scope.value.end_month) {
-      const date = new Date(scope.value.start_month + '-01T00:00:00Z')
-      for (let month = scope.value.start_month; month <= scope.value.end_month;) {
-        labels.push(month)
-        date.setUTCMonth(date.getUTCMonth() + 1)
-        month = date.toISOString().slice(0, 7)
-      }
-    }
+    const labels = calendarMonths(monthly.value)
     return {
       labels,
       series: [

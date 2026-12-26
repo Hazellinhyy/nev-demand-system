@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowUpRight, ChevronRight, Download, Search } from '@lucide/vue'
 import { download, query } from '../api'
 import type { Ranking } from '../api/market'
+import { vehicleLink } from '../api/vehicle'
 import { useMarket } from '../composables/useMarket'
 import MonthlyTable from '../components/MonthlyTable.vue'
 import { monthLabel } from '../api/terms'
@@ -20,11 +21,12 @@ import ViewToggle from '../components/ViewToggle.vue'
 
 defineOptions({ name: 'MarketAnalysis' })
 
-type Tab = 'monthly' | 'vehicle' | 'maker' | 'energy'
+type Tab = 'monthly' | 'vehicle' | 'maker' | 'brand' | 'energy'
 const tabs: { value: Tab; label: string }[] = [
   { value: 'monthly', label: '月度走势' },
   { value: 'vehicle', label: '车型销量' },
   { value: 'maker', label: '厂商销量' },
+  { value: 'brand', label: '品牌销量' },
   { value: 'energy', label: '能源结构' },
 ]
 const session = useSession()
@@ -36,6 +38,7 @@ const {
   error,
   refresh,
   filters,
+  appliedQuery,
   start,
   end,
   maker,
@@ -61,13 +64,17 @@ const pageSize = ref(10)
 const ranking = useLoad<Ranking>()
 const { busy, problem, perform } = useAction()
 
-const ranked = computed(() => tab.value === 'vehicle' || tab.value === 'maker')
+const ranked = computed(() => ['vehicle', 'maker', 'brand'].includes(tab.value))
 const params = computed(() => ({
   ...filters.value,
   version_digest: data.value?.meta.version_digest,
   dim: tab.value,
   ...(ranked.value ? { q: q.value, sort: sort.value, order: order.value } : {}),
 }))
+function selectRank(item: Ranking['items'][number]) {
+  if (tab.value === 'maker') maker.value = item.name
+  if (tab.value === 'vehicle') void router.push(vehicleLink(item, appliedQuery(), session.energy))
+}
 function loadRanking() {
   if (!ranked.value || !data.value?.scope.rows) return ranking.reset()
   return ranking.load(
@@ -198,11 +205,14 @@ function exportCsv() {
                 v-for="item in tabs"
                 :key="item.value"
                 role="tab"
+                :aria-label="item.label"
                 type="button"
                 :aria-selected="tab === item.value"
                 @click="selectTab(item.value)"
               >
-                {{ item.label }}
+                <span class="long-label">{{ item.label }}</span><span class="short-label">{{
+                  item.label.slice(0, 2)
+                }}</span>
               </button>
             </div>
             <div class="toolbar">
@@ -283,17 +293,22 @@ function exportCsv() {
           <template v-else>
             <header class="section-head">
               <h2>
-                {{ tab === 'vehicle' ? '车型销量排行' : '厂商销量排行'
+                {{ tabLabel + '排行'
                 }}<small>{{ scope.end_month ? '区间累计' : '累计' }}销量、份额与末月变化</small>
               </h2>
             </header>
+            <p v-if="tab === 'brand'" class="note">
+              品牌按核验目录与车系、厂商唯一匹配。无法唯一归属的销量计入“未识别”，保留在市场总量中。
+            </p>
             <form class="toolbar" @submit.prevent="find">
               <input
                 type="search"
                 id="rankSearch"
                 v-model="search"
-                aria-label="搜索车型或厂商"
-                :placeholder="tab === 'vehicle' ? '搜索车型或厂商' : '搜索厂商'"
+                :aria-label="tab === 'brand' ? '搜索品牌' : '搜索车型或厂商'"
+                :placeholder="
+                  tab === 'vehicle' ? '搜索车型或厂商' : tab === 'brand' ? '搜索品牌' : '搜索厂商'
+                "
                 maxlength="120"
               />
               <button type="submit"><Search :size="15" />查询</button>
@@ -314,8 +329,9 @@ function exportCsv() {
             <RankBars
               v-if="view === 'chart' && items.length"
               :items="items"
-              :selectable="tab === 'maker'"
-              @select="maker = $event.name"
+              :selectable="tab !== 'brand'"
+              :detail="tab === 'vehicle'"
+              @select="selectRank"
             />
             <div v-else-if="items.length" class="table-wrap">
               <table>
@@ -385,14 +401,20 @@ function exportCsv() {
                       :order="order"
                       @select="sortBy"
                     />
-                    <th v-if="tab === 'maker' || session.analyst">操作</th>
+                    <th v-if="tab === 'maker' || (tab === 'vehicle' && session.analyst)">操作</th>
                   </tr>
                 </thead>
                 <tbody id="topTable">
                   <tr v-for="item in items" :key="item.rank + item.name + (item.maker || '')">
                     <td>
                       <span class="rank" :class="{ high: item.rank <= 3 }">{{ item.rank }}</span>
-                      <b class="name">{{ item.name }}</b>
+                      <b class="name"
+                        ><RouterLink
+                          v-if="tab === 'vehicle'"
+                          :to="vehicleLink(item, appliedQuery(), session.energy)"
+                          >{{ item.name }}</RouterLink
+                        ><template v-else>{{ item.name }}</template></b
+                      >
                       <small v-if="item.ambiguous" class="warn wraptext"
                         >同名车系 · 编号 {{ item.vehicle_id || '缺失' }}</small
                       >
@@ -412,7 +434,10 @@ function exportCsv() {
                     <td class="num">{{ fmt(item.latest_sales) }}</td>
                     <td class="num">{{ signed(item.mom) }}</td>
                     <td class="num">{{ signed(item.yoy) }}</td>
-                    <td v-if="tab === 'maker' || session.analyst" class="wrap actions">
+                    <td
+                      v-if="tab === 'maker' || (tab === 'vehicle' && session.analyst)"
+                      class="wrap actions"
+                    >
                       <button v-if="tab === 'maker'" class="link" @click="maker = item.name">
                         按此厂商筛选
                       </button>
@@ -478,6 +503,28 @@ function exportCsv() {
 </template>
 
 <style scoped>
+.short-label {
+  display: none;
+}
+@media (max-width: 500px) {
+  .analysis .tabs button {
+    min-width: 0;
+  }
+  .long-label {
+    display: none;
+  }
+  .short-label {
+    display: inline;
+  }
+  .analysis .table-wrap :is(th, td) {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+  .analysis #topTable td:first-child {
+    min-width: 104px;
+  }
+}
+
 .empty-state {
   text-align: center;
   padding: 40px 20px;
@@ -510,6 +557,12 @@ function exportCsv() {
   display: block;
 }
 @media (max-width: 740px) {
+  .tabs {
+    flex-wrap: wrap;
+  }
+  .tabs button {
+    min-width: 76px;
+  }
   .panel > .section-head .toolbar {
     width: 100%;
   }

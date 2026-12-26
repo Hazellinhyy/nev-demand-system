@@ -105,7 +105,7 @@ def test_invalid_scope_is_rejected(client):
         assert response.status_code in {400, 422}, params
     # 非法维度、排序字段由接口参数校验拦截，同样返回 4xx。
     for path, params in (
-        ("/api/market/ranking", {"dim": "brand"}),
+        ("/api/market/ranking", {"dim": "region"}),
         ("/api/market/ranking", {"sort": "mape"}),
         ("/api/market/ranking", {"order": "sideways"}),
         ("/api/market/export.csv", {"dim": "users"}),

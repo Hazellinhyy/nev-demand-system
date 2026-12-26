@@ -5,10 +5,13 @@ import { fmt, marketShare } from '../api/view'
 
 defineOptions({ name: 'RankBars' })
 // 条长相对于本页最大销量绘制，份额以全部筛选结果为分母，数值始终取自接口，不在前端二次估算。
-const props = withDefaults(defineProps<{ items: RankItem[]; unit?: string; selectable?: boolean }>(), {
-  unit: '辆',
-  selectable: false,
-})
+const props = withDefaults(
+  defineProps<{ items: RankItem[]; unit?: string; selectable?: boolean; detail?: boolean }>(),
+  {
+    unit: '辆',
+    selectable: false,
+  },
+)
 const emit = defineEmits<{ select: [item: RankItem] }>()
 const largest = computed(() => Math.max(1, ...props.items.map((item) => item.sales)))
 </script>
@@ -22,7 +25,13 @@ const largest = computed(() => Math.max(1, ...props.items.map((item) => item.sal
       class="share-bar"
       :class="{ 'is-top': item.rank === 1, selectable }"
       :type="selectable ? 'button' : undefined"
-      :title="selectable ? '按 ' + item.name + ' 筛选' : fmt(item.sales) + ' ' + unit"
+      :title="
+        detail
+          ? '查看 ' + item.name + ' 的详情'
+          : selectable
+            ? '按 ' + item.name + ' 筛选'
+            : fmt(item.sales) + ' ' + unit
+      "
       @click="selectable && emit('select', item)"
     >
       <span>{{ item.rank }}. {{ item.name }}</span>

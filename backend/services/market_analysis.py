@@ -13,16 +13,20 @@ from fastapi import HTTPException
 
 from ..domain.teacher_schema import EMPTY
 from ..schemas.analysis import DataProfile
+from .market_brand import BRAND_DEFINITION, UNKNOWN_BRAND, brand_name, with_brands
 from .market_service import (
     current_snapshot,
     filtered_sales,
     get_overview,
     month_text,
     scoped_rows,
+    vehicle_code,
 )
 
 RANK_SORTS = {"sales", "share", "latest_sales", "mom", "yoy", "name"}
-EXPORT_DIMS = ("monthly", "vehicle", "maker", "energy")
+RANK_LABELS = {"vehicle": "车型", "maker": "厂商", "brand": "品牌"}
+VEHICLE_KEYS = ["vehicle", "maker", "energy_type", "code"]
+EXPORT_DIMS = ("monthly", *RANK_LABELS, "energy")
 UNIT = "辆"
 
 DEFINITIONS = {
@@ -32,7 +36,7 @@ DEFINITIONS = {
     "maker_count": "筛选范围内出现过的厂商数量",
     "mom": "（本月销量 − 上一自然月销量）÷ 上一自然月销量 × 100%，仅在范围内有非零基数时计算",
     "yoy": "（本月销量 − 去年同月销量）÷ 去年同月销量 × 100%，仅在范围内有非零基数时计算",
-    "share": "该车型、厂商或能源类型的销量 ÷ 筛选范围总销量 × 100%，榜单搜索不改变分母",
+    "share": "该车型、厂商、品牌或能源类型的销量 ÷ 筛选范围总销量 × 100%，榜单搜索不改变分母",
     "months": "筛选范围内有销量记录的月份数",
     "source": "按月汇总车系及所属厂商的销量，销量用于近似观察需求。"
     "原始口径未区分零售与批发，不代表全国市场总量。",
@@ -90,6 +94,12 @@ def _meta(snapshot, energy_type: Optional[str]) -> dict:
     }
 
 
+def _prices(frame: pd.DataFrame) -> pd.Series:
+    """只认销量行的报价，不拿目录现价回填历史缺口。"""
+    text = frame.price_range.astype("string").fillna("").str.strip()
+    return text.mask(text.isin(EMPTY) | text.str.fullmatch(r"0+(?:\.0+)?(?:\s*-\s*0+(?:\.0+)?)?"))
+
+
 def _rank(
     d: pd.DataFrame,
     dim: str,
@@ -101,18 +111,16 @@ def _rank(
     page_size: int = 10,
 ) -> dict:
     """车型按名称、厂商、能源依据和编号分列；同名车系不合并为一条序列。"""
-    if sort not in RANK_SORTS and not (dim == "maker" and sort == "vehicles"):
+    if sort not in RANK_SORTS and not (dim in {"maker", "brand"} and sort == "vehicles"):
         raise HTTPException(400, "不支持的排序指标")
     if order not in {"asc", "desc"}:
         raise HTTPException(400, "排序方向应为升序或降序")
     if d.empty:
         return {"items": [], "total": 0, "page": 1, "pages": 1, "page_size": page_size}
-    if dim == "maker":
-        frame, keys, name = d, ["maker"], "maker"
-    else:
-        frame = d
+    frame = with_brands(d) if dim == "brand" else d
+    keys = VEHICLE_KEYS if dim == "vehicle" else [dim]
+    if dim == "vehicle":
         ambiguous = set(d.loc[d.ambiguous, "vehicle"])
-        keys, name = ["vehicle", "maker", "energy_type", "code"], "vehicle"
     monthly = (
         frame.groupby(keys + ["month"], as_index=False).sales.sum().sort_values(keys + ["month"])
     )
@@ -122,18 +130,11 @@ def _rank(
         latest_month=("month", "max"),
         latest_sales=("sales", "last"),
     )
-    if dim == "maker":
-        grouped["vehicles"] = grouped.maker.map(d.groupby("maker").vehicle.nunique())
+    if dim != "vehicle":
+        grouped["vehicles"] = grouped[dim].map(frame.groupby(dim).vehicle.nunique())
     else:
-        # 售价取筛选范围内最近一条有效报价，空值和 0 占位不参与。
-        text = frame.price_range.astype("string").str.strip()
-        priced = frame[
-            ~text.fillna("").isin(EMPTY)
-            & ~text.fillna("").str.fullmatch(r"0+(?:\.0+)?(?:\s*-\s*0+(?:\.0+)?)?")
-        ].sort_values("month")
-        price_of = {}
-        for key, value in zip(priced[keys].itertuples(index=False, name=None), priced.price_range):
-            price_of[key] = str(value).strip()
+        priced = frame.assign(price=_prices(frame)).dropna(subset=["price"]).sort_values("month")
+        price_of = priced.groupby(keys).price.last().to_dict()
     lookup = {
         (*key, int(month)): int(sales)
         for key, month, sales in zip(
@@ -146,9 +147,13 @@ def _rank(
     keyword = q.strip().lower()
     items = []
     for row in grouped.itertuples(index=False):
-        row_name = getattr(row, name)
+        row_name = getattr(row, dim)
         identity = [getattr(row, key) for key in keys]
-        if keyword and not any(keyword in str(value).lower() for value in (row_name, row.maker)):
+        if (
+            keyword
+            and keyword not in row_name.lower()
+            and (dim != "vehicle" or keyword not in row.maker.lower())
+        ):
             continue
         # 末月的环比、同比只在上一自然月、去年同月有记录时给出。
         last = row.latest_month.year * 12 + row.latest_month.month
@@ -164,7 +169,7 @@ def _rank(
             "mom": _ratio(int(row.latest_sales), previous),
             "yoy": _ratio(int(row.latest_sales), same),
         }
-        if dim == "maker":
+        if dim != "vehicle":
             item["vehicles"] = int(row.vehicles)
         else:
             item.update(
@@ -281,8 +286,8 @@ def ranking(
     version_digest: Optional[str] = None,
     **scope_args,
 ) -> dict:
-    if dim not in {"vehicle", "maker"}:
-        raise HTTPException(400, "排行维度应为车型或厂商")
+    if dim not in RANK_LABELS:
+        raise HTTPException(400, "排行维度应为车型、品牌或厂商")
     if set(scope_args) - set(SCOPE_FIELDS):
         raise HTTPException(400, "包含不支持的筛选条件")
     snapshot = _checked_snapshot(version_digest)
@@ -292,6 +297,9 @@ def ranking(
         identify=dim == "vehicle" or bool(scope_args.get("vehicle")),
     )
     args = {key: scope_args.get(key) or None for key in SCOPE_FIELDS}
+    meta = _meta(snapshot, scope_args.get("energy_type"))
+    if dim == "brand":
+        meta["definitions"] = {**DEFINITIONS, "brand": BRAND_DEFINITION}
     return {
         "scope": _scope(d, args),
         "dim": dim,
@@ -299,7 +307,7 @@ def ranking(
         "sort": sort,
         "order": order,
         **_rank(d, dim, q=q, sort=sort, order=order, page=page, page_size=page_size),
-        "meta": _meta(snapshot, scope_args.get("energy_type")),
+        "meta": meta,
     }
 
 
@@ -345,7 +353,7 @@ def export_table(
         ]
         title = "能源结构"
     else:
-        label = "车型" if dim == "vehicle" else "厂商"
+        label = RANK_LABELS[dim]
         rows = [
             {
                 "排名": item["rank"],
@@ -375,3 +383,122 @@ def export_table(
         title = f"{label}销量排行"
     stamp = snapshot.cutoff.strftime("%Y-%m") if not snapshot.sales.empty else "空"
     return f"市场分析_{title}_数据截至{stamp}", rows
+
+
+def _vehicle_history(snapshot, vehicle, maker, energy_type, variant, vehicle_id) -> pd.DataFrame:
+    # 与预测共用全历史身份判定。缩短时间范围不能消除同名歧义。
+    if not vehicle.strip():
+        raise HTTPException(400, "请提供完整车型名称")
+    rows = scoped_rows(
+        vehicle=vehicle.strip(), energy_type=energy_type, snapshot=snapshot, identify=True
+    )
+    if maker:
+        rows = rows[rows.maker.eq(maker)]
+    if variant:
+        rows = rows[rows.energy_type.eq(variant)]
+    if vehicle_id is not None:
+        # 空字符串明确选择缺号行，省略参数保留唯一车系中早期有号、后来缺号的完整历史。
+        rows = rows[rows.vehicle_id.map(vehicle_code).eq(vehicle_code(vehicle_id))]
+    if rows.empty:
+        raise HTTPException(404, "未找到与车型、厂商、能源和编号匹配的销量记录")
+    if rows.maker.nunique() > 1 or rows.code.nunique() > 1 or rows.month.duplicated().any():
+        raise HTTPException(409, "该车系有多个身份或同月重复记录，请在车型榜选择厂商和编号后核验。")
+    return rows
+
+
+def vehicle_detail(
+    vehicle: str,
+    *,
+    maker: str | None = None,
+    energy_type: str | None = None,
+    variant: str | None = None,
+    vehicle_id: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    version_digest: str | None = None,
+) -> dict:
+    snapshot = _checked_snapshot(version_digest)
+    # 厂商、车型、编号只定位目标。市场分母始终覆盖同一能源及时间范围内的所有厂商。
+    market = scoped_rows(start, end, energy_type, snapshot=snapshot, identify=True)
+    history = _vehicle_history(snapshot, vehicle, maker, energy_type, variant, vehicle_id)
+    first = history.iloc[0]
+    target = market.vehicle.eq(first.vehicle) & market.maker.eq(first.maker)
+    if vehicle_id is not None:
+        # 非歧义的车系在常规榜单中合并缺号月份。显式指定编号时按真实编号分列。
+        market.loc[target, "code"] = market.loc[target, "vehicle_id"].map(vehicle_code)
+        target &= market.code.eq(vehicle_code(vehicle_id))
+    else:
+        target &= market.code.eq(first.code)
+    if variant:
+        target &= market.energy_type.eq(variant)
+    selected = market[target].sort_values("month")
+    if selected.empty:
+        raise HTTPException(404, "所选时间范围没有该车型的销量记录，请调整时间范围。")
+
+    # 从榜单进入时保留能源分列口径。未指定能源行时，合计同一身份各期的能源类型。
+    keys = VEHICLE_KEYS if variant else ["vehicle", "maker", "code"]
+    identity = tuple(selected.iloc[0][keys])
+    monthly = market.groupby(["month", *keys]).sales.sum()
+    market_totals = monthly.groupby("month").sum()
+    totals = monthly.groupby(keys).sum()
+    # 与默认销量榜相同，同销量按分组键的固定顺序排列。
+    ranks = monthly.groupby("month").rank(method="first", ascending=False).xs(identity, level=keys)
+    rank = int(totals.rank(method="first", ascending=False).at[identity])
+    market_sales = int(totals.sum())
+    total = int(selected.sales.sum())
+    mom, yoy = _changes(selected)
+    prices = _prices(selected)
+    valid = selected[prices.notna()]
+    latest = selected.iloc[-1]
+    brand = brand_name(first.vehicle, first.maker)
+    return {
+        "vehicle": first.vehicle,
+        "maker": first.maker,
+        "brand": brand,
+        "brand_source": "汽车之家车系目录 · 车系与厂商唯一匹配"
+        if brand != UNKNOWN_BRAND
+        else "汽车之家车系目录缺少唯一匹配",
+        "energy_type": " / ".join(selected.energy_type.unique()),
+        "vehicle_id": latest.code or None,
+        "ambiguous": bool(first.ambiguous),
+        "price_range": prices.dropna().iloc[-1] if len(valid) else None,
+        "price_month": valid.month.iloc[-1].strftime("%Y-%m") if len(valid) else None,
+        "scope": _scope(
+            selected,
+            {
+                "start": start,
+                "end": end,
+                "energy_type": energy_type,
+                "maker": first.maker,
+                "vehicle": first.vehicle,
+            },
+        ),
+        "meta": _meta(snapshot, energy_type),
+        "kpis": {
+            "total_sales": total,
+            "latest_month": latest.month.strftime("%Y-%m"),
+            "latest_sales": int(latest.sales),
+            "mom": mom[-1],
+            "yoy": yoy[-1],
+            "market_sales": market_sales,
+            "market_vehicles": len(totals),
+            "share": round(100 * total / market_sales, 2) if market_sales else None,
+            "rank": rank,
+        },
+        "monthly": [
+            {
+                "month": row.month.strftime("%Y-%m"),
+                "sales": int(row.sales),
+                "energy_type": row.energy_type,
+                "price_range": None if pd.isna(price) else price,
+                "mom": a,
+                "yoy": b,
+                "share": round(100 * row.sales / int(base), 2) if base else None,
+                "market_sales": int(base),
+                "rank": int(ranks.at[row.month]),
+            }
+            for row, price, a, b, base in zip(
+                selected.itertuples(), prices, mom, yoy, market_totals.loc[selected.month]
+            )
+        ],
+    }

@@ -169,6 +169,11 @@ export const router = createRouter({
       component,
       meta: { title, group, desc, access },
     })),
+    {
+      path: '/vehicle',
+      meta: { title: '车型详情', group: '市场洞察', desc: '按月核对销量、同口径市场份额及车系排名' },
+      component: () => import('../views/Vehicle.vue'),
+    },
     { path: '/overview', redirect: '/' },
     { path: '/admin', redirect: '/versions' },
     { path: '/:pathMatch(.*)*', redirect: '/' },

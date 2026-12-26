@@ -4,7 +4,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel
 
-Dimension = Literal["vehicle", "maker"]
+Dimension = Literal["vehicle", "maker", "brand"]
 
 
 class Scope(BaseModel):
@@ -115,4 +115,40 @@ class RankingResponse(BaseModel):
     pages: int
     total: int
     items: list[RankItem]
+    meta: MarketMeta
+
+
+class VehicleMonthlyPoint(MonthlyPoint):
+    energy_type: str
+    price_range: str | None
+    market_sales: int
+    share: float | None
+    rank: int
+
+
+class VehicleKpis(BaseModel):
+    total_sales: int
+    latest_month: str
+    latest_sales: int
+    mom: float | None
+    yoy: float | None
+    market_sales: int
+    market_vehicles: int
+    share: float | None
+    rank: int
+
+
+class VehicleDetailResponse(BaseModel):
+    vehicle: str
+    maker: str
+    brand: str
+    brand_source: str
+    energy_type: str
+    vehicle_id: str | None
+    ambiguous: bool
+    price_range: str | None
+    price_month: str | None
+    scope: Scope
+    kpis: VehicleKpis
+    monthly: list[VehicleMonthlyPoint]
     meta: MarketMeta

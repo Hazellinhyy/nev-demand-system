@@ -9,7 +9,12 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
 from ...domain.teacher_schema import safe
-from ...schemas.analysis import MarketOverviewResponse, RankingResponse
+from ...schemas.analysis import (
+    Dimension,
+    MarketOverviewResponse,
+    RankingResponse,
+    VehicleDetailResponse,
+)
 from ...schemas.market import (
     DataQualityResponse,
     EnergyDistributionResponse,
@@ -101,9 +106,33 @@ def market_overview(
     )
 
 
+@router.get("/api/market/vehicle", response_model=VehicleDetailResponse)
+def market_vehicle(
+    vehicle: str = Query(..., min_length=1, max_length=100),
+    maker: str | None = Query(None, max_length=120),
+    energy_type: str | None = Query(None, max_length=40),
+    variant: str | None = Query(None, min_length=1, max_length=40),
+    vehicle_id: str | None = Query(None, max_length=80),
+    start: str | None = Query(None, pattern=r"^\d{4}-(?:0[1-9]|1[0-2])$"),
+    end: str | None = Query(None, pattern=r"^\d{4}-(?:0[1-9]|1[0-2])$"),
+    version_digest: str | None = Query(None, pattern=r"^[a-f0-9]{64}$"),
+):
+    """只读历史销量。variant 定位榜单能源行，energy_type 决定参照市场。"""
+    return analysis.vehicle_detail(
+        vehicle=vehicle,
+        maker=maker,
+        energy_type=energy_type,
+        variant=variant,
+        vehicle_id=vehicle_id,
+        start=start,
+        end=end,
+        version_digest=version_digest,
+    )
+
+
 @router.get("/api/market/ranking", response_model=RankingResponse)
 def market_ranking(
-    dim: Literal["vehicle", "maker"] = "vehicle",
+    dim: Dimension = "vehicle",
     version_digest: Optional[str] = Query(None, pattern=r"^[a-f0-9]{64}$"),
     q: str = Query("", max_length=120),
     sort: str = Query("sales", max_length=20),
@@ -134,7 +163,7 @@ def market_ranking(
 
 @router.get("/api/market/export.csv")
 def market_export(
-    dim: Literal["monthly", "vehicle", "maker", "energy"] = "vehicle",
+    dim: Literal["monthly", "vehicle", "maker", "brand", "energy"] = "vehicle",
     version_digest: Optional[str] = Query(None, pattern=r"^[a-f0-9]{64}$"),
     q: str = Query("", max_length=120),
     sort: str = Query("sales", max_length=20),

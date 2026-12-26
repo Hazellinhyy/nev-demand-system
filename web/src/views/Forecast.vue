@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowRight, CarFront, ChartNoAxesCombined, FileDown, Info } from '@lucide/vue'
 import { download, query } from '../api'
-import { horizons, useForecastVehicle, type VehicleHistory } from '../composables/useForecastVehicle'
+import { horizons, useForecastVehicle } from '../composables/useForecastVehicle'
 import ForecastEvidence from '../components/ForecastEvidence.vue'
 import { fmt, pct, useAction, useLoad } from '../api/view'
 import { versionTitle } from '../api/terms'
@@ -13,27 +13,7 @@ import LineChart from '../components/LineChart.vue'
 
 defineOptions({ name: 'ForecastView' })
 
-interface Metrics {
-  mae: number
-  rmse: number
-  mape: number | null
-  smape?: number | null
-  test_months: number
-  train_months?: number
-  validation_model: string
-}
-interface Prediction extends Omit<VehicleHistory, 'history_months'> {
-  model: string
-  algorithm: string | null
-  observations: Record<string, string | number | null>[]
-  spec_revision: string
-  source_digest: string
-  version_digest: string
-  note: string
-  metrics?: Metrics
-  forecast_labels: string[]
-  forecast_values: number[]
-}
+import { predictionSeries, type Prediction } from '../api/prediction'
 interface CatalogItem {
   name: string
   kind: string
@@ -88,25 +68,7 @@ const compareLink = computed(() => ({
   path: '/compare',
   query: { vehicle: vehicle.value.trim(), horizon: horizon.value },
 }))
-// 实际销量为实线，预测销量为虚线并使用不同颜色；连接点只画在实际观测上。
-const display = computed(() => {
-  const d = data.value
-  if (!d) return null
-  const count = d.history_values.length
-  return {
-    labels: [...d.history_labels, ...d.forecast_labels],
-    series: [
-      { name: '实际销量', values: d.history_values },
-      {
-        name: '预测销量（统计估计）',
-        values: [...Array(count - 1).fill(null), d.history_values[count - 1], ...d.forecast_values],
-        dash: true,
-        anchor: count - 1,
-        color: '#c2701a',
-      },
-    ],
-  }
-})
+const display = computed(() => data.value && predictionSeries(data.value))
 const stage = computed(() => {
   if (loading.value) return 5
   if (data.value) return 6

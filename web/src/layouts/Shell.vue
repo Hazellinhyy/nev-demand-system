@@ -44,12 +44,16 @@ const visible = computed(() =>
     .filter((s) => allowed(s.access) && inBackOffice(s.path, session.admin) === backOffice.value)
     .map((s) => (backOffice.value && s.path === '/datasets' ? { ...s, group: '数据管理' } : s)),
 )
-const currentGroup = computed(() => visible.value.find((s) => s.path === route.path)?.group)
+const currentGroup = computed(
+  () => visible.value.find((s) => s.path === route.path)?.group ?? route.meta.group,
+)
 const groups = computed(() => [...new Set(visible.value.map((s) => s.group))])
 // 能源范围在首页和市场分析中并入页面筛选栏，预测与模型比较仍显示在标题行。
 const inlineEnergy = computed(() => ['/', '/analysis'].includes(route.path))
 const showEnergy = computed(() => inlineEnergy.value || ['/forecast', '/compare'].includes(route.path))
-const showVersion = computed(() => showEnergy.value || ['/quality', '/research'].includes(route.path))
+const showVersion = computed(
+  () => showEnergy.value || ['/quality', '/research', '/vehicle'].includes(route.path),
+)
 const description = computed(() => String(route.meta.desc || ''))
 
 // 任务与历史页的汇总已经包含版本，直接从这两个页面进入时复用该响应。
@@ -109,6 +113,7 @@ watch(
             :key="s.path"
             :to="s.path"
             :title="s.title"
+            :class="{ 'router-link-active': route.path === '/vehicle' && s.path === '/analysis' }"
             :aria-label="s.title"
             @click="drawer = false"
           >

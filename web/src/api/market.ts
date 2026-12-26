@@ -120,7 +120,7 @@ export interface MarketOverview {
 
 export interface Ranking {
   scope: MarketScope
-  dim: 'vehicle' | 'maker'
+  dim: 'vehicle' | 'maker' | 'brand'
   q: string
   sort: string
   order: 'asc' | 'desc'

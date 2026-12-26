@@ -1,0 +1,1 @@
+function a(e){const s=e.history_values.length;return{labels:[...e.history_labels,...e.forecast_labels],series:[{name:"实际销量",values:e.history_values},{name:"预测销量（统计估计）",values:[...Array(s-1).fill(null),e.history_values[s-1],...e.forecast_values],dash:!0,anchor:s-1,color:"#c2701a"}]}}export{a as p};

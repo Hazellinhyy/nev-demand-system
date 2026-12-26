@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ArrowUpRight, ChevronRight } from '@lucide/vue'
+import { vehicleLink } from '../api/vehicle'
 import { useMarket } from '../composables/useMarket'
 import MonthlyTable from '../components/MonthlyTable.vue'
 import { monthLabel } from '../api/terms'
@@ -195,8 +196,8 @@ function showData() {
                     </td>
                     <td>
                       <RouterLink
-                        :to="analysisLink('monthly', item.name, item.maker || maker)"
-                        :title="'查看 ' + item.name + ' 的分析'"
+                        :to="vehicleLink(item, appliedQuery(), session.energy)"
+                        :title="'查看 ' + item.name + ' 的详情'"
                         >{{ item.name }}</RouterLink
                       >
                       <RouterLink

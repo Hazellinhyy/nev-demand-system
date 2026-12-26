@@ -7,7 +7,13 @@ from datetime import datetime
 from pathlib import Path
 
 from backend.collection.oweidata import CST, FIELDS, collect, save_json
-from backend.collection.sales_package import PACKAGE_SUFFIX, pack_snapshot, unpack_snapshot
+from backend.collection.sales_package import (
+    PACKAGE_SUFFIX,
+    pack_snapshot,
+    read_package,
+    receive_package,
+    unpack_snapshot,
+)
 from backend.verification.audit import csv_data, load_json, verify_snapshot
 from scripts.paths import RECHECKS
 
@@ -47,34 +53,49 @@ def main(argv=None):
     parser.add_argument(
         "--output", type=Path, help="实采时指定新目录，打包时指定新的 .nev-sales.json 文件"
     )
+    parser.add_argument(
+        "--deliver-to", type=Path, help="将通过验证的增量月包原子投递到已接入的目录"
+    )
     args = parser.parse_args(argv)
+    if args.deliver_to and (args.replay or args.month < "2026-06"):
+        parser.error("仅支持在 2026-06 起的 --live 或 --pack 任务中投递")
+    if args.deliver_to and (not args.deliver_to.is_dir() or args.deliver_to.is_symlink()):
+        parser.error("请先接入可信的月包目录，不支持符号链接")
     try:
         if args.live:
             folder = args.output or RECHECKS / datetime.now(CST).strftime("sales-%Y%m%d-%H%M%S")
             result = capture(args.month, folder)
             print(folder)
         elif args.pack:
-            if not args.output or not args.output.name.endswith(PACKAGE_SUFFIX):
-                parser.error("打包时需要 --output 目标文件.nev-sales.json")
+            if (not args.output and not args.deliver_to) or (
+                args.output and not args.output.name.endswith(PACKAGE_SUFFIX)
+            ):
+                parser.error("打包时需要 --output 目标文件.nev-sales.json 或 --deliver-to 目录")
             snap = load_json(args.pack)
             if not isinstance(snap, dict) or snap.get("month") != args.month:
                 raise ValueError("快照月份与目标月份不符")
             data = pack_snapshot(snap)
-            with args.output.open("xb") as output:
-                output.write(data)
+            if args.output:
+                with args.output.open("xb") as output:
+                    output.write(data)
+                print(args.output)
             result = verify_snapshot(snap, args.month)
-            print(args.output)
         else:
             if args.output:
                 parser.error("离线复核不写文件，请移除 --output")
             snap = (
-                unpack_snapshot(args.replay.read_bytes())
+                unpack_snapshot(read_package(args.replay))
                 if args.replay.name.endswith(PACKAGE_SUFFIX)
                 else load_json(args.replay)
             )
             if not isinstance(snap, dict):
                 raise ValueError("需要销量快照 JSON 对象")
             result = verify_snapshot(snap, args.month)
+        if args.deliver_to and result["status"] == "verified":
+            if args.live:
+                data = read_package(folder / f"{args.month}{PACKAGE_SUFFIX}")
+            receipt = receive_package(args.deliver_to, data)
+            print("已投递" if receipt["created"] else "已存在", args.deliver_to / receipt["name"])
     except (OSError, ValueError) as exc:
         parser.exit(1, f"实采或复核失败：{exc}\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))

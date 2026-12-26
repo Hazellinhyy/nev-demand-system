@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+# 测试不可接入实际移动设备或本机同步目录。
+os.environ.pop("NEV_SALES_FEED_DIR", None)
 _init = tempfile.TemporaryDirectory()
 _root = Path(_init.name)
 for key, name in {

@@ -34,6 +34,7 @@ const staged = ref('')
 const verified = ref<{ id: number; status: string; message: string; sha256?: string; sales?: number }>()
 function captureChannel(item: UpdateSummary['snapshots'][number]) {
   if (item.origin === '随包实测') return '预置快照'
+  if (item.origin?.startsWith('离线包 · 外部目录 · ')) return '外部月包'
   if (item.origin?.startsWith('离线包 · ')) return '离线导入'
   return item.task_id ? '联网采集' : '历史快照'
 }
@@ -104,7 +105,7 @@ async function refresh(poll = false) {
   if (!history) void checkStatus()
   if (selected.value) void task()
   if (running.value) timer = window.setTimeout(() => refresh(true), 3500)
-  else if (!history && d.value.config.enabled && d.value.config.update_mode === 'offline')
+  else if (!history && d.value.config.enabled && d.value.config.update_mode !== 'online')
     timer = window.setTimeout(() => refresh(true), 30000)
 }
 onScopeDispose(() => {
@@ -284,8 +285,8 @@ void refresh()
           <form class="toolbar" @submit.prevent="schedule">
             <label
               >更新方式<select v-model="mode" id="updateMode">
-                <option value="auto">自动 · 先离线后联网</option>
-                <option value="offline">仅离线 · 本机销量包</option>
+                <option value="auto">自动 · 到件导入和定期联网</option>
+                <option value="offline">仅离线 · 销量包</option>
                 <option value="online">仅联网 · 销量与配置</option>
               </select></label
             >
@@ -305,23 +306,52 @@ void refresh()
             <button id="saveScheduleBtn" :disabled="busy">保存计划</button>
           </form>
           <small
-            >启用仅离线模式后，每分钟检查本机新包，按周期复查。停服期间暂停，重启后补查。手动联网采集独立于此计划。</small
+            >启用自动或仅离线后，每分钟检查一次新包。需要完全断网时请选择仅离线。停服期间暂停，重启后补查。</small
           >
           <small
-            >下次定期执行 {{ dateTime(d.config.next_run_iso) }} · 最近任务（含手动）
-            {{ d.config.last_task_state || '—' }}</small
+            >下次定期执行 {{ d.config.enabled ? dateTime(d.config.next_run_iso) : '未启用' }} ·
+            最近任务（含手动） {{ d.config.last_task_state || '—' }}</small
           >
         </section>
       </div>
       <details v-if="d.offline" id="offlineInbox" class="panel">
-        <summary>离线销量包 · {{ d.offline.file_count ?? '—' }} 份</summary>
+        <summary>
+          离线销量包 ·
+          {{
+            d.offline.file_count == null ? '—' : d.offline.file_count + (d.offline.feed?.file_count ?? 0)
+          }}
+          份
+        </summary>
         <p v-if="d.offline.error" class="error">{{ d.offline.error }}</p>
         <div v-else class="stack">
           <p>
-            从联网设备下载可信的 .nev-sales.json
-            月包，上传或复制到服务所在电脑的目录。暂存时核验来源与摘要，更新时按月去重。无新包时保留当前版本。
+            仅接收可信设备导出的 .nev-sales.json
+            月包。摘要可检查文件完整性，不能证明发送者身份。复制时先用 .part
+            后缀，完成后再改名。无新包时保留当前版本。
           </p>
+          <strong>本机收件目录 · {{ fmt(d.offline.file_count) }} 份</strong>
           <code style="overflow-wrap: anywhere">{{ d.offline.directory }}</code>
+          <template v-if="d.offline.feed">
+            <strong>外部月包目录 · 只读 · {{ fmt(d.offline.feed.file_count) }} 份</strong>
+            <code style="overflow-wrap: anywhere">{{ d.offline.feed.directory }}</code>
+            <p
+              v-if="d.offline.feed.message"
+              :class="d.offline.feed.state === 'error' ? 'error' : 'notice'"
+            >
+              {{ d.offline.feed.message }}
+            </p>
+            <details v-if="d.offline.feed.files.length">
+              <summary>查看外部文件</summary>
+              <p style="overflow-wrap: anywhere" v-for="f in d.offline.feed.files" :key="f">{{ f }}</p>
+            </details>
+          </template>
+          <small v-else
+            >可在启动服务前将 NEV_SALES_FEED_DIR
+            设为可信移动存储或本地同步目录的绝对路径。服务仅从该目录读取月包。</small
+          >
+          <p class="note">
+            本机与外部月包合并核验，遇到缺月或冲突会整批暂停。文件数量含已入库的重复包，实际发布情况请查看任务记录。
+          </p>
           <form class="toolbar" @submit.prevent="upload">
             <input
               type="file"
@@ -599,6 +629,12 @@ void refresh()
         </p>
         <p v-for="s in details.related_snapshots" :key="s.id">
           关联快照 #{{ s.id }} · {{ s.month }} · {{ s.state }} · {{ fmt(s.row_count) }} 行 · {{ s.note }}
+          <small
+            v-if="s.origin?.startsWith('离线包 · ') && /[a-f0-9]{64}$/.test(s.origin)"
+            style="display: block; overflow-wrap: anywhere"
+          >
+            来源及传输文件 SHA256 · {{ s.origin }}
+          </small>
         </p>
         <details v-if="details.retry_logs.length">
           <summary>重试详情</summary>

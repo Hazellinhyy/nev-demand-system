@@ -1,20 +1,25 @@
 """本机离线更新。只处理由销量采集器打包的单月快照，不访问网络、不覆盖任何原件。"""
 
+import errno
+import os
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-from tempfile import NamedTemporaryFile
-from threading import Lock
 
 from ..collection.oweidata import CST
-from ..collection.sales_package import MAX_PACKAGE_BYTES, PACKAGE_SUFFIX, unpack_snapshot
+from ..collection.sales_package import (
+    PACKAGE_SUFFIX,
+    read_package,
+    receive_package,
+    unpack_snapshot,
+)
 from ..core import config
 from ..core.database import db_conn
 from ..repositories import snapshot_repository as snapshots
 from ..verification.audit import check_source
 from . import market_service as market
 
-_STAGE_LOCK = Lock()
+FEED_DIR = "NEV_SALES_FEED_DIR"
 
 
 def inbox() -> Path:
@@ -28,68 +33,90 @@ def inbox() -> Path:
 def _packages(directory: Path) -> list[Path]:
     return sorted(
         path
-        for path in directory.glob("*" + PACKAGE_SUFFIX)
-        if not path.is_symlink() and path.is_file()
+        for path in directory.iterdir()
+        if path.name.endswith(PACKAGE_SUFFIX) and not path.is_symlink() and path.is_file()
     )
+
+
+def _feed(local: Path) -> tuple[list[Path], dict | None]:
+    """部署者显式指定的只读月包目录。可移动设备未连接时仍可处理本机收件。"""
+    value = os.environ.get(FEED_DIR, "")
+    if not value:
+        return [], None
+    directory = Path(value)
+    info = {"directory": str(directory), "files": [], "file_count": 0}
+    try:
+        if (
+            not directory.is_absolute()
+            or value.startswith(("//", "\\\\"))
+            or directory.is_symlink()
+        ):
+            raise ValueError("请使用本机的绝对目录，不支持网络路径或符号链接。")
+        if directory.samefile(local):
+            raise ValueError("外部月包目录与本机收件目录相同，请选择独立目录。")
+        files = _packages(directory)
+    except ValueError as exc:
+        return [], {**info, "state": "error", "message": str(exc)}
+    except OSError as exc:
+        # 未接入的可移动盘在 Windows 上也可能返回驱动器不存在或设备未就绪。
+        if exc.errno in {errno.ENOENT, errno.ENODEV, errno.ENXIO} or getattr(
+            exc, "winerror", None
+        ) in {15, 21}:
+            return [], {
+                **info,
+                "state": "missing",
+                "message": "目录尚未接入，连接设备后会再次检查。",
+            }
+        return [], {**info, "state": "error", "message": "无法读取外部目录，请检查路径和权限。"}
+    return files, {
+        **info,
+        "state": "ready",
+        "files": [p.name for p in files],
+        "file_count": len(files),
+    }
+
+
+def _pending() -> tuple[Path, list[Path]]:
+    local = inbox()
+    extra, feed = _feed(local)
+    if feed and feed["state"] == "error":
+        raise ValueError(feed["message"])
+    return local, _packages(local) + extra
 
 
 def inbox_signature() -> tuple:
     """只比较目录元数据以便及时发现到件。实际入库仍须完整读包并核验。"""
+    _, paths = _pending()
     items = []
-    for path in _packages(inbox()):
+    for path in paths:
         stat = path.stat()
-        items.append((str(path), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+        items.append(
+            (str(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        )
     return tuple(items)
 
 
 def inventory() -> dict:
     directory = inbox()
     files = [p.name for p in _packages(directory)]
-    return {"directory": str(directory), "file_count": len(files), "files": files}
-
-
-def _read(path: Path) -> bytes:
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("仅支持普通文件")
-    with path.open("rb") as source:
-        return source.read(MAX_PACKAGE_BYTES + 1)
+    _, feed = _feed(directory)
+    result = {"directory": str(directory), "file_count": len(files), "files": files}
+    if feed is not None:
+        result["feed"] = feed
+    return result
 
 
 def stage_package(data: bytes) -> dict:
-    """先验证再落盘；文件名完全由服务端生成，临时文件不参与扫描。"""
-    snap = unpack_snapshot(data)
-    directory = inbox()
-    name = f"{snap['month']}-{sha256(data).hexdigest()}{PACKAGE_SUFFIX}"
-    target = directory / name
-    with _STAGE_LOCK:
-        created = not target.exists() and not target.is_symlink()
-        if not created:
-            if _read(target) != data:
-                raise ValueError("同名离线包内容不一致，已保留原文件")
-        else:
-            file = NamedTemporaryFile(dir=directory, suffix=".part", delete=False)
-            temp = Path(file.name)
-            try:
-                with file:
-                    file.write(data)
-                temp.replace(target)
-            finally:
-                temp.unlink(missing_ok=True)
-    return {
-        "name": name,
-        "month": snap["month"],
-        "sha256": snap["sha256"],
-        "row_count": len(snap["rows"]),
-        "created": created,
-    }
+    """网页只写本机收件目录，不能通过 API 选择读写路径。"""
+    return receive_package(inbox(), data)
 
 
-def _scan(paths: list[Path], cutoff: str) -> dict[str, dict]:
+def _scan(paths: list[Path], cutoff: str, local: Path) -> tuple[dict[str, dict], dict[str, dict]]:
     """同月多份以整月标准行摘要判断，日期和传输文件名不决定发布优先级。"""
-    months = {}
+    months, origins = {}, {}
     size = 0
     for path in paths:
-        data = _read(path)
+        data = read_package(path)
         size += len(data)
         if size > 32 * 1024 * 1024:
             raise ValueError("目录中的离线包合计超过 32 MiB，请移出已经归档的包后重试")
@@ -102,11 +129,18 @@ def _scan(paths: list[Path], cutoff: str) -> dict[str, dict]:
             raise ValueError(f"{month} 超出本次允许更新的月份")
         if month in months and months[month]["sha256"] != snap["sha256"]:
             raise ValueError(f"{month} 存在多份冲突的销量包，请核对来源后重试")
-        months[month] = snap
-    return months
+        if month not in months:
+            months[month] = snap
+            origins[month] = {
+                "source": "本机目录" if path.parent == local else "外部目录",
+                "package_sha256": sha256(data).hexdigest(),
+            }
+    return months, origins
 
 
-def _apply(conn, months: dict[str, dict], task_id: int, actor: str) -> tuple[list[str], int]:
+def _apply(
+    conn, months: dict[str, dict], origins: dict[str, dict], task_id: int, actor: str
+) -> tuple[list[str], int]:
     # 与在线更新共享验证对照、边界重复、历史修订、车型唯一性、顺序及正式发布逻辑。
     from . import update_worker as worker
 
@@ -122,7 +156,9 @@ def _apply(conn, months: dict[str, dict], task_id: int, actor: str) -> tuple[lis
         expected = worker.next_month(conn)
         if month != expected:
             raise ValueError(f"缺少 {expected} 离线包，不能跳月发布 {month}")
-        idx = worker.add_snapshot(conn, snap, f"离线包 · {actor}", task_id=task_id)
+        info = origins[month]
+        provenance = f"离线包 · {info['source']} · {actor} · {info['package_sha256']}"
+        idx = worker.add_snapshot(conn, snap, provenance, task_id=task_id)
         rows += worker.ingest_months(conn, snapshot_id=idx)
         record = snapshots.snapshot_record(conn, idx)
         if not record or record["state"] != "已入库":
@@ -137,28 +173,37 @@ def publish_pending(task_id: int, actor: str, *, cutoff: str | None = None) -> t
     from . import update_worker as worker
 
     try:
-        paths = _packages(inbox())
-        if not paths:
-            return "无变化", "本机暂无离线销量包，保留现有数据。"
-        if not market.is_using_teacher():
+        directory, paths = _pending()
+        if paths and not market.is_using_teacher():
             raise ValueError("当前基准数据与核验原件不一致")
-        months = _scan(paths, cutoff or datetime.now(CST).strftime("%Y-%m"))
+        months, origins = _scan(paths, cutoff or datetime.now(CST).strftime("%Y-%m"), directory)
+        added, rows = [], 0
         with db_conn() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            added, rows = _apply(conn, months, task_id, actor)
+            if paths:
+                conn.execute("BEGIN IMMEDIATE")
+                added, rows = _apply(conn, months, origins, task_id, actor)
+            stored = snapshots.published_months(conn)
     except ValueError as exc:
         return "异常隔离", f"离线批次未入库，{exc}"[:400]
     except OSError as exc:
         return "失败", f"无法读取本机离线包，请检查目录及权限。{exc}"[:400]
 
-    # 若上次在数据库提交后、内存刷新前中断，重跑同一批也应恢复视图。
+    # 提交后若刷新中断，外部设备可能已拔出，需对照全库已发布月份而非仅看仍在场的包。
     published = dict(market.EXTENDED.published_snapshots)
-    refresh = added or any(published.get(m) != s["sha256"] for m, s in months.items())
+    refresh = (
+        added
+        or stored != published.keys()
+        or any(published.get(m) != s["sha256"] for m, s in months.items())
+    )
     if refresh:
         try:
             worker.reload_view()
         except Exception as exc:
             return "失败", f"数据已入库，版本刷新失败。请重跑离线任务或重启服务。{exc}"[:400]
+    if not paths:
+        if refresh:
+            return "无变化", "暂无新包，已从已入库快照恢复最新发布版本。"
+        return "无变化", "暂无已送达的离线销量包，保留现有数据。"
     if not added:
         message = "已恢复最新发布版本。" if refresh else "未重复入库。"
         return "无变化", f"{len(paths)} 个离线包的销量均已存在，{message}"

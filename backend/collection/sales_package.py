@@ -2,12 +2,18 @@
 
 import hashlib
 import json
+import os
+import stat
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Lock
 
 from ..verification.audit import BUNDLE, load_json, verify_snapshot
 
 PACKAGE_FORMAT = "nev-sales-v1"
 PACKAGE_SUFFIX = ".nev-sales.json"
 MAX_PACKAGE_BYTES = 8 * 1024 * 1024
+_STAGE_LOCK = Lock()
 
 
 def _json(value) -> bytes:
@@ -73,3 +79,57 @@ def unpack_snapshot(data: bytes) -> dict:
         return snap
     except (json.JSONDecodeError, UnicodeError, RecursionError) as exc:
         raise ValueError("无法解析离线包，请检查 UTF-8 JSON 是否完整") from exc
+
+
+def _identity(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def read_package(path: Path) -> bytes:
+    """不读取链接和设备文件。校验读取前后的文件身份，避免接收正在复制的包。"""
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError("仅支持普通文件")
+    with path.open("rb") as source:
+        opened = os.fstat(source.fileno())
+        if _identity(before) != _identity(path.lstat()) or (
+            opened.st_ino and before.st_ino and not os.path.samestat(before, opened)
+        ):
+            raise OSError("读取前文件已被更换")
+        data = source.read(MAX_PACKAGE_BYTES + 1)
+        after = os.fstat(source.fileno())
+    if _identity(before) != _identity(path.lstat()) or _identity(opened) != _identity(after):
+        raise OSError("检测到月包正在写入，请在复制完成后重试")
+    return data
+
+
+def receive_package(directory: Path, data: bytes) -> dict:
+    """投递端与管理员上传使用相同协议。先完整校验，在目标目录写入临时文件后原子改名。"""
+    snap = unpack_snapshot(data)
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("请先接入可信的月包目录，不支持符号链接")
+    name = f"{snap['month']}-{hashlib.sha256(data).hexdigest()}{PACKAGE_SUFFIX}"
+    target = directory / name
+    with _STAGE_LOCK:
+        created = not target.exists() and not target.is_symlink()
+        if not created:
+            if read_package(target) != data:
+                raise ValueError("同名离线包内容不一致，已保留原文件")
+        else:
+            file = NamedTemporaryFile(dir=directory, suffix=".part", delete=False)
+            temp = Path(file.name)
+            try:
+                with file:
+                    file.write(data)
+                    file.flush()
+                    os.fsync(file.fileno())
+                temp.replace(target)
+            finally:
+                temp.unlink(missing_ok=True)
+    return {
+        "name": name,
+        "month": snap["month"],
+        "sha256": snap["sha256"],
+        "row_count": len(snap["rows"]),
+        "created": created,
+    }

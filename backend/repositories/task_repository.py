@@ -20,7 +20,7 @@ TASK_KIND_META: Dict[str, Dict[str, str]] = {
     },
     "offline": {
         "label": "本机离线销量更新",
-        "source": "本机已暂存的整月销量包",
+        "source": "本机收件目录与已配置的外部月包目录",
         "impact_scope": "仅更新销量快照和最新发布版本",
     },
     "both": {
@@ -362,7 +362,7 @@ def schedule_due(conn: sqlite3.Connection, expected: dict, now: float) -> bool:
     return (
         conn.execute(
             "SELECT 1 FROM ev_config WHERE id=1 AND enabled "
-            "AND (next_run<=? OR (? AND update_mode='offline')) "
+            "AND (next_run<=? OR (? AND update_mode IN ('offline','auto'))) "
             "AND schedule_version=? AND next_run=? AND hours=?",
             (
                 now,

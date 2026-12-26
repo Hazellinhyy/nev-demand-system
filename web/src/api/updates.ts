@@ -38,7 +38,7 @@ export interface TaskDetail {
   retry_attempts_logged: number
   retry_logs: unknown[]
   related_spec_pages: { id: number; sid: string; name: string; status: string; n: number }[]
-  related_snapshots: (Snapshot & { row_count: number })[]
+  related_snapshots: (Snapshot & { row_count: number; origin?: string })[]
 }
 
 export interface SystemStatus {
@@ -71,7 +71,19 @@ export interface UpdateSummary {
     origin?: string
   })[]
   versions: Versions
-  offline: { directory?: string; file_count?: number; files?: string[]; error?: string }
+  offline: {
+    directory?: string
+    file_count?: number
+    files?: string[]
+    error?: string
+    feed?: {
+      directory: string
+      file_count: number
+      files: string[]
+      state: 'ready' | 'missing' | 'error'
+      message?: string
+    }
+  }
   config: {
     update_mode: 'auto' | 'offline' | 'online'
     enabled: boolean

@@ -419,6 +419,7 @@ def _register(c, kind, actor, sid, limit, parent_task_id, schedule):
         kind,
         actor,
         now(),
+        message="正在检查离线销量包" if kind == "offline" else "启动浏览器",
         sid=sid,
         limit=limit,
         parent_task_id=parent_task_id,

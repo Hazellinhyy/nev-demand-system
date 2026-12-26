@@ -16,6 +16,9 @@ from playwright.sync_api import expect, sync_playwright
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", default="chromium")
+    parser.add_argument(
+        "--feed", action="store_true", help="使用自动计划和外部只读目录复验断网到件"
+    )
     args = parser.parse_args()
 
     def prepare(root, env):
@@ -23,7 +26,11 @@ def main():
         # 此时服务尚未启动，只变更本次新建的临时库。保留十月核验凭据。
         db = root / "system.db"
         package = root / "2026-10.nev-sales.json"
-        destination = root / "updates" / "sales-inbox" / package.name
+        if args.feed:
+            destination = root / "可信外部目录" / package.name
+            env["NEV_SALES_FEED_DIR"] = str(destination.parent)
+        else:
+            destination = root / "updates" / "sales-inbox" / package.name
         subprocess.run(
             [
                 sys.executable,
@@ -42,8 +49,8 @@ def main():
                 == 1
             )
             c.execute(
-                "UPDATE ev_config SET enabled=1, update_mode='offline', next_run=?",
-                (time.time() + 86400,),
+                "UPDATE ev_config SET enabled=1, update_mode=?, next_run=?",
+                ("auto" if args.feed else "offline", time.time() + 86400),
             )
         subprocess.run(
             [
@@ -109,9 +116,22 @@ def main():
                 assert c.execute(
                     "SELECT COUNT(*) FROM ev_snapshots WHERE month='2026-10' AND state='已入库'"
                 ).fetchone() == (1,)
+                if args.feed:
+                    assert destination.read_bytes()
+                    assert (
+                        "外部目录"
+                        in c.execute(
+                            "SELECT origin FROM ev_snapshots WHERE month='2026-10' AND state='已入库'"
+                        ).fetchone()[0]
+                    )
+                    assert not list(
+                        (db.parent / "updates" / "sales-inbox").glob("*.nev-sales.json")
+                    )
+                    assert c.execute("SELECT next_run FROM ev_config").fetchone()[0] > time.time()
             assert not errors, errors
             print(
                 f"PASS 无人工更新或页面重载，投包至首页刷新 {time.monotonic() - started:.1f}s，九月到十月。"
+                + ("自动计划 · 外部目录" if args.feed else "离线计划 · 本机目录")
             )
         finally:
             browser.close()

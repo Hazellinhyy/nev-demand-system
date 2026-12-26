@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict
 
@@ -12,6 +13,7 @@ from ..collection.oweidata import CST
 from ..core.database import db_conn
 from ..repositories.task_repository import (
     get_scheduler_config,
+    get_task_run_by_id,
     list_recent_task_runs,
     update_scheduler_config,
 )
@@ -22,7 +24,18 @@ from .offline_sales import inbox_signature
 
 _lifecycle = threading.Lock()
 _tick_lock = threading.Lock()
-_last_scan: tuple | None = None
+
+
+@dataclass(frozen=True)
+class _Scan:
+    signature: tuple
+    # 任务执行在线程中。保留编号到下一轮，不能把成功启动当成成功入库。
+    pending: int | None = None
+    retried: bool = False
+    overdue: float | None = None
+
+
+_last_scan: _Scan | None = None
 _halt = threading.Event()
 _worker: threading.Thread | None = None
 
@@ -88,27 +101,54 @@ def run_scheduler_tick() -> None:
         due = cfg.get("next_run")
         if not cfg.get("enabled") or due is None:
             return
-        offline = cfg["update_mode"] == "offline"
         early = due > time.time()
+        mode = cfg["update_mode"]
         signature = None
-        if offline:
-            # 文件复制到本机后无需等待一整天。仅离线模式可提前触发，保留原定期复查。
+        retry = arrived = False
+        if mode in {"offline", "auto"}:
             try:
                 files = inbox_signature()
             except (OSError, ValueError):
                 files = (("unreadable",),)
             signature = (cfg["schedule_version"], files)
-            if early and (not files or signature == _last_scan):
-                _last_scan = signature
+            previous = _last_scan
+            changed = previous is None or previous.signature != signature
+            if (
+                previous
+                and previous.pending
+                and not previous.retried
+                and previous.signature[0] == cfg["schedule_version"]
+            ):
+                with db_conn() as c:
+                    prior = get_task_run_by_id(c, previous.pending)
+                # 拷贝时断开、临时读错、入库后刷新失败仅自动重试一次。
+                # 校验隔离等待包变动或定期复查，避免同一个坏包每分钟重复建任务。
+                retry = bool(
+                    prior and prior["state"] in {"失败", "中断"} and (not changed or not files)
+                )
+            arrived = bool(changed and files) or retry
+            if early and not arrived:
+                _last_scan = _Scan(signature)
                 return
+            if mode == "auto" and not early and previous and previous.overdue == due and not retry:
+                # 在连续投递的情况下仍确保周期联网任务有机会执行。
+                arrived = False
         elif early:
             return
         try:
-            if early:
+            # 自动模式的到件任务始终独立执行离线步骤。恰逢到期时先入库，
+            # 仍保留已到期的联网计划，下一轮单独记录网络检查结果。
+            local = mode == "offline" or arrived
+            if early or (mode == "auto" and arrived):
                 cfg["inbox_changed"] = True
-            job = update_center.start("offline" if offline else "both", "定时任务", schedule=cfg)
-            if job and offline:
-                _last_scan = signature
+            job = update_center.start("offline" if local else "both", "定时任务", schedule=cfg)
+            if job and signature is not None:
+                _last_scan = _Scan(
+                    signature,
+                    job["id"] if local else None,
+                    retry,
+                    due if not early and mode == "auto" and arrived else None,
+                )
         except HTTPException as exc:
             if exc.status_code == 409:
                 return  # 检查空闲后由其他任务先取得锁，下次检查仍可执行。

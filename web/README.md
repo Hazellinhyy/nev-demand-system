@@ -56,7 +56,10 @@ python web/tests/browser_vue.py
 python web/tests/browser_research.py
 python web/tests/browser_concurrency.py
 python web/tests/browser_graduation.py --channel chromium
+python web/tests/browser_energy.py --channel chromium
+python web/tests/browser_desktop.py --channel chromium
 python web/tests/browser_offline.py --channel chromium
+python web/tests/browser_offline.py --channel chromium --feed
 ```
 
 可选参数 `--channel msedge` 使用本机 Edge，或先运行 `python -m playwright install chromium` 后传入 `--channel chromium`。前两个脚本传入 `--shots 新目录路径` 可保留页面截图，每次运行使用不同目录。截图仅取自临时测试账号和随包数据。
@@ -67,6 +70,8 @@ python web/tests/browser_offline.py --channel chromium
 - 检查认证与版本请求头、四类菜单、角色变更、快照保存及导出、发布前后普通用户所见范围、归档上传审核删除、关闭定时调度、配置详情与文件、历史报告、账号退出。
 - `browser_vue.py` 在 1440、1024、768、390 像素下检查 13 个路由是否出现页面级横向溢出，表格可在内部横向滚动。遇到未处理异常、控制台错误或失败的 HTTP 请求时测试失败。
 - `browser_research.py` 单独检查教师四车逐月对账、滚动预测、电池需求情景、快照导出和重跑。
-- `browser_offline.py` 在独立副本保留九月版，投放十月整月包，等待真实调度与打开页面的自动刷新。该脚本需要约两分钟。
-- `browser_graduation.py` 覆盖品牌导出、车型详情、四周期回测、采用推荐、研究情景、单车归档和离线销量包。加 `--shots 目录` 可保存四种宽度的页面截图。
+- `browser_energy.py` 逐项核对能源补证分类、双版本、原始文件摘要、分页和两种 CSV。
+- `browser_desktop.py` 通过操作系统启动脚本运行服务，使用含中文和空格的临时目录，验证健康检查、注册、切换版本、正常停服和备份恢复。
+- `browser_offline.py` 在独立副本保留九月版，投放十月整月包，等待真实调度与打开页面的自动刷新。使用 `--feed` 时通过外部目录交付，使用同一份真实榜单。每次运行约需两分钟。
+- `browser_graduation.py` 覆盖品牌导出、车型详情、四周期回测、采用推荐、九期检验与逐车下载、研究情景、单车归档和离线销量包。加 `--shots 目录` 可保存四种宽度的页面截图。
 - `browser_concurrency.py` 用真实接口延迟返回，验证版本切换、搜索、离页、角色编辑、跨标签登录与会话失效。同时使用固定任务响应检查停止、续跑、重试和关联记录。

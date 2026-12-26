@@ -15,6 +15,7 @@ from ...schemas.analysis import (
     RankingResponse,
     VehicleDetailResponse,
 )
+from ...schemas.energy_review import EnergyReview, ReviewFilter
 from ...schemas.market import (
     DataQualityResponse,
     EnergyDistributionResponse,
@@ -29,6 +30,7 @@ from ...schemas.market import (
     VersionsResponse,
 )
 from ...services import market_analysis as analysis
+from ...services.energy_review import energy_review, export_rows
 from ...services.market_service import (
     get_energy_distribution,
     get_filters,
@@ -187,6 +189,10 @@ def market_export(
         maker=maker,
         vehicle=vehicle,
     )
+    return _csv_response(name, rows)
+
+
+def _csv_response(name, rows):
     buffer = io.StringIO()
     writer = csv.DictWriter(
         buffer, fieldnames=list(rows[0]) if rows else ["提示"], lineterminator="\n"
@@ -202,6 +208,44 @@ def market_export(
             "Content-Disposition": f"attachment; filename=market-export.csv; filename*=UTF-8''{quoted}"
         },
     )
+
+
+@router.get(
+    "/api/data-quality/energy-review",
+    response_model=EnergyReview,
+    dependencies=[Depends(require_analyst)],
+    responses={200: {"content": {"text/csv": {}}}},
+)
+def review_energy(
+    version_digest: str = Query(..., pattern=r"^[a-f0-9]{64}$"),
+    review_digest: str | None = Query(None, pattern=r"^[a-f0-9]{64}$"),
+    start: str | None = Query(None, pattern=r"^\d{4}-(?:0[1-9]|1[0-2])$"),
+    end: str | None = Query(None, pattern=r"^\d{4}-(?:0[1-9]|1[0-2])$"),
+    q: str = Query("", max_length=120),
+    kind: ReviewFilter = "all",
+    sort: Literal["sales", "month", "vehicle"] = "sales",
+    order: Literal["asc", "desc"] = "desc",
+    page: int = Query(1, ge=1, le=1_000_000),
+    page_size: int = Query(10, ge=1, le=100),
+    fmt: Literal["json", "records.csv", "monthly.csv"] = "json",
+):
+    """只读试算。车系和时间限制全表，补证类别与排序仅作用于证据明细。"""
+    result = energy_review(
+        version_digest=version_digest,
+        review_digest=review_digest,
+        start=start,
+        end=end,
+        q=q,
+        kind=kind,
+        sort=sort,
+        order=order,
+        page=page,
+        page_size=page_size,
+        fmt=fmt,
+    )
+    if fmt == "json":
+        return result
+    return _csv_response("能源补证试算_" + fmt[:-4], export_rows(result, fmt, q, start, end, kind))
 
 
 @router.get("/api/data-quality", response_model=DataQualityResponse)

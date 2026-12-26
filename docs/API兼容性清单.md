@@ -1,6 +1,6 @@
 # API 兼容性与权限清单
 
-接口清单覆盖 74 个业务路径、77 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
+接口清单覆盖 76 个业务路径、79 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
 
 ## 访问范围
 
@@ -8,7 +8,7 @@
 |---|---|---|---|---|---:|
 | 公开 | 可用 | 可用 | 可用 | 可用 | 16 |
 | 登录 | — | 可用 | 可用 | 可用 | 8 |
-| 分析 | — | — | 可用 | 可用 | 19 |
+| 分析 | — | — | 可用 | 可用 | 21 |
 | 管理 | — | — | — | 可用 | 34 |
 
 - 游客表示未登录，不建立账号。下表的登录、分析、管理权限适用于已完成首次改密的用户。管理员创建的账号在首次改密前只能访问公开接口、查看本人身份和修改本人密码。
@@ -50,6 +50,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/market/export.csv` | 公开 | 同总览筛选，可选 `version_digest, dim, q, sort, order` | 带 UTF-8 BOM 的 CSV，导出全部匹配行，空结果返回提示行 | 市场分析 |
 | `GET` | `/api/data-quality` | 公开 | 无 | `sales_rows, sales_start, sales_end, spec_rows, energy_match_rate, duplicate_keys, completeness_rate, warnings, coverage, specs_origin, raw_fields, continuity, anomalies, usability, field_quality, ingestion, live_validation, history, version_diff, provenance, metric_definitions, read_at, last_update_at, last_update_failed` | 数据质量 |
 | `GET` | `/api/admin/data-versions` | 管理 | 无 | `versions, version_diff, live_validation, last_task, governance`。整版发布与批次执行时间无可靠记录时为 `null`。各自独立保留入库和取证时间 | 数据版本、数据治理 |
+| `GET` | `/api/data-quality/energy-review` | 分析 | 必填 `version_digest`，可选 `review_digest,q,start,end,kind,sort,order,page,page_size,fmt` | `version_key, version_digest, review_digest, sources, summary, monthly, total, page, page_size, items`。明细分类 `all/direct/alias/group/pending` 只影响行明细。支持 `records.csv` 和 `monthly.csv`，试算不改发布数据 | 数据质量 |
 | `GET` | `/api/data-quality/issues` | 分析 | 必填 `version_digest`，可选 `kind, month, maker, q, page, page_size` | `version_key, version_digest, kind, month, maker, q, total, page, page_size, items`。含原因、依据、能源归类与缺失字段，多排名组含 `members` | 数据质量 |
 
 ### 市场筛选、榜单和导出
@@ -89,7 +90,8 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 
 | 方法 | 路径 | 权限 | 输入 | 主要输出 | 主要调用页面 |
 |---|---|---|---|---|---|
-| `GET` | `/api/forecast/recommendation` | 分析 | 必填 `vehicle`，可选 `energy_type, horizon`，周期限 1、3、6、12 | `algorithm, periods`，含各周期折次、误差、状态、建议和 `holdout` 独立时间检验 | 预测、比较 |
+| `GET` | `/api/forecast/recommendation` | 分析 | 必填 `vehicle`，可选 `energy_type, horizon`，周期限 1、3、6、12 | `algorithm, periods`，含各周期折次、误差、状态、原始误差最低项 `best_algorithm`、逐折稳健筛选结果 `recommended_algorithm`、说明 `recommendation_note` 和 `holdout` 独立时间检验 | 预测、比较 |
+| `GET` | `/api/forecast/recommendation/windows` | 分析 | 无，固定检验档案 | `origins, horizon, rejected, windows, summary, records, version, libraries, parameters, frozen_digest`。档案损坏返回 409，缺失返回 503 | 模型评估与比较 |
 | `GET` | `/api/forecast/recommendation/study` | 分析 | 无，固定历史实验，不随市场筛选变化 | 多车检验档案 `cutoff, test_months, summary, records, version, libraries, parameters, sources, frozen_digest`。摘要不匹配返回 409，档案不可读返回 503 | 模型评估与比较 |
 | `POST` | `/api/forecast/reports` | 分析 | 必填 `vehicle, horizon, expected_digest`，可选 `energy_type, algorithm` | `id, saved`，由服务端计算单车报告，摘要过期返回 `409` | 需求预测 |
 | `GET` | `/api/forecast/history` | 分析 | 必填 `vehicle`，可选 `energy_type` | `vehicle, maker, energy_type, history_months, history_labels, history_values, observations, mode, stale, as_of, last_observation, date_note, version, version_key, version_digest` | 需求预测、模型评估与比较 |

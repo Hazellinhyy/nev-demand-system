@@ -9,6 +9,7 @@ import { fieldCompleteness, type IssueKind } from '../api/quality'
 import { useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
 import EnergyCoverage from '../components/EnergyCoverage.vue'
+import EnergyReview from '../components/EnergyReview.vue'
 import QualityIssues from '../components/QualityIssues.vue'
 import QualityTrend from '../components/QualityTrend.vue'
 import QualityUsability from '../components/QualityUsability.vue'
@@ -235,6 +236,13 @@ void refresh()
         :expanded="expanded"
         @expand="expanded = $event"
         @records="openRecords"
+      />
+      <EnergyReview
+        v-if="q.sales_rows && session.analyst"
+        :key="q.provenance.version_digest"
+        :digest="q.provenance.version_digest"
+        :months="coverage.monthly.map((m) => m.month)"
+        @changed="versionChanged"
       />
       <QualityIssues
         v-if="session.analyst"

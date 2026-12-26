@@ -23,6 +23,8 @@ from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.platypus import Flowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table
 
+from ..core.singleflight import singleflight
+
 _INK, _MUTED, _LINE = "15343C", "536E76", "DAE6E8"
 _TEAL, _LIGHT = "006F66", "EAF6F3"
 _AMBER, _CREAM = "B05612", "FFF4E9"
@@ -86,6 +88,7 @@ def _summary(data: dict) -> list[tuple[str, str]]:
     ]
 
 
+@singleflight
 @lru_cache(maxsize=1)
 def _cjk() -> str:
     # 优先嵌入可用的开源 TrueType 字体，标准简体中文 CID 字体用于无字体的离线安装。

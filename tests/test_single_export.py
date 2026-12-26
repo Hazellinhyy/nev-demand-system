@@ -1,13 +1,17 @@
 """读取真实单车报告的 PDF 和 Excel，检查数值、口径、可编辑图形及字段边界。"""
 
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
+from threading import Barrier
 
 import pytest
 from openpyxl import load_workbook
 from pypdf import PdfReader
 
 from backend.services.forecast_service import get_forecast
-from backend.services.single_export import excel_bytes, pdf_bytes
+from backend.services.single_export import _cjk, excel_bytes, pdf_bytes
 
 
 @pytest.fixture
@@ -40,6 +44,30 @@ def test_report_pdf_includes_actual_forecast_and_validation(data):
     for metric in ("mae", "rmse", "mape", "smape"):
         assert f"{data['metrics'][metric]:,.3f}" in content
     assert b"[4 2] 0 d" in page.get_contents().get_data()
+
+
+def test_portable_chinese_pdf_on_concurrent_first_use(data):
+    font = Path(__file__).resolve().parents[1] / "backend" / "fonts" / "NotoSansSC-Regular.ttf"
+    assert (
+        sha256(font.read_bytes()).hexdigest()
+        == "eeb06b8a64fd04a2744d95579db1571b51027cda61ed78c62e4b730791525461"
+    )
+    _cjk.cache_clear()
+    ready = Barrier(4, timeout=15)
+
+    def export(index):
+        label = f"Model Y · 中文版本核验 {index}"
+        ready.wait()
+        page = PdfReader(BytesIO(pdf_bytes({**data, "vehicle": label}))).pages[0]
+        assert label in page.extract_text()
+        fonts = [ref.get_object() for ref in page["/Resources"]["/Font"].values()]
+        cjk = [font for font in fonts if "NotoSansSC" in str(font.get("/BaseFont"))]
+        assert cjk and all("/ToUnicode" in font for font in cjk)
+        assert all(font["/FontDescriptor"]["/FontFile2"].get_data() for font in cjk)
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        list(executor.map(export, range(4)))
+    assert _cjk.cache_info().misses == 1
 
 
 def test_excel_monthly_data_and_editable_chart(data):

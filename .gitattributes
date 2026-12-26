@@ -11,6 +11,8 @@ docs/验收样例/*.json text eol=lf
 
 web/** text=auto eol=lf
 backend/db/migrations/*.sql text eol=lf
+backend/fonts/*.ttf binary
+backend/fonts/OFL.txt -text
 *.sh text eol=lf
 *.command text eol=lf
 *.bat text eol=crlf

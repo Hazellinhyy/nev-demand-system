@@ -2,9 +2,11 @@
 
 以车系月销量近似市场需求，结合汽车之家配置按月识别动力类型。系统提供市场分析、销量预测与多模型对比、四车滚动回测、电池需求情景、数据核验及实验报告。FastAPI 与 SQLite 单机运行，随包提供 Vue 3 构建，日常使用无需 Node.js。
 
-[架构复审与性能验收](docs/架构复审与性能验收.md) · [工程复审与回归](docs/系统工程复审与回归.md) · [整改报告与三平台验收](docs/毕业设计整改与三平台验收.md) · [原评审记录](docs/毕业设计评审与专项复核.md) · [需求与系统设计](docs/毕业设计需求与系统设计.md) · [答辩演示流程](docs/答辩演示流程.md)
+[车群预测实验与本轮验收](docs/车群季节修正与复核.md) · [架构复审与性能验收](docs/架构复审与性能验收.md) · [工程复审与回归](docs/系统工程复审与回归.md) · [整改报告与三平台验收](docs/毕业设计整改与三平台验收.md) · [原评审记录](docs/毕业设计评审与专项复核.md) · [需求与系统设计](docs/毕业设计需求与系统设计.md) · [答辩演示流程](docs/答辩演示流程.md)
 
 分析员和管理员可以在「模型评估与比较 → 九期滚动检验」逐期比较五种方法，或在「多车外部检验」复核原八模型规则。在「报告中心」打开单车报告，选择「实绩复核版本」并点击「核对后续实绩」，可直接对照两版的后到销量。离线交付请保留完整的 `docs/验收样例/` 目录。
+
+在「模型评估与比较 → 车群季节修正」查看逐期结果和剔除不同起点后的变化。这个可选实验仅用于新能源汽车三个月预测。九期合并平均绝对误差较固定加权低 2.92%，剔除两个 11 月起点后反而高 4.12%。保留原推荐规则。十月起点的 188 个车系只有封存预测，后到实绩未齐。
 
 ## 获取完整数据
 
@@ -89,6 +91,9 @@ python web/tests/browser_offline.py --channel chromium --feed
 python -m scripts.audit.recommendation_study --verify
 python -m scripts.audit.rolling_study --verify
 python -m scripts.audit.forward_study --verify
+python -m scripts.audit.peer_study --verify
+python -m scripts.audit.peer_ablation
+python -m scripts.audit.peer_study --score
 ```
 
 ## 文档

@@ -50,7 +50,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/market/export.csv` | 公开 | 同总览筛选，可选 `version_digest, dim, q, sort, order` | 带 UTF-8 BOM 的 CSV，导出全部匹配行，空结果返回提示行 | 市场分析 |
 | `GET` | `/api/data-quality` | 公开 | 无 | `sales_rows, sales_start, sales_end, spec_rows, energy_match_rate, duplicate_keys, completeness_rate, warnings, coverage, specs_origin, raw_fields, continuity, anomalies, usability, field_quality, ingestion, live_validation, history, version_diff, provenance, metric_definitions, read_at, last_update_at, last_update_failed` | 数据质量 |
 | `GET` | `/api/admin/data-versions` | 管理 | 无 | `versions, version_diff, live_validation, last_task, governance`。整版发布与批次执行时间无可靠记录时为 `null`。各自独立保留入库和取证时间 | 数据版本、数据治理 |
-| `GET` | `/api/data-quality/energy-review` | 分析 | 必填 `version_digest`，可选 `review_digest,q,start,end,kind,sort,order,page,page_size,fmt` | `version_key, version_digest, review_digest, sources, summary, monthly, total, page, page_size, items`。明细分类 `all/direct/alias/group/pending` 只影响行明细。支持 `records.csv` 和 `monthly.csv`，试算不改发布数据 | 数据质量 |
+| `GET` | `/api/data-quality/energy-review` | 分析 | 必填 `version_digest`，可选 `review_digest,q,start,end,kind,gap,sort,order,page,page_size,fmt` | `version_key, version_digest, review_digest, sources, summary, gaps, monthly, total, page, page_size, items`。明细分类 `all/direct/alias/group/pending` 只影响行明细。支持 `records.csv` 和 `monthly.csv`，试算不改发布数据 | 数据质量 |
 | `GET` | `/api/data-quality/issues` | 分析 | 必填 `version_digest`，可选 `kind, month, maker, q, page, page_size` | `version_key, version_digest, kind, month, maker, q, total, page, page_size, items`。含原因、依据、能源归类与缺失字段，多排名组含 `members` | 数据质量 |
 
 ### 市场筛选、榜单和导出
@@ -59,6 +59,8 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 - `scope` 返回实际命中行数、观测月份数及首末月。`kpis`、月销量、能源结构、车型与厂商前十使用相同筛选。车系数按名称去重，销量单位为辆。环比与同比只使用范围内上一自然月和去年同月，基数为零或缺失时返回 `null`。`profile` 统计当前版本全部样本，`meta` 含版本摘要、截止月份、在线更新时间和指标定义。无在线更新时间时 `updated_at` 为 `null`。
 - 榜单按车型（`dim=vehicle`，默认）、厂商（`dim=maker`）或品牌（`dim=brand`）查询。`q` 在榜单中查找名称或厂商，份额的分母仍为总览筛选范围内的总销量。默认 `sort=sales&order=desc`，可按 `name, sales, share, latest_sales, mom, yoy` 升降序排列，厂商榜另支持 `vehicles`。累计销量名次不随榜内搜索、排序或翻页改变。品牌未识别组无名次。`latest_month` 为共同末月，无当月观测时 `latest_sales` 和同期变化为空。`last_observation, last_observed_sales` 单列车系末次观测。详情的 `market_start, market_end` 为市场参照期。默认从第 1 页开始，每页 10 行，最多 100 行。导出沿用榜单搜索和排序，忽略分页，另支持月度（`dim=monthly`）和能源结构（`dim=energy`）导出。
 - 查询榜单和导出时可将总览的 `meta.version_digest` 作为 `version_digest` 传回，并保持 `X-NEV-Version` 一致。摘要须为 64 位小写十六进制值。与当前版本不符时返回 `409`，应重新获取总览再查询或导出。省略摘要时使用请求当时的版本。
+
+能源补证明细中，`kind=pending` 时可传 `gap` 筛选待核验原因。可选值为 `early, missing, maker, directory, identity, correction, unknown, conflict`，其他组合返回 400。按月份、关键词限定范围后，`gaps` 列出各原因的行数与涉及销量，`gap` 只过滤逐行结果及其 CSV。明细中 `trace` 可溯源到证据文件与行列，晚于销量月份的证据只供追踪。
 
 ### 兼容接口与数据质量
 
@@ -91,7 +93,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | 方法 | 路径 | 权限 | 输入 | 主要输出 | 主要调用页面 |
 |---|---|---|---|---|---|
 | `GET` | `/api/forecast/recommendation` | 分析 | 必填 `vehicle`，可选 `energy_type, horizon`，周期限 1、3、6、12 | `algorithm, periods`，含各周期折次、误差、状态、原始误差最低项 `best_algorithm`、逐折稳健筛选结果 `recommended_algorithm`、说明 `recommendation_note` 和 `holdout` 独立时间检验 | 预测、比较 |
-| `GET` | `/api/forecast/recommendation/windows` | 分析 | 无，固定检验档案 | `origins, horizon, rejected, windows, summary, records, version, libraries, parameters, frozen_digest`。档案损坏返回 409，缺失返回 503 | 模型评估与比较 |
+| `GET` | `/api/forecast/recommendation/windows` | 分析 | 可选 `study=rolling/peer`，默认 rolling | 默认返回原九期档案。peer 返回 `algorithm, parameters, sources, historical, additional, pending`。均不随当前版本变化。参数非法返回 422，档案损坏返回 409，缺失返回 503 | 模型评估与比较 |
 | `GET` | `/api/forecast/recommendation/study` | 分析 | 无，固定历史实验，不随市场筛选变化 | 多车检验档案 `cutoff, test_months, summary, records, version, libraries, parameters, sources, frozen_digest`。摘要不匹配返回 409，档案不可读返回 503 | 模型评估与比较 |
 | `POST` | `/api/forecast/reports` | 分析 | 必填 `vehicle, horizon, expected_digest`，可选 `energy_type, algorithm` | `id, saved`，由服务端计算单车报告，摘要过期返回 `409` | 需求预测 |
 | `GET` | `/api/forecast/history` | 分析 | 必填 `vehicle`，可选 `energy_type` | `vehicle, maker, energy_type, history_months, history_labels, history_values, observations, mode, stale, as_of, last_observation, date_note, version, version_key, version_digest` | 需求预测、模型评估与比较 |
@@ -111,6 +113,10 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `PATCH` | `/api/admin/forecast-runs/{run_id}/publish` | 管理 | JSON `published` 布尔值，传 `false` 撤回 | `id, status`，状态为 `published` 或 `private` | 报告中心 |
 
 `/api/forecast/history` 读取车系最近一段连续月销量，不触发拟合。找不到车型时返回 `404`，同名车系身份不唯一时返回 `409`。单车预测至少需要 8 个月连续销量，指定算法还需满足其最短训练期。
+
+算法目录还提供单车实验项 `kind=single`。指定 `algorithm=车群季节修正` 时须同时传 `energy_type=新能源汽车`、`horizon=3`。至少 17 个连续月，车群至少 10 个车系。范围或样本长度不满足返回 400，车群不足返回 409。响应 `peer_inputs` 含参数、预测和历史验证的标定结果。创建报告只接受用户选择和预期版本摘要，拒绝客户端提交的标定参数。公开报告不提供原始车群输入对象。
+
+推荐响应中的 `periods[].holdout` 增加固定加权对照 `weighted`，在符合条件的三个月检验中可有 `peer`、`peer_count`。若某个额外对照不可算，保留可用结果并通过 `weighted_note` 或 `peer_note` 解释。两者不改变原滚动评选和历史归档。
 
 `/api/forecast` 省略 `algorithm` 或传 `auto` 时沿用原自动选择流程，响应中的 `algorithm` 为 `null`。也可传入算法目录中 `kind=compare` 的可用算法名称，包括对比结果中的 `best_by_rmse`。未知名称或训练月份不足返回 `400`。实际执行的模型见 `model`，留出验证使用的模型见 `metrics.validation_model`。可评估时返回 MAE、RMSE、MAPE 和 sMAPE，无法验证时 `metrics` 可为 `null`。历史销量与未来估计值分别读取 `history_values` 和 `forecast_values`。
 

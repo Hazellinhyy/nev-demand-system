@@ -6,16 +6,27 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+from dataclasses import asdict, dataclass
+from functools import lru_cache, partial
 from typing import Optional
 
 import pandas as pd
 from fastapi import HTTPException
 
-from ..domain.teacher_schema import EMPTY
+from ..core.singleflight import singleflight
+from ..domain.market_metrics import (
+    VEHICLE_KEYS,
+    month_changes,
+    monthly_sales,
+    ranked_rows,
+    valid_prices,
+)
 from ..domain.teacher_schema import key as search_key
 from ..schemas.analysis import DataProfile
 from .market_brand import BRAND_DEFINITION, UNKNOWN_BRAND, brand_name, with_brands
 from .market_service import (
+    MarketSnapshot,
     current_snapshot,
     filtered_sales,
     get_overview,
@@ -27,7 +38,6 @@ from .market_service import (
 
 RANK_SORTS = {"sales", "share", "latest_sales", "mom", "yoy", "name"}
 RANK_LABELS = {"vehicle": "车型", "maker": "厂商", "brand": "品牌"}
-VEHICLE_KEYS = ["vehicle", "maker", "energy_type", "code"]
 EXPORT_DIMS = ("monthly", *RANK_LABELS, "energy")
 UNIT = "辆"
 
@@ -45,29 +55,6 @@ DEFINITIONS = {
     "source": "按月汇总车系及所属厂商的销量，销量用于近似观察需求。"
     "原始口径未区分零售与批发，不代表全国市场总量。",
 }
-
-
-def _ratio(current: Optional[float], previous: Optional[float]) -> Optional[float]:
-    if current is None or previous is None or previous == 0:
-        return None
-    return round(100 * (current - previous) / abs(previous), 2)
-
-
-def _monthly(d: pd.DataFrame) -> pd.DataFrame:
-    return d.groupby("month", as_index=False).sales.sum().sort_values("month")
-
-
-def _changes(m: pd.DataFrame) -> tuple[list[Optional[float]], list[Optional[float]]]:
-    """只在上一自然月、去年同月确实存在时计算，缺月不按零处理。"""
-    stamps, values = m.month.tolist(), m.sales.astype(float).tolist()
-    index = {stamp: i for i, stamp in enumerate(stamps)}
-    mom, yoy = [], []
-    for stamp, value in zip(stamps, values):
-        previous = index.get(stamp - pd.DateOffset(months=1))
-        same = index.get(stamp - pd.DateOffset(months=12))
-        mom.append(_ratio(value, values[previous]) if previous is not None else None)
-        yoy.append(_ratio(value, values[same]) if same is not None else None)
-    return mom, yoy
 
 
 def _scope(d: pd.DataFrame, args: dict) -> dict:
@@ -100,14 +87,29 @@ def _meta(snapshot, energy_type: Optional[str]) -> dict:
         "updated_at": snapshot.updated_at,
         "available_months": months,
         "makers": makers,
-        "definitions": DEFINITIONS,
+        "definitions": DEFINITIONS.copy(),
     }
 
 
-def _prices(frame: pd.DataFrame) -> pd.Series:
-    """只认销量行的报价，不拿目录现价回填历史缺口。"""
-    text = frame.price_range.astype("string").fillna("").str.strip()
-    return text.mask(text.isin(EMPTY) | text.str.fullmatch(r"0+(?:\.0+)?(?:\s*-\s*0+(?:\.0+)?)?"))
+@dataclass(frozen=True)
+class MarketScope:
+    start: str | None = None
+    end: str | None = None
+    energy_type: str | None = None
+    maker: str | None = None
+    vehicle: str | None = None
+
+    @classmethod
+    def from_query(cls, args: dict) -> MarketScope:
+        if set(args) - cls.__dataclass_fields__.keys():
+            raise HTTPException(400, "包含不支持的筛选条件")
+        return cls(**{key: value or None for key, value in args.items()})
+
+
+@dataclass(frozen=True)
+class MarketSummary:
+    overview: dict
+    ranks: dict[str, list[dict]]
 
 
 def _rank(
@@ -121,90 +123,43 @@ def _rank(
     page_size: int = 10,
 ) -> dict:
     """车型按名称、厂商、能源依据和编号分列；同名车系不合并为一条序列。"""
+    frame = with_brands(d) if dim == "brand" else d
+    return _page(
+        ranked_rows(frame, dim, UNKNOWN_BRAND),
+        dim,
+        q=q,
+        sort=sort,
+        order=order,
+        page=page,
+        page_size=page_size,
+    )
+
+
+def _page(
+    rows: list[dict],
+    dim: str,
+    *,
+    q: str = "",
+    sort: str = "sales",
+    order: str = "desc",
+    page: int = 1,
+    page_size: int = 10,
+) -> dict:
+    """车型按名称、厂商、能源依据和编号分列；同名车系不合并为一条序列。"""
     if sort not in RANK_SORTS and not (dim in {"maker", "brand"} and sort == "vehicles"):
         raise HTTPException(400, "不支持的排序指标")
     if order not in {"asc", "desc"}:
         raise HTTPException(400, "排序方向应为升序或降序")
-    if d.empty:
-        return {"items": [], "total": 0, "page": 1, "pages": 1, "page_size": page_size}
-    frame = with_brands(d) if dim == "brand" else d
-    keys = VEHICLE_KEYS if dim == "vehicle" else [dim]
-    if dim == "vehicle":
-        ambiguous = set(d.loc[d.ambiguous, "vehicle"])
-    monthly = (
-        frame.groupby(keys + ["month"], as_index=False).sales.sum().sort_values(keys + ["month"])
-    )
-    grouped = monthly.groupby(keys, as_index=False).agg(
-        sales=("sales", "sum"),
-        months=("month", "nunique"),
-        last_observation=("month", "max"),
-        last_observed_sales=("sales", "last"),
-    )
-    if dim != "vehicle":
-        grouped["vehicles"] = grouped[dim].map(frame.groupby(dim).vehicle.nunique())
-    else:
-        priced = frame.assign(price=_prices(frame)).dropna(subset=["price"]).sort_values("month")
-        price_of = priced.groupby(keys).price.last().to_dict()
-    lookup = {
-        (*key, int(month)): int(sales)
-        for key, month, sales in zip(
-            monthly[keys].itertuples(index=False, name=None),
-            monthly.month.dt.year * 12 + monthly.month.dt.month,
-            monthly.sales,
-        )
-    }
-    total = int(d.sales.sum())
-    # groupby 默认按键排列，稳定排序使同销量时的先后顺序与详情页一致。
-    # 先确定全榜名次，再按关键词筛选。未识别品牌是未归属销量的集合，不是品牌。
-    grouped = grouped.sort_values("sales", ascending=False, kind="stable")
-    reference = monthly.month.max()
-    last = reference.year * 12 + reference.month
-    reference_label = reference.strftime("%Y-%m")
     keyword = search_key(q)
     aliases = matching_aliases(keyword) if dim == "vehicle" else set()
-    items = []
-    rank = 0
-    for row in grouped.itertuples(index=False):
-        row_name = getattr(row, dim)
-        unassigned = dim == "brand" and row_name == UNKNOWN_BRAND
-        if not unassigned:
-            rank += 1
-        identity = [getattr(row, key) for key in keys]
-        if (
-            keyword
-            and keyword not in search_key(row_name)
-            and row_name not in aliases
-            and (dim != "vehicle" or keyword not in search_key(row.maker))
-        ):
-            continue
-        # 所有对象在同一末月比较。停销车型保留最后的真实观测，不能混入当期榜单。
-        latest = lookup.get((*identity, last))
-        previous = lookup.get((*identity, last - 1))
-        same = lookup.get((*identity, last - 12))
-        item = {
-            "rank": None if unassigned else rank,
-            "name": row_name,
-            "sales": int(row.sales),
-            "share": round(100 * row.sales / total, 2) if total else None,
-            "months": int(row.months),
-            "latest_month": reference_label,
-            "latest_sales": latest,
-            "last_observation": row.last_observation.strftime("%Y-%m"),
-            "last_observed_sales": int(row.last_observed_sales),
-            "mom": _ratio(latest, previous),
-            "yoy": _ratio(latest, same),
-        }
-        if dim != "vehicle":
-            item["vehicles"] = int(row.vehicles)
-        else:
-            item.update(
-                maker=row.maker,
-                energy_type=row.energy_type,
-                vehicle_id=row.code or None,
-                ambiguous=row.vehicle in ambiguous,
-                price_range=price_of.get(tuple(identity)),
-            )
-        items.append(item)
+    items = [
+        item
+        for item in rows
+        if not keyword
+        or keyword in search_key(item["name"])
+        or item["name"] in aliases
+        or (dim == "vehicle" and keyword in search_key(item["maker"]))
+    ]
     descending = order == "desc"
     if sort == "name":
         items.sort(key=lambda item: item["name"].lower(), reverse=descending)
@@ -221,7 +176,7 @@ def _rank(
     current = min(page, pages)
     window = items[(current - 1) * page_size : current * page_size]
     return {
-        "items": window,
+        "items": [row.copy() for row in window],
         "total": len(items),
         "page": current,
         "pages": pages,
@@ -229,25 +184,23 @@ def _rank(
     }
 
 
-def overview(
-    start: Optional[str] = None,
-    end: Optional[str] = None,
-    energy_type: Optional[str] = None,
-    maker: Optional[str] = None,
-    vehicle: Optional[str] = None,
-) -> dict:
-    snapshot = current_snapshot()
-    args = {
-        "start": start or None,
-        "end": end or None,
-        "energy_type": energy_type or None,
-        "maker": maker or None,
-        "vehicle": vehicle or None,
+@singleflight
+@lru_cache(maxsize=2)
+def _profile(snapshot: MarketSnapshot) -> dict:
+    return {
+        key: value
+        for key, value in get_overview(snapshot=snapshot).items()
+        if key in DataProfile.model_fields
     }
+
+
+def _summarize(snapshot: MarketSnapshot, filters: MarketScope) -> MarketSummary:
+    args = asdict(filters)
+    energy_type = filters.energy_type
     d = scoped_rows(**args, snapshot=snapshot, identify=True)
     scope = _scope(d, args)
-    m = _monthly(d)
-    mom, yoy = _changes(m)
+    m = monthly_sales(d)
+    mom, yoy = month_changes(m)
     latest_sales = int(m.sales.iloc[-1]) if len(m) else 0
     # 指定车型后车系数、厂商数仍按筛选结果统计，不为匹配名称而凑成 1。
     energy = (
@@ -256,7 +209,8 @@ def overview(
         .sort_values("sales", ascending=False)
     )
     energy_total = int(energy.sales.sum())
-    return {
+    ranks = {dim: ranked_rows(d, dim, UNKNOWN_BRAND) for dim in ("vehicle", "maker")}
+    result = {
         "scope": scope,
         "kpis": {
             "total_sales": int(d.sales.sum()),
@@ -280,18 +234,33 @@ def overview(
             }
             for row in energy.itertuples(index=False)
         ],
-        "top_vehicles": _rank(d, "vehicle", page_size=10)["items"],
-        "top_makers": _rank(d, "maker", page_size=10)["items"],
+        "top_vehicles": ranks["vehicle"][:10],
+        "top_makers": ranks["maker"][:10],
         "meta": _meta(snapshot, energy_type),
-        "profile": {
-            key: value
-            for key, value in get_overview(snapshot=snapshot).items()
-            if key in DataProfile.model_fields
-        },
+        "profile": _profile(snapshot),
     }
+    return MarketSummary(result, ranks)
 
 
-SCOPE_FIELDS = ("start", "end", "energy_type", "maker", "vehicle")
+@singleflight
+@lru_cache(maxsize=2)
+def _reader(snapshot: MarketSnapshot):
+    # 缓存跟随快照对象。最多两个版本、每版六组条件，只保留聚合结果，不保存筛选后的整张数据表。
+    # 翻页、排序、关键词与导出不改变统计分母，也不生成额外缓存键。
+    return singleflight(lru_cache(maxsize=6)(partial(_summarize, snapshot)))
+
+
+def overview(
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    energy_type: Optional[str] = None,
+    maker: Optional[str] = None,
+    vehicle: Optional[str] = None,
+) -> dict:
+    filters = MarketScope.from_query(
+        dict(start=start, end=end, energy_type=energy_type, maker=maker, vehicle=vehicle)
+    )
+    return deepcopy(_reader(current_snapshot())(filters).overview)
 
 
 def _checked_snapshot(version_digest: Optional[str]):
@@ -313,27 +282,37 @@ def ranking(
 ) -> dict:
     if dim not in RANK_LABELS:
         raise HTTPException(400, "排行维度应为车型、品牌或厂商")
-    if set(scope_args) - set(SCOPE_FIELDS):
-        raise HTTPException(400, "包含不支持的筛选条件")
     snapshot = _checked_snapshot(version_digest)
-    d = scoped_rows(
-        **scope_args,
-        snapshot=snapshot,
-        identify=dim == "vehicle" or bool(scope_args.get("vehicle")),
-    )
-    args = {key: scope_args.get(key) or None for key in SCOPE_FIELDS}
-    meta = _meta(snapshot, scope_args.get("energy_type"))
-    if dim == "brand":
-        meta["definitions"] = {**DEFINITIONS, "brand": BRAND_DEFINITION}
+    filters = MarketScope.from_query(scope_args)
+    scope, meta, _, records = _ranking_source(snapshot, filters, dim)
     return {
-        "scope": _scope(d, args),
+        "scope": scope,
         "dim": dim,
         "q": q,
         "sort": sort,
         "order": order,
-        **_rank(d, dim, q=q, sort=sort, order=order, page=page, page_size=page_size),
+        **_page(records, dim, q=q, sort=sort, order=order, page=page, page_size=page_size),
         "meta": meta,
     }
+
+
+def _ranking_source(snapshot: MarketSnapshot, filters: MarketScope, dim: str):
+    # 品牌依赖另一份核验目录，保持独立。即使目录损坏，首页和车系、厂商排行仍然可用。
+    if dim == "brand":
+        args = asdict(filters)
+        frame = scoped_rows(**args, snapshot=snapshot, identify=bool(filters.vehicle))
+        meta = _meta(snapshot, filters.energy_type)
+        meta["definitions"]["brand"] = BRAND_DEFINITION
+        records = ranked_rows(with_brands(frame) if not frame.empty else frame, dim, UNKNOWN_BRAND)
+        return _scope(frame, args), meta, int(frame.sales.sum()), records
+    result = _reader(snapshot)(filters)
+    data = result.overview
+    return (
+        data["scope"].copy(),
+        deepcopy(data["meta"]),
+        data["kpis"]["total_sales"],
+        result.ranks[dim],
+    )
 
 
 def export_table(
@@ -348,33 +327,33 @@ def export_table(
     """导出与页面使用同一筛选和同一排行函数，不接受分页，保证导出结果完整。"""
     if dim not in EXPORT_DIMS:
         raise HTTPException(400, "不支持的导出内容")
-    if set(scope_args) - set(SCOPE_FIELDS):
-        raise HTTPException(400, "包含不支持的筛选条件")
     snapshot = _checked_snapshot(version_digest)
-    d = scoped_rows(**scope_args, snapshot=snapshot, identify=dim == "vehicle")
-    total = int(d.sales.sum())
+    filters = MarketScope.from_query(scope_args)
+    if dim in RANK_LABELS:
+        scope, _, total, records = _ranking_source(snapshot, filters, dim)
+    else:
+        data = _reader(snapshot)(filters).overview
+        scope, total = data["scope"], data["kpis"]["total_sales"]
     if dim == "monthly":
-        m = _monthly(d)
-        mom, yoy = _changes(m)
         rows = [
-            {"月份": month, f"销量（{UNIT}）": int(sales), "环比（%）": a, "同比（%）": b}
-            for month, sales, a, b in zip(month_text(m.month), m.sales, mom, yoy)
+            {
+                "月份": row["month"],
+                f"销量（{UNIT}）": row["sales"],
+                "环比（%）": row["mom"],
+                "同比（%）": row["yoy"],
+            }
+            for row in data["monthly"]
         ]
         title = "月度销量"
     elif dim == "energy":
-        energy = (
-            d.groupby("energy_type", as_index=False)
-            .agg(sales=("sales", "sum"), vehicles=("vehicle", "nunique"))
-            .sort_values("sales", ascending=False)
-        )
         rows = [
             {
-                "能源类型": row.energy_type,
-                f"销量（{UNIT}）": int(row.sales),
-                "车系数量": int(row.vehicles),
-                "市场份额（%）": 100 * row.sales / total if total else None,
+                "能源类型": row["energy_type"],
+                f"销量（{UNIT}）": row["sales"],
+                "车系数量": row["vehicles"],
+                "市场份额（%）": 100 * row["sales"] / total if total else None,
             }
-            for row in energy.itertuples(index=False)
+            for row in data["energy"]
         ]
         title = "能源结构"
     else:
@@ -403,9 +382,9 @@ def export_table(
                 "最近观测月": item["last_observation"],
                 f"最近观测销量（{UNIT}）": item["last_observed_sales"],
             }
-            for item in _rank(d, dim, q=q, sort=sort, order=order, page_size=max(1, len(d)))[
-                "items"
-            ]
+            for item in _page(
+                records, dim, q=q, sort=sort, order=order, page_size=max(1, len(records))
+            )["items"]
         ]
         title = f"{label}销量排行"
     stamp = snapshot.cutoff.strftime("%Y-%m") if not snapshot.sales.empty else "空"
@@ -419,7 +398,7 @@ def export_table(
             "筛选止月": scope_args.get("end") or "不限",
             "能源范围": scope_args.get("energy_type") or "全部能源类型",
             "厂商筛选": scope_args.get("maker") or "不限",
-            "车型筛选": _scope_vehicle(d, scope_args) or "不限",
+            "车型筛选": scope["vehicle"] or "不限",
             f"筛选范围总销量（{UNIT}）": total,
         }
         if dim != "monthly":
@@ -498,8 +477,8 @@ def vehicle_detail(
     rank = int(totals.rank(method="first", ascending=False).at[identity])
     market_sales = int(totals.sum())
     total = int(selected.sales.sum())
-    mom, yoy = _changes(selected)
-    prices = _prices(selected)
+    mom, yoy = month_changes(selected)
+    prices = valid_prices(selected)
     valid = selected[prices.notna()]
     latest = selected.iloc[-1]
     brand = brand_name(first.vehicle, first.maker)

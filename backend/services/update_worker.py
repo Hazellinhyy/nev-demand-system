@@ -1,6 +1,5 @@
 """管理已核对的离线快照和后续 Playwright 任务。教师版不写入任何增量。"""
 
-import json
 import logging
 import sqlite3
 import threading
@@ -8,15 +7,11 @@ import time
 from datetime import datetime, timedelta
 from threading import Event
 
-import pandas as pd
 from fastapi import HTTPException
 
-from ..collection.oweidata import CST, TARGETS, collect, digest, now
+from ..collection.oweidata import CST, TARGETS, collect, now
 from ..core.database import db_conn, is_database_busy
 from ..db.migrator import run_migrations
-from ..domain.history_clean import baseline, check_unique, clean_month
-from ..domain.may_reconcile import boundary_duplicates, same_allocation
-from ..domain.sales_quality import import_stage
 from ..repositories import snapshot_repository as snapshots
 from ..repositories.task_repository import (
     advance_started_schedule,
@@ -33,35 +28,25 @@ from ..repositories.user_repository import record_audit_log
 from ..schemas.tasks import task_parameters
 from ..verification.audit import (
     BUNDLE,
-    acceptance,
-    check_source,
     load_json,
-    match_models,
-    verify_snapshot,
 )
 from . import market_service as market
+from . import offline_sales
 from . import spec_service as sc
+from .sales_publication import add_snapshot, ingest_months, next_month, reload_view, verdict
 
 LOCK = threading.Lock()
-
-
-def add_snapshot(c, s, origin, verification=False, *, task_id=None):
-    month = s["month"]
-    state = "暂无数据" if s.get("unpublished") else "失败"
-    if s.get("complete") or s.get("unpublished"):
-        result = verify_snapshot(s, month)
-        if result["status"] == "failed":
-            raise ValueError(result["message"])
-        if result["status"] == "verified":
-            state = "对照样本" if month == "2026-05" or verification else "待校验"
-    return snapshots.save_snapshot(c, s, state, origin, now(), task_id=task_id)
 
 
 def init_update_db():
     """升级表结构，分别在独立事务中装载销量和在售配置。"""
     with db_conn() as c:
         run_migrations(c)
-        interrupt_unfinished_runs(c, now())
+        # 同进程快速重启应用时，之前已接手的采集或研究线程可能仍在收尾。
+        # 与任务登记共用写事务边界，只有执行锁空闲时才恢复遗留任务。
+        c.execute("BEGIN IMMEDIATE")
+        if not LOCK.locked():
+            interrupt_unfinished_runs(c, now())
         if not get_scheduler_config(c)["imported"]:
             ids = {}
             for path in sorted(BUNDLE.glob("20??-??.json")):
@@ -77,143 +62,6 @@ def init_update_db():
     with db_conn() as c:
         sc.initialize(c)
     reload_view()
-
-
-def verdict(c):
-    oct_data, may = snapshots.get_verification_pair(c)
-    result = acceptance(oct_data, may)
-    result["model_equal"] = (
-        sum(d[-1] in ("原排名相同", "同销量调序") for d in match_models(may["rows"])) if may else 0
-    )
-    result["sales_pass"] = False
-    result["allocation_pass"] = False
-    try:
-        for snap, month in zip((oct_data, may), TARGETS):
-            check_source(snap, month)
-        result["allocation_pass"] = market.is_using_teacher() and same_allocation(may["rows"])
-        result["sales_pass"] = (
-            result["allocation_pass"]
-            and result["sales_equal"] == 609
-            and result["retrieved"] == 609
-        )
-    except (ValueError, KeyError):
-        pass
-    if not market.is_using_teacher():
-        result.update(exact_pass=False, passed=False, reason="基线文件已更换，需重新校准")
-    return result
-
-
-def advance(month):
-    return (pd.Timestamp(month + "-01") + pd.offsets.MonthBegin()).strftime("%Y-%m")
-
-
-def next_month(c):
-    ready = snapshots.published_months(c)
-    month = "2026-06"
-    while month in ready:
-        month = advance(month)
-    return month
-
-
-def ingest_months(c, *, snapshot_id: int | None = None):
-    rows = snapshots.list_pending_snapshots(c)
-    if snapshot_id is not None:
-        rows = [row for row in rows if row["id"] == snapshot_id]
-    if not rows:
-        return 0
-    valid = verdict(c)["sales_pass"]
-    total = 0
-    for r in rows:
-        month = r["month"]
-        state = "异常隔离"
-        try:
-            snap = json.loads(r["body"])
-            check_source(snap, month)
-            if not valid:
-                raise ValueError("重叠月的销量、车系归属或来源验证未通过")
-            repeats = boundary_duplicates(snap)
-            if repeats and r["origin"] != "随包实测":
-                raise ValueError(f"跨页重复且销量相同，等待后续重采 {repeats[:5]}")
-            if r["origin"] != "随包实测":
-                check_unique(snap["rows"])
-            clean_month(snap["rows"])
-            if month >= datetime.now(CST).strftime("%Y-%m"):
-                raise ValueError("该月尚未结束")
-            if month != next_month(c):
-                raise ValueError("已有相同月份或前一月缺失")
-            if any(
-                not str(row[2] or "").strip() or not str(row[4] or "").strip()
-                for row in snap["rows"]
-            ):
-                raise ValueError("车系或厂商缺失")
-            state = "已入库"
-            total += len(snap["rows"])
-            note = (
-                f"同销量组已按原件摘要和分榜证据修复，原排名 {repeats}"
-                if repeats
-                else "整月、排名、字段和分页摘要校验通过"
-            )
-        except (ValueError, TypeError, KeyError, IndexError) as e:
-            note = str(e)[:180]
-        snapshots.review_snapshot(c, r["id"], state, now(), note)
-    return total
-
-
-def _published_additions(c):
-    additions = []
-    hashes = []
-    raw = []
-    for month, snap in snapshots.list_published_snapshots(c):
-        check_source(snap, month)
-        raw.extend(snap["rows"])
-        additions.extend(clean_month(snap["rows"]))
-        hashes.append((month, snap["sha256"]))
-    stages = [market.BASE_IMPORT]
-    if hashes:
-        stages.append(
-            import_stage(
-                "新增采集数据 · 原始记录",
-                f"销量快照 {hashes[0][0]} 至 {hashes[-1][0]}",
-                pd.DataFrame(raw, columns=market.SALES_COLUMNS),
-                len(additions),
-            )
-        )
-    return additions, tuple(hashes), tuple(stages)
-
-
-_RELOAD_LOCK = threading.Lock()
-
-
-def reload_view():
-    # 只串行化发布者。读取中的请求保留原视图，无需等待重新标注完成。
-    with _RELOAD_LOCK:
-        extended = market.get_raw_sales()
-        if not market.is_using_teacher():
-            market.publish_extended(extended, 0, None)
-            return
-        with db_conn() as c:
-            c.execute("BEGIN")
-            additions, hashes, stages = _published_additions(c)
-            updated_at = snapshots.last_sales_update(c)
-            spec_records = sc.active(c)
-        revision = digest([r["fingerprint"] for r in spec_records]) if spec_records else None
-        reasons = []
-        if additions or spec_records:
-            source = extended[market.SALES_COLUMNS]
-            if additions:
-                frame = pd.DataFrame(additions, columns=market.SALES_COLUMNS)
-                frame["month"] = pd.to_datetime(frame.month, format="%Y-%m")
-                source = pd.concat([source, frame], ignore_index=True)
-            extended = market.annotate(source, market.get_specs_df(), spec_records, reasons=reasons)
-        market.publish_extended(
-            extended,
-            len(spec_records),
-            revision,
-            hashes,
-            reasons=tuple(reasons),
-            imports=stages,
-            updated_at=updated_at,
-        )
 
 
 def _refresh_committed_sales():
@@ -353,13 +201,13 @@ def execute(idx, kind, actor, sid=None, limit=8):
 
     try:
         if kind in ("offline", "both"):
-            from .offline_sales import publish_pending
-
             with db_conn() as c:
                 context = get_task_run_by_id(c, idx)["context"]
             if kind == "offline" or context.get("update_mode") == "auto":
                 progress("检查本机离线销量包")
-                offline = publish_pending(idx, actor, cutoff=context.get("sales_cutoff"))
+                offline = offline_sales.publish_pending(
+                    idx, actor, cutoff=context.get("sales_cutoff")
+                )
                 if kind == "offline" or offline[0] != "无变化":
                     outcomes.append(offline)
         if kind in ("both", "next", "verify"):
@@ -463,7 +311,16 @@ def _register(c, kind, actor, sid, limit, parent_task_id, schedule):
     return idx
 
 
-def start(kind, actor, sid=None, limit=8, *, parent_task_id=None, schedule=None):
+def start(
+    kind,
+    actor,
+    sid=None,
+    limit=8,
+    *,
+    parent_task_id=None,
+    schedule=None,
+    cancel: Event | None = None,
+):
     """取得执行锁，复核并登记任务，在线程启动且事务提交后移交执行权。"""
     try:
         task_parameters(kind, sid, limit)
@@ -486,6 +343,8 @@ def start(kind, actor, sid=None, limit=8, *, parent_task_id=None, schedule=None)
             c.execute("BEGIN IMMEDIATE")
             if schedule is not None and not schedule_due(c, schedule, time.time()):
                 return None
+            if cancel is not None and cancel.is_set():
+                return None
             idx = _register(c, kind, actor, sid, limit, parent_task_id, schedule)
             if kind in ("sweep", "full"):
                 sc.STOP_SWEEP.clear()
@@ -493,6 +352,10 @@ def start(kind, actor, sid=None, limit=8, *, parent_task_id=None, schedule=None)
                 threading.Thread(target=worker, daemon=True).start()
                 if schedule is not None and not schedule.get("inbox_changed"):
                     advance_started_schedule(c, schedule, time.time())
+                if cancel is not None and cancel.is_set():
+                    # 新线程仍在等待 ready。撤销任务和周期推进，待下一次启动重新检查。
+                    c.rollback()
+                    return None
             except BaseException as exc:
                 failure = exc
                 message = f"任务线程启动失败：{exc}"[:400]
@@ -521,11 +384,3 @@ def start(kind, actor, sid=None, limit=8, *, parent_task_id=None, schedule=None)
         ready.set()
         if not accepted:
             LOCK.release()
-
-
-def published_rows():
-    if not market.is_using_teacher():
-        raise HTTPException(409, "当前销量数据与核验依据不一致，无法执行此项更新")
-    with db_conn() as c:
-        added, _, _ = _published_additions(c)
-    return list(baseline()) + added

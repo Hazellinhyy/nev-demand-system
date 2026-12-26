@@ -136,3 +136,34 @@ def test_schedule_and_audit_are_atomic(monkeypatch, register_login):
         )
     with db_conn() as c:
         assert task_repository.get_scheduler_config(c) == before
+
+
+def test_offline_upload_not_published_when_audit_fails(client, register_login, monkeypatch):
+    from backend.services import offline_sales, update_service
+
+    _, admin = register_login(admin=True)
+    directory = offline_sales.inbox()
+    content = pack_snapshot(load_json(BUNDLE / "2026-10.json"))
+
+    def refuse(**kwargs):
+        assert not list(directory.glob("*.nev-sales.json"))
+        raise RuntimeError("审计不可用")
+
+    def upload():
+        return client.post(
+            ROOT + "/offline-packages", headers=admin, files={"file": ("month.json", content)}
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(update_service, "record_audit_log", refuse)
+        assert upload().status_code == 500
+    assert list(directory.iterdir()) == []
+    assert upload().json()["created"]
+    assert not upload().json()["created"]
+    with db_conn() as conn:
+        assert [
+            row[0]
+            for row in conn.execute(
+                "SELECT result FROM audit_logs WHERE action='update_center.stage_package' ORDER BY id"
+            )
+        ] == ["staged", "duplicate"]

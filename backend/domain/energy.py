@@ -7,22 +7,9 @@ from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 
+from .energy_types import KNOWN_ENERGY
+from .energy_types import NEV_TYPES as NEV_TYPES
 from .teacher_schema import BASE_DIR, EMPTY, ROOT, jsonlines, key, safe, writer, year_series
-
-NEV_TYPES = {"纯电动", "插电式混合动力", "增程式", "氢燃料", "新能源（多种动力）"}
-KNOWN_ENERGY = NEV_TYPES | {
-    "汽油",
-    "柴油",
-    "油电混合",
-    "汽油+48V轻混系统",
-    "汽油+24V轻混系统",
-    "柴油+48V轻混系统",
-    "汽油+CNG",
-    "CNG",
-    "甲醇混动",
-    "汽油电驱",
-    "氢燃料电池",
-}
 
 
 def stamp(s):

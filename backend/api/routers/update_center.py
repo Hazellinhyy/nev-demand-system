@@ -1,8 +1,9 @@
 """管理员更新任务、调度及销量快照下载。"""
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, UploadFile
 from fastapi.responses import Response
 
+from ...collection.sales_package import MAX_PACKAGE_BYTES
 from ...schemas.tasks import (
     SalesVerificationResponse,
     ScheduleUpdateResponse,
@@ -62,29 +63,7 @@ def _download(body: bytes, name: str) -> Response:
 
 @router.post("/offline-packages")
 def stage_sales_package(file: UploadFile, user=ADMIN):
-    from ...collection.sales_package import MAX_PACKAGE_BYTES
-    from ...repositories.user_repository import record_audit_log
-    from ...services.offline_sales import stage_package
-
-    data = file.file.read(MAX_PACKAGE_BYTES + 1)
-    if len(data) > MAX_PACKAGE_BYTES:
-        raise HTTPException(413, "单个离线包不能超过 8 MiB")
-    try:
-        result = stage_package(data)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except OSError as exc:
-        raise HTTPException(500, "写入离线包失败，请检查目录权限与可用空间") from exc
-    record_audit_log(
-        actor_id=user["id"],
-        actor_username=user["username"],
-        action="update_center.stage_package",
-        target_type="sales_package",
-        target_id=result["month"],
-        result="staged" if result["created"] else "duplicate",
-        detail=result["name"],
-    )
-    return result
+    return service.stage_sales_package(file.file.read(MAX_PACKAGE_BYTES + 1), user)
 
 
 @router.get("/compare.csv")

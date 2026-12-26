@@ -2,23 +2,25 @@ from __future__ import annotations
 
 import hashlib
 import json
-import secrets
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+from zipfile import BadZipFile
 
 import pandas as pd
-from fastapi import HTTPException, UploadFile
+from fastapi import HTTPException
 
 from ..core.config import (
     MAX_UPLOAD_BYTES,
     get_sales_file,
     get_specs_file,
-    get_upload_dir,
 )
 from ..core.database import db_conn
 from ..core.files import cached_sha256
+from ..domain.dataset_inspection import assess_sample, read_sample
 from ..domain.teacher_books import LABELS, inspect_template
+from ..repositories.dataset_files import ArchiveError, new_file, staged_delete, verified_bytes
 from ..repositories.dataset_repository import (
     SOURCE_CATEGORIES,
     USAGE_SCOPE_TEXT,
@@ -31,16 +33,8 @@ from ..repositories.dataset_repository import (
 )
 from ..repositories.user_repository import record_audit_log
 from . import market_service as market
+from .auth_service import check_write_access
 from .research_assets import teacher_catalog
-
-STANDARD_ALIASES = {
-    "年月": {"年月", "月份", "month", "时间", "日期", "year_month"},
-    "排名": {"排名", "rank", "序号"},
-    "车型": {"车型", "vehicle", "vehicle_model", "车型名称", "车系"},
-    "销量": {"销量", "sales", "销售量(辆)", "月销量"},
-    "厂商": {"厂商", "maker", "manufacturer", "生产厂商"},
-    "售价（万元）": {"售价（万元）", "售价(万元)", "price", "price_range", "指导价"},
-}
 
 
 def _safe_file_digest_and_size(path: Path) -> Tuple[str, int, str]:
@@ -59,6 +53,8 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
     sales_sha, sales_size, sales_mtime = _safe_file_digest_and_size(sales_path)
     specs_sha, specs_size, specs_mtime = _safe_file_digest_and_size(specs_path)
 
+    sales_ok = sales_sha == market.SALES_DIGEST
+    specs_ok = specs_sha == market.SPECS_DIGEST
     extended = market.EXTENDED
     raw_df = market.get_raw_sales()
     specs_df = market.get_specs_df()
@@ -77,12 +73,12 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
             "source_type": "基准数据集",
             "file_type": sales_path.suffix.lower() or ".xlsx",
             "version": f"baseline-{base_end}",
-            "updated_at": sales_mtime,
-            "size_bytes": sales_size,
+            "updated_at": sales_mtime if sales_ok else None,
+            "size_bytes": sales_size if sales_ok else None,
             "row_count": int(len(raw_df)),
             "time_range": f"{base_start} ~ {base_end} ({raw_df.month.nunique()} 个月)",
-            "status": "已发布",
-            "sha256": sales_sha,
+            "status": "已发布" if sales_ok else "原件变更或缺失",
+            "sha256": market.SALES_DIGEST,
             "usage_scope": "市场分析与预测。原始统计口径未确认",
         },
         {
@@ -92,12 +88,12 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
             "source_type": "基准数据集",
             "file_type": specs_path.suffix.lower() or ".csv",
             "version": f"clean-{len(specs_df)}",
-            "updated_at": specs_mtime,
-            "size_bytes": specs_size,
+            "updated_at": specs_mtime if specs_ok else None,
+            "size_bytes": specs_size if specs_ok else None,
             "row_count": int(len(specs_df)),
             "time_range": "按配置上市时间生效",
-            "status": "已发布",
-            "sha256": specs_sha,
+            "status": "已发布" if specs_ok else "原件变更或缺失",
+            "sha256": market.SPECS_DIGEST,
             "usage_scope": "用于识别车系的能源类型、厂商与上市时间",
         },
         {
@@ -135,77 +131,6 @@ def build_system_assets_catalog() -> List[Dict[str, Any]]:
     ]
 
 
-def _inspect_dataframe(frame: pd.DataFrame, status: str) -> Tuple[str, Dict[str, Any]]:
-    frame = frame.replace(r"^\s*$", pd.NA, regex=True)
-    col_names = [str(c).strip() for c in frame.columns]
-    col_lower_map = {str(c).strip().lower(): c for c in frame.columns}
-
-    # 提取时间范围（若存在月份/日期列）
-    time_range = "未包含时间列"
-    for candidate in ("month", "年月", "月份", "时间", "日期", "year_month"):
-        actual_col = col_lower_map.get(candidate.lower())
-        if actual_col:
-            time_range = "暂无日期数据"
-            vals = frame[actual_col].dropna().astype(str).str.strip().loc[lambda s: s != ""]
-            if not vals.empty:
-                sorted_vals = sorted(vals.tolist())
-                time_range = f"{sorted_vals[0]} ~ {sorted_vals[-1]}"
-                break
-
-    total_cells = int(frame.shape[0] * frame.shape[1]) if not frame.empty else 0
-    missing_cells = int(frame.isna().sum().sum()) if total_cells else None
-    non_null_rate = None
-    if missing_cells is not None:
-        non_null_rate = (total_cells - missing_cells) / total_cells * 100.0
-    duplicate_rows = int(frame.duplicated().sum()) if total_cells else None
-
-    matched_std: List[str] = []
-    missing_std: List[str] = []
-    lower_set = {c.lower() for c in col_names}
-    for std_name, aliases in STANDARD_ALIASES.items():
-        if any(a.lower() in lower_set for a in aliases):
-            matched_std.append(std_name)
-        else:
-            missing_std.append(std_name)
-
-    field_mapping_ready = len(missing_std) == 0
-    if status == "已审核通过":
-        switch_status = (
-            "已通过登记审核，基础销量字段已匹配。仅供归档核验"
-            if field_mapping_ready
-            else "已通过登记审核，部分销量字段缺失。仅供归档核验"
-        )
-    elif status == "审核未通过":
-        switch_status = "已驳回，禁止进入分析或建模流程"
-    else:
-        switch_status = "待管理员审核登记，尚未用于模型训练"
-
-    report = {
-        "non_null_rate": non_null_rate,
-        "missing_cells": missing_cells,
-        "duplicate_rows": duplicate_rows,
-        "column_count": int(len(col_names)),
-        "sample_rows_checked": int(len(frame)),
-        "field_mapping_ready": field_mapping_ready,
-        "matched_standard_fields": matched_std,
-        "missing_standard_fields": missing_std,
-        "switch_approval_status": switch_status,
-    }
-    return time_range, report
-
-
-def _read_stored_dataset_frame(target: Path, suffix: str) -> Tuple[pd.DataFrame, str]:
-    if suffix == ".csv":
-        try:
-            df = pd.read_csv(target, nrows=100000, encoding="utf-8-sig", low_memory=False)
-            return df, "UTF-8 / UTF-8-SIG"
-        except UnicodeDecodeError:
-            df = pd.read_csv(target, nrows=100000, encoding="gb18030", low_memory=False)
-            return df, "GB18030"
-    df = pd.read_excel(target, nrows=100000)
-    return df, "XLSX (OOXML Binary)"
-
-
 def _usage_scope(source_type: str) -> str:
     if source_type in LABELS.values():
         return "审核通过后，可在专题研究与预测中按档案编号选择。不影响市场销量和基准研究样本"
@@ -240,7 +165,6 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
     ):
         raise HTTPException(403, "无权查看该未公开数据集详情")
 
-    stored_path = get_upload_dir() / str(row["stored_name"])
     suffix = str(row["file_type"] or Path(str(row["original_name"])).suffix).lower()
     try:
         cols_meta = json.loads(row["columns_json"]) if row["columns_json"] else []
@@ -252,19 +176,25 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
     research = None
     quality_report = None
     sha_val = row["sha256"] or "未知"
-    if stored_path.is_file():
-        try:
-            if row["source_type"] in LABELS.values():
-                research = inspect_template(stored_path.read_bytes())
-            else:
-                frame, encoding_label = _read_stored_dataset_frame(stored_path, suffix)
-                cols_meta = [str(c) for c in frame.columns[:50]]
-                time_range, quality_report = _inspect_dataframe(frame, str(row["status"]))
-            sha_val = row["sha256"] or hashlib.sha256(stored_path.read_bytes()).hexdigest()
-        except Exception:
-            # CSV、压缩容器和工作表读取异常均不应产生质量分数。
-            research = None
-            quality_report = None
+    failure = ""
+    rows = int(row["row_count"] or 0)
+    try:
+        blob = verified_bytes(row)
+        if suffix not in {".xlsx", ".csv"}:
+            raise ArchiveError("归档格式不受支持，请核对登记信息。")
+        template = inspect_template(blob) if suffix == ".xlsx" else None
+        if template or row["source_type"] in LABELS.values():
+            if not template or LABELS[template["kind"]] != row["source_type"]:
+                raise ArchiveError("研究资料与登记类别不符，请核对档案。")
+            research = template
+        else:
+            frame, encoding_label, rows = read_sample(blob, suffix)
+            cols_meta = [str(c) for c in frame.columns[:50]]
+            time_range, quality_report = assess_sample(frame, str(row["status"]))
+    except ArchiveError as exc:
+        failure = str(exc)
+    except (ValueError, OSError, KeyError, BadZipFile, SyntaxError, IndexError):
+        failure = "无法解析归档资料，请核对原件。"
     if quality_report is None and not research:
         time_range = "未评估"
         quality_report = {
@@ -276,18 +206,16 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
             "field_mapping_ready": False,
             "matched_standard_fields": [],
             "missing_standard_fields": [],
-            "switch_approval_status": "无法读取归档资料，暂未评估数据质量",
+            "switch_approval_status": failure or "暂未评估数据质量",
         }
     source_type = str(row["source_type"] or "上传归档")
     if research:
-        if research["sha256"] != sha_val:
-            raise HTTPException(409, "归档内容和登记摘要不符")
         time_range = research["time_range"]
         cols_meta = research["sheets"]
         frame = pd.json_normalize(research["rows"]).map(
             lambda x: str(x) if isinstance(x, list) else x
         )
-        _, quality_report = _inspect_dataframe(frame, str(row["status"]))
+        _, quality_report = assess_sample(frame, str(row["status"]))
         quality_report.update(
             field_mapping_ready=True,
             matched_standard_fields=(
@@ -298,8 +226,6 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
             missing_standard_fields=[],
             switch_approval_status="独立研究模板，审核后可手动选择",
         )
-    elif source_type in LABELS.values():
-        raise HTTPException(409, "研究资料无法复核，请检查档案")
     return {
         "id": int(row["id"]),
         "original_name": str(row["original_name"]),
@@ -308,7 +234,8 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
         "version": f"archive-v{row['id']}",
         "encoding": encoding_label,
         "size_bytes": int(row["size_bytes"]),
-        "row_count": int(row["row_count"] or 0),
+        "row_count": rows,
+        "verified": not failure,
         "time_range": time_range,
         "uploaded_at": str(row["uploaded_at"]),
         "uploader": str(row["username"] or f"uid:{row['uploaded_by']}"),
@@ -323,12 +250,11 @@ def get_dataset_detail(dataset_id: int, user: dict) -> Dict[str, Any]:
     }
 
 
-async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]:
-    name = Path(file.filename or "dataset").name
+def upload_dataset_file(filename: str, content: bytes, user: dict) -> Dict[str, object]:
+    name = Path(filename or "dataset").name
     suffix = Path(name).suffix.lower()
     if suffix not in {".csv", ".xlsx"}:
         raise HTTPException(400, "仅支持 CSV 和 XLSX 文件")
-    content = await file.read(MAX_UPLOAD_BYTES + 1)
     if not content or len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(400, "文件为空或超过50MB限制")
 
@@ -337,12 +263,6 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
         teacher = inspect_template(content) if suffix == ".xlsx" else None
     except Exception as exc:
         raise HTTPException(400, "模板校验失败，请核对数据类型、月份和统计口径") from exc
-    stored = f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{secrets.token_hex(4)}{suffix}"
-    upload_dir = get_upload_dir()
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    target = upload_dir / stored
-    target.write_bytes(content)
-
     rows, status = None, "待校验"
     columns: List[str] = []
     encoding_label = "UTF-8"
@@ -354,23 +274,22 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
             columns = teacher["sheets"]
             time_range = teacher["time_range"]
         else:
-            frame, encoding_label = _read_stored_dataset_frame(target, suffix)
-            rows = int(len(frame))
+            frame, encoding_label, rows = read_sample(content, suffix)
             columns = [str(c) for c in frame.columns[:30]]
-            time_range, _ = _inspect_dataframe(frame, "待审核")
+            time_range, _ = assess_sample(frame, "待审核")
         status = "待审核"
     except Exception as exc:
-        target.unlink(missing_ok=True)
         raise HTTPException(400, "文件读取失败，请检查数据格式和编码") from exc
 
     uploaded_at = datetime.now(timezone.utc).isoformat()
     source_type = LABELS[teacher["kind"]] if teacher else "上传归档"
-    with db_conn() as conn:
+    with ExitStack() as files, db_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        check_write_access(conn, user, roles=("admin", "analyst"))
         if teacher:
-            conn.execute("BEGIN IMMEDIATE")
             old = find_uploaded_copy(conn, user["id"], sha256_digest, source_type)
             if old:
-                target.unlink(missing_ok=True)
+                _check_archive(old)
                 return dict(
                     id=old["id"],
                     filename=old["original_name"],
@@ -388,6 +307,7 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
                     usage_note="已归档，未重复写入",
                     status=old["status"],
                 )
+        stored = files.enter_context(new_file(content, suffix))
         did = insert_dataset(
             original_name=name,
             stored_name=stored,
@@ -432,16 +352,44 @@ async def upload_dataset_file(file: UploadFile, user: dict) -> Dict[str, object]
     }
 
 
+def _check_archive(row) -> None:
+    try:
+        verified_bytes(row)
+    except ArchiveError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+def _for_update(conn, dataset_id: int, user: dict, expected: str | None):
+    conn.execute("BEGIN IMMEDIATE")
+    check_write_access(conn, user)
+    row = get_dataset(conn, dataset_id)
+    if not row:
+        raise HTTPException(404, "数据集不存在")
+    if expected is not None and expected != (row["reviewed_at"] or ""):
+        raise HTTPException(409, "归档已由其他管理员审核，请核对最新状态后再操作。")
+    return row
+
+
 def review_dataset_item(dataset_id: int, payload: dict, user: dict) -> Dict[str, object]:
     decision = payload.get("decision") or payload.get("action")
-    if decision not in {"approve", "reject"}:
+    if decision not in ("approve", "reject"):
         raise HTTPException(400, "请选择通过审核或驳回")
     status = "已审核通过" if decision == "approve" else "审核未通过"
-    reviewed_at = datetime.now(timezone.utc).isoformat()
+    expected = payload.get("expected_reviewed_at")
+    if "expected_reviewed_at" in payload and expected is None:
+        expected = ""
+    if decision == "approve":
+        # 解析放在写锁外。入锁后再次核对权限、审核时间及文件，防止检查期间被替换。
+        detail = get_dataset_detail(dataset_id, user)
+        if not detail["verified"]:
+            raise HTTPException(409, detail["quality_report"]["switch_approval_status"])
     with db_conn() as conn:
-        row = get_dataset(conn, dataset_id)
-        if not row:
-            raise HTTPException(404, "数据集不存在")
+        row = _for_update(conn, dataset_id, user, expected)
+        if decision == "approve":
+            if (row["sha256"], row["source_type"]) != (detail["sha256"], detail["source_type"]):
+                raise HTTPException(409, "档案登记信息已变更，请刷新后重试。")
+            _check_archive(row)
+        reviewed_at = datetime.now(timezone.utc).isoformat()
         set_review_status(conn, dataset_id, status, user["username"], reviewed_at)
         record_audit_log(
             actor_id=user["id"],
@@ -463,11 +411,15 @@ def review_dataset_item(dataset_id: int, payload: dict, user: dict) -> Dict[str,
     }
 
 
-def delete_dataset_item(dataset_id: int, user: dict) -> Dict[str, object]:
-    with db_conn() as conn:
-        row = get_dataset(conn, dataset_id)
-        if not row:
-            raise HTTPException(404, "数据集不存在")
+def delete_dataset_item(
+    dataset_id: int, user: dict, expected_reviewed_at: str | None = None
+) -> Dict[str, object]:
+    with ExitStack() as files, db_conn() as conn:
+        row = _for_update(conn, dataset_id, user, expected_reviewed_at)
+        try:
+            removal = files.enter_context(staged_delete(row["stored_name"]))
+        except (ArchiveError, OSError) as exc:
+            raise HTTPException(409, "归档路径异常或文件被占用，未删除。请核对后重试。") from exc
         delete_dataset(conn, dataset_id)
         record_audit_log(
             actor_id=user["id"],
@@ -479,5 +431,4 @@ def delete_dataset_item(dataset_id: int, user: dict) -> Dict[str, object]:
             detail=f"删除数据集 #{dataset_id} ({row['original_name']})",
             conn=conn,
         )
-    (get_upload_dir() / row["stored_name"]).unlink(missing_ok=True)
-    return {"deleted": dataset_id}
+    return {"deleted": dataset_id, "cleanup_pending": removal.cleanup_pending}

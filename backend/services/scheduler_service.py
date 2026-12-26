@@ -5,6 +5,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from threading import Event
 from typing import Any, Dict
 
 from fastapi import HTTPException
@@ -37,7 +38,7 @@ class _Scan:
 
 
 _last_scan: _Scan | None = None
-_halt = threading.Event()
+_halt = Event()
 _worker: threading.Thread | None = None
 
 
@@ -111,16 +112,17 @@ def get_schedule_summary(conn, recent_runs: list[dict] | None = None) -> Dict[st
     }
 
 
-def run_scheduler_tick() -> None:
+def run_scheduler_tick(cancel: Event | None = None) -> None:
     global _last_scan
     # 先做低成本的到期检查。真正的计划复核和推进由统一启动入口负责。
-    if update_center.LOCK.locked() or not _tick_lock.acquire(blocking=False):
+    tick_lock = _tick_lock
+    if update_center.LOCK.locked() or not tick_lock.acquire(blocking=False):
         return
     try:
         with db_conn() as c:
             cfg = get_scheduler_config(c)
         due = cfg.get("next_run")
-        if not cfg.get("enabled") or due is None:
+        if not cfg.get("enabled") or due is None or (cancel is not None and cancel.is_set()):
             return
         early = due > time.time()
         mode = cfg["update_mode"]
@@ -131,6 +133,9 @@ def run_scheduler_tick() -> None:
                 files = inbox_signature()
             except (OSError, ValueError):
                 files = (("unreadable",),)
+            # 可移动设备可能在停机等待结束后才返回。旧线程不能再登记任务或覆盖新一轮扫描。
+            if cancel is not None and cancel.is_set():
+                return
             signature = (cfg["schedule_version"], files)
             previous = _last_scan
             changed = previous is None or previous.signature != signature
@@ -162,7 +167,13 @@ def run_scheduler_tick() -> None:
             local = mode == "offline" or arrived
             if early or (mode == "auto" and arrived):
                 cfg["inbox_changed"] = True
-            job = update_center.start("offline" if local else "both", "定时任务", schedule=cfg)
+            if cancel is not None and cancel.is_set():
+                return
+            job = update_center.start(
+                "offline" if local else "both", "定时任务", schedule=cfg, cancel=cancel
+            )
+            if cancel is not None and cancel.is_set():
+                return
             if job and signature is not None:
                 _last_scan = _Scan(
                     signature,
@@ -175,28 +186,35 @@ def run_scheduler_tick() -> None:
                 return  # 检查空闲后由其他任务先取得锁，下次检查仍可执行。
             raise
     finally:
-        _tick_lock.release()
+        tick_lock.release()
 
 
-def scheduler_loop() -> None:
-    while not _halt.is_set():
+def scheduler_loop(halt: Event) -> None:
+    while not halt.is_set():
         try:
-            run_scheduler_tick()
+            run_scheduler_tick(halt)
         except Exception:
             logging.exception("定时检查未完成")
-        _halt.wait(60)
+        halt.wait(60)
 
 
 def start_scheduler_worker() -> None:
     """同一进程内的重复启动只维护一个调度线程。"""
-    global _worker, _last_scan
+    global _worker, _last_scan, _halt, _tick_lock
     with _lifecycle:
         if _worker is not None and _worker.is_alive():
-            return
+            if not _halt.is_set():
+                return
+            # 旧设备扫描即使一直不返回，也不能占用新调度器的检查锁。
+            _tick_lock = threading.Lock()
         _last_scan = None
-        _halt.clear()
-        worker = threading.Thread(target=scheduler_loop, name="nev-scheduler", daemon=True)
+        # 每轮独立持有退出信号。超时未退出的旧线程永远看不到恢复运行的信号。
+        halt = Event()
+        worker = threading.Thread(
+            target=scheduler_loop, args=(halt,), name="nev-scheduler", daemon=True
+        )
         worker.start()
+        _halt = halt
         _worker = worker
 
 

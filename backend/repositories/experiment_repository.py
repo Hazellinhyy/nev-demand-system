@@ -201,6 +201,9 @@ def search_experiment_runs(
         args.append(user["id"])
     elif user["role"] != "admin":
         clauses.append("f.status='published'")
+    # 详情页的来源链接也要满足访问者当前的授权范围，不能从子报告继承可见性。
+    visibility = " AND ".join(clauses) or "1=1"
+    viewer_args = args.copy()
     if run_id is not None:
         clauses.append("f.id=?")
         args.append(run_id)
@@ -237,20 +240,36 @@ def search_experiment_runs(
     limit = page_size or (200 if user["role"] == "admin" else 100)
     active = conn if conn is not None else db_conn()
     try:
+        # 同一次读取中，计数和列表必须看到相同的发布状态。复用连接时由调用方管理事务。
+        if conn is None:
+            active.execute("BEGIN")
         total = active.execute("SELECT count(*)" + sql, args).fetchone()[0]
+        # 在授权和筛选之后修正越界页。其他用户撤回报告后，原来的末页可能已不存在。
+        page = max(1, min(page, (total + limit - 1) // limit))
         rows = active.execute(
             "SELECT f.*,u.username" + sql + " ORDER BY f.id DESC LIMIT ? OFFSET ?",
             [*args, limit, (page - 1) * limit],
         )
-        return {
-            "items": [_read_run(r, compact=compact) for r in rows],
-            "total": total,
-            "page": page,
-            "page_size": limit,
-        }
+        items = [_read_run(row, compact=compact) for row in rows]
+        if run_id is not None and items:
+            parent = items[0]["parent_id"]
+            if type(parent) is int and 0 < parent < 2**63:
+                items[0]["can_open_parent"] = (
+                    active.execute(
+                        "SELECT 1 FROM forecast_runs f WHERE f.id=? AND " + visibility,
+                        [parent, *viewer_args],
+                    ).fetchone()
+                    is not None
+                )
     finally:
         if conn is None:
             active.close()
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": limit,
+    }
 
 
 def get_experiment_run_by_id(run_id: int, conn: sqlite3.Connection) -> Optional[Dict[str, object]]:

@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from .energy import KNOWN_ENERGY, NEV_TYPES
+from .energy_types import KNOWN_ENERGY, NEV_TYPES
 
 CORE_FIELDS = ["month", "rank", "vehicle", "sales", "maker", "price_range"]
 SALES_COLUMNS = [*CORE_FIELDS, "vehicle_id"]

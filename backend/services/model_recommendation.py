@@ -7,6 +7,7 @@ from functools import lru_cache
 import numpy as np
 from fastapi import HTTPException
 
+from ..core.singleflight import singleflight
 from ..domain import forecasting
 from ..domain.forecasting.registry import LEGACY_NAMES, PRESETS, WEIGHTED
 from .forecast_service import capture_history
@@ -48,6 +49,7 @@ def _origins(size: int, horizon: int) -> list[int]:
     return [size - k * horizon for k in range(folds, 0, -1)]
 
 
+@singleflight
 @lru_cache(maxsize=384)
 def _fit(
     version_digest: str, algorithm: str, train: tuple[float, ...], steps: int

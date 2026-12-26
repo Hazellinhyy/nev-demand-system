@@ -1,6 +1,8 @@
 """用隔离账号、真实版本与历史销量复算推荐，检查短样本、权限与失败边界。"""
 
 import math
+from concurrent.futures import Future, ThreadPoolExecutor
+from threading import Barrier
 
 import numpy as np
 import pytest
@@ -10,6 +12,7 @@ from fastapi.testclient import TestClient
 from backend.api.routers.auth import router as auth_router
 from backend.api.routers.forecast import router as forecast_router
 from backend.api.routers.recommendation import router
+from backend.core import singleflight
 from backend.core.version_context import version_scope_middleware
 from backend.domain import forecasting
 from backend.services import auth_service
@@ -190,3 +193,73 @@ def test_short_or_constant_history():
     assert rec._origins(32, 12) == [8, 20]
     assert rec._profile(np.zeros(24)) == {"seasonality": None, "volatility_pct": None}
     assert rec._profile(np.ones(24)) == {"seasonality": None, "volatility_pct": 0}
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_simultaneous_window_fits_share_one_attempt(api, monkeypatch, fail):
+    snapshot = rec.current_snapshot()
+    history = rec.capture_history("Model Y", "新能源汽车", snapshot)[1]
+    train = tuple(map(float, history.iloc[:-3]))
+    key = (snapshot.version_digest, "移动平均", train, 3)
+    original = forecasting._predict_named
+    workers = 8
+    ready = Barrier(workers)
+    calls = []
+
+    class WaitingFuture(Future):
+        def result(self, timeout=None):
+            # 所有请求进入同一次拟合后才放行，避免依赖机器速度或 sleep。
+            ready.wait(timeout=10)
+            return super().result(timeout=10)
+
+    def predict(*args):
+        calls.append(1)
+        ready.wait(timeout=10)
+        if fail:
+            raise ValueError("本次拟合失败")
+        return original(*args)
+
+    monkeypatch.setattr(singleflight, "Future", WaitingFuture)
+    monkeypatch.setattr(forecasting, "_predict_named", predict)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        jobs = [pool.submit(rec._fit, *key) for _ in range(workers)]
+        for job in jobs:
+            if fail:
+                with pytest.raises(ValueError, match="本次拟合失败"):
+                    job.result(timeout=15)
+            else:
+                assert job.result(timeout=15) == jobs[0].result()
+    assert len(calls) == 1
+    assert rec._fit.cache_info().currsize == int(not fail)
+    monkeypatch.setattr(forecasting, "_predict_named", original)
+    values, issues = rec._fit(*key)
+    assert not issues and values == pytest.approx([sum(train[-3:]) / 3] * 3)
+    assert rec._fit.cache_info().hits == int(not fail)
+
+
+def test_distinct_fit_inputs_can_run_in_parallel(api, monkeypatch):
+    snapshot = rec.current_snapshot()
+    train = tuple(map(float, rec.capture_history("Model Y", "新能源汽车", snapshot)[1]))
+    digest = snapshot.version_digest
+    keys = [
+        (digest, "移动平均", train, 3),
+        ("other-version", "移动平均", train, 3),
+        (digest, "移动平均", train[:-1], 3),
+        (digest, "季节性朴素", train, 3),
+        (digest, "移动平均", train, 6),
+    ]
+    ready = Barrier(len(keys))
+    original = forecasting._predict_named
+
+    def predict(*args):
+        ready.wait(timeout=10)
+        return original(*args)
+
+    monkeypatch.setattr(forecasting, "_predict_named", predict)
+    with ThreadPoolExecutor(max_workers=len(keys)) as pool:
+        jobs = [pool.submit(rec._fit, *key) for key in keys]
+        for (_, name, values, steps), job in zip(keys, jobs, strict=True):
+            predictions, issues = job.result(timeout=15)
+            assert not issues
+            assert predictions == pytest.approx(original(np.asarray(values), steps, name))
+    assert rec._fit.cache_info().currsize == len(keys)

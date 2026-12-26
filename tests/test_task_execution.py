@@ -201,7 +201,7 @@ def test_duplicate_scheduler_start_and_stop(monkeypatch):
     monkeypatch.setattr(spec_center, "STOP_SWEEP", threading.Event())
     monkeypatch.setattr(scheduler, "_halt", threading.Event())
     monkeypatch.setattr(scheduler, "_worker", None)
-    monkeypatch.setattr(scheduler, "run_scheduler_tick", entered.set)
+    monkeypatch.setattr(scheduler, "run_scheduler_tick", lambda halt: entered.set())
     for _ in range(2):
         entered.clear()
         scheduler.start_scheduler_worker()

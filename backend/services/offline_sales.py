@@ -18,6 +18,7 @@ from ..core.database import db_conn
 from ..repositories import snapshot_repository as snapshots
 from ..verification.audit import check_source
 from . import market_service as market
+from . import sales_publication as publication
 
 FEED_DIR = "NEV_SALES_FEED_DIR"
 
@@ -142,8 +143,6 @@ def _apply(
     conn, months: dict[str, dict], origins: dict[str, dict], task_id: int, actor: str
 ) -> tuple[list[str], int]:
     # 与在线更新共享验证对照、边界重复、历史修订、车型唯一性、顺序及正式发布逻辑。
-    from . import update_worker as worker
-
     published = dict(snapshots.list_published_snapshots(conn))
     added = []
     rows = 0
@@ -153,13 +152,13 @@ def _apply(
                 raise ValueError(f"{month} 与已入库销量冲突，不允许覆盖")
             check_source(published[month], month)
             continue
-        expected = worker.next_month(conn)
+        expected = publication.next_month(conn)
         if month != expected:
             raise ValueError(f"缺少 {expected} 离线包，不能跳月发布 {month}")
         info = origins[month]
         provenance = f"离线包 · {info['source']} · {actor} · {info['package_sha256']}"
-        idx = worker.add_snapshot(conn, snap, provenance, task_id=task_id)
-        rows += worker.ingest_months(conn, snapshot_id=idx)
+        idx = publication.add_snapshot(conn, snap, provenance, task_id=task_id)
+        rows += publication.ingest_months(conn, snapshot_id=idx)
         record = snapshots.snapshot_record(conn, idx)
         if not record or record["state"] != "已入库":
             reason = record["note"] if record else "缺少当前快照"
@@ -170,8 +169,6 @@ def _apply(
 
 def publish_pending(task_id: int, actor: str, *, cutoff: str | None = None) -> tuple[str, str]:
     """由持有更新锁的任务调用。截止月不含当月，整批成功后才替换可见视图。"""
-    from . import update_worker as worker
-
     try:
         directory, paths = _pending()
         if paths and not market.is_using_teacher():
@@ -197,7 +194,7 @@ def publish_pending(task_id: int, actor: str, *, cutoff: str | None = None) -> t
     )
     if refresh:
         try:
-            worker.reload_view()
+            publication.reload_view()
         except Exception as exc:
             return "失败", f"数据已入库，版本刷新失败。请重跑离线任务或重启服务。{exc}"[:400]
     if not paths:

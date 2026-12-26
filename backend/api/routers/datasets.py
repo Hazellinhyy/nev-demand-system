@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, UploadFile
 
+from ...core.config import MAX_UPLOAD_BYTES
 from ...schemas.datasets import (
     DatasetDeleteResponse,
     DatasetDetailResponse,
@@ -32,8 +33,9 @@ def dataset_detail(dataset_id: int, user=Depends(require_analyst)):
 
 
 @router.post("/api/datasets/upload", response_model=DatasetUploadResponse)
-async def upload_dataset(file: UploadFile = File(...), user=Depends(require_analyst)):
-    return await upload_dataset_file(file, user)
+# 普通同步路由由 FastAPI 在线程池调用，文件解析和数据库等待均不阻塞事件循环。
+def upload_dataset(file: UploadFile = File(...), user=Depends(require_analyst)):
+    return upload_dataset_file(file.filename or "", file.file.read(MAX_UPLOAD_BYTES + 1), user)
 
 
 @router.patch(
@@ -45,5 +47,7 @@ def review_dataset(dataset_id: int, payload: dict, user=Depends(require_admin)):
 
 
 @router.delete("/api/datasets/{dataset_id}", response_model=DatasetDeleteResponse)
-def delete_dataset(dataset_id: int, user=Depends(require_admin)):
-    return delete_dataset_item(dataset_id, user)
+def delete_dataset(
+    dataset_id: int, expected_reviewed_at: str | None = None, user=Depends(require_admin)
+):
+    return delete_dataset_item(dataset_id, user, expected_reviewed_at)

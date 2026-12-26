@@ -24,6 +24,42 @@ def setup_report(client, headers, horizon=3):
     return {**opts, "expected_digest": pred["version_digest"]}, pred
 
 
+def test_report_pages_follow_publication_and_filtered_visibility(client, register_login):
+    _, admin = register_login(admin=True)
+    _, viewer = register_login()
+    body, _ = setup_report(client, admin)
+    ids = [client.post(CREATE, json=body, headers=admin).json()["id"] for _ in range(3)]
+
+    def publish(rid, visible):
+        client.patch(
+            f"/api/admin/forecast-runs/{rid}/publish", json={"published": visible}, headers=admin
+        ).raise_for_status()
+
+    def page(headers, **filters):
+        return client.get(
+            RUNS,
+            params={"page": 2, "page_size": 1, "compact": True, **filters},
+            headers=headers,
+        ).json()
+
+    # 最新一条始终私有，普通用户只能在其余可见记录中翻页。
+    publish(ids[0], True)
+    publish(ids[1], True)
+    second = page(viewer)
+    assert second["page"] == 2 and second["total"] == 2
+    assert [item["id"] for item in second["items"]] == [ids[0]]
+    publish(ids[0], False)
+    reduced = page(viewer)
+    assert reduced["page"] == 1 and reduced["total"] == 1
+    assert [item["id"] for item in reduced["items"]] == [ids[1]]
+    assert "result" not in reduced["items"][0]
+    assert page(admin)["total"] == 3
+    assert page(admin, page=99)["page"] == 3
+    assert page(viewer, kind="battery") == {"page": 1, "page_size": 1, "total": 0, "items": []}
+    publish(ids[1], False)
+    assert page(viewer) == {"page": 1, "page_size": 1, "total": 0, "items": []}
+
+
 def test_single_report_permissions_integrity_and_replay(client, register_login, monkeypatch):
     _, admin = register_login(admin=True)
     _, viewer = register_login()

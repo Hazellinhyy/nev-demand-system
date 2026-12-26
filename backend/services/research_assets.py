@@ -14,11 +14,12 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from ..collection.oweidata import now
-from ..core.config import RESEARCH_DIR, ROOT, get_upload_dir
+from ..core.config import RESEARCH_DIR, ROOT
 from ..core.database import db_conn
 from ..core.files import cached_sha256
 from ..domain.teacher_books import LABELS, MAKERS, inspect_template, month_at
 from ..repositories import research_repository as repo
+from ..repositories.dataset_files import ArchiveError, verified_bytes
 from ..repositories.task_repository import (
     create_task_run,
     finish_task_run,
@@ -102,10 +103,8 @@ def books_for(user: dict, *, include_id: bool = False) -> list[dict]:
         if any(b["sha256"] == r["sha256"] for b in books):
             continue
         try:
-            book = inspect_template(
-                _read(get_upload_dir() / Path(r["stored_name"]).name, r["sha256"])
-            )
-        except HTTPException:
+            book = inspect_template(verified_bytes(r))
+        except ArchiveError:
             continue
         if book:
             books.append(dict(book, name=r["original_name"], key=r["sha256"], builtin=False))

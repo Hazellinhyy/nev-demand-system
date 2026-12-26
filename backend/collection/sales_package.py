@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import stat
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
@@ -105,6 +106,13 @@ def read_package(path: Path) -> bytes:
 
 def receive_package(directory: Path, data: bytes) -> dict:
     """投递端与管理员上传使用相同协议。先完整校验，在目标目录写入临时文件后原子改名。"""
+    with pending_delivery(directory, data) as result:
+        return result
+
+
+@contextmanager
+def pending_delivery(directory: Path, data: bytes):
+    """暂存并校验月包。调用方正常退出后才让调度器看见新文件。"""
     snap = unpack_snapshot(data)
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("请先接入可信的月包目录，不支持符号链接")
@@ -112,9 +120,17 @@ def receive_package(directory: Path, data: bytes) -> dict:
     target = directory / name
     with _STAGE_LOCK:
         created = not target.exists() and not target.is_symlink()
+        result = {
+            "name": name,
+            "month": snap["month"],
+            "sha256": snap["sha256"],
+            "row_count": len(snap["rows"]),
+            "created": created,
+        }
         if not created:
             if read_package(target) != data:
                 raise ValueError("同名离线包内容不一致，已保留原文件")
+            yield result
         else:
             file = NamedTemporaryFile(dir=directory, suffix=".part", delete=False)
             temp = Path(file.name)
@@ -123,13 +139,7 @@ def receive_package(directory: Path, data: bytes) -> dict:
                     file.write(data)
                     file.flush()
                     os.fsync(file.fileno())
+                yield result
                 temp.replace(target)
             finally:
                 temp.unlink(missing_ok=True)
-    return {
-        "name": name,
-        "month": snap["month"],
-        "sha256": snap["sha256"],
-        "row_count": len(snap["rows"]),
-        "created": created,
-    }

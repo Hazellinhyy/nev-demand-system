@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 from ..collection.oweidata import CST, FIELDS, SITE
+from ..collection.sales_package import MAX_PACKAGE_BYTES, pending_delivery
 from ..core.config import get_db_file
 from ..core.database import db_conn
 from ..db.migrator import DEFAULT_BACKUP_ROOT, get_migration_status
@@ -38,9 +39,45 @@ from ..verification.audit import (
     verify_snapshot,
 )
 from . import market_service as market
+from . import sales_publication as publication
 from . import spec_service as sc
 from . import update_worker as uc
+from .auth_service import check_write_access
+from .offline_sales import inbox
 from .scheduler_service import get_schedule_summary
+
+
+def stage_sales_package(data: bytes, user: dict) -> dict:
+    if len(data) > MAX_PACKAGE_BYTES:
+        raise HTTPException(413, "单个离线包不能超过 8 MiB")
+    try:
+        directory = inbox()
+        with db_conn() as conn:
+            with pending_delivery(directory, data) as result:
+                # 文件解析和临时写入完成后才获取写锁，审核失败时月包不可被扫描。
+                conn.execute("BEGIN IMMEDIATE")
+                actor = check_write_access(conn, user)
+                record_audit_log(
+                    actor_id=actor["id"],
+                    actor_username=actor["username"],
+                    action="update_center.stage_package",
+                    target_type="sales_package",
+                    target_id=result["month"],
+                    result="staged" if result["created"] else "duplicate",
+                    detail=result["name"],
+                    conn=conn,
+                )
+            try:
+                conn.commit()
+            except sqlite3.Error:
+                if result["created"]:
+                    (directory / result["name"]).unlink(missing_ok=True)
+                raise
+        return result
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, "写入离线包失败，请检查目录权限与可用空间") from exc
 
 
 def get_update_center_summary() -> Dict[str, Any]:
@@ -48,9 +85,9 @@ def get_update_center_summary() -> Dict[str, Any]:
         jobs = list_recent_task_runs(c, limit=30)
         cfg = get_schedule_summary(c, jobs)
         items = list_snapshot_records(c, stats)
-        gate = uc.verdict(c)
+        gate = publication.verdict(c)
         params_summary = sc.summary(c)
-        next_cap = uc.next_month(c)
+        next_cap = publication.next_month(c)
         oct_snap, may_snap = get_verification_pair(c)
 
     specs_df = market.get_specs_df()
@@ -348,7 +385,7 @@ def verify_sales_snapshot(idx: int) -> dict:
 
 def history_csv(nev_only: bool = False) -> bytes:
     current = market.get_extended_sales()
-    rows = uc.published_rows()
+    rows = publication.published_rows()
     if not nev_only:
         return csv_data([FIELDS] + rows)
     keys = list(zip(current.month.dt.strftime("%Y-%m"), current["rank"]))

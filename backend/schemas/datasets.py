@@ -62,6 +62,7 @@ class DatasetsListResponse(BaseModel):
 
 
 class DatasetDetailResponse(BaseModel):
+    verified: bool
     id: int
     original_name: str
     source_type: str
@@ -110,3 +111,4 @@ class DatasetReviewResponse(BaseModel):
 
 class DatasetDeleteResponse(BaseModel):
     deleted: int
+    cleanup_pending: bool

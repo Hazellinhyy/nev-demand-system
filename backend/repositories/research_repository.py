@@ -12,7 +12,7 @@ def approved_books(categories: tuple[str, ...]) -> list[dict]:
         return [
             dict(row)
             for row in conn.execute(
-                """SELECT id,stored_name,original_name,sha256 FROM datasets
+                """SELECT id,stored_name,original_name,sha256,size_bytes FROM datasets
                WHERE source_type IN (?,?) AND status='已审核通过' ORDER BY id DESC""",
                 categories,
             )

@@ -165,7 +165,7 @@ def test_replay_recovers_after_publication_interrupt_and_restart(job, monkeypatc
         raise RuntimeError("刷新中断")
 
     with monkeypatch.context() as patch:
-        patch.setattr(worker, "reload_view", interrupted)
+        patch.setattr(offline.publication, "reload_view", interrupted)
         state, message = offline.publish_pending(job, "测试")
         assert state == "失败" and "已入库" in message
     assert market.get_versions()["extended"] == "2026-09"

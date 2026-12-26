@@ -157,7 +157,7 @@ def test_refresh_retry_without_media_does_not_reimport(media, monkeypatch, keep_
         raise RuntimeError("刷新中断")
 
     with monkeypatch.context() as patch:
-        patch.setattr(worker, "reload_view", fail)
+        patch.setattr(offline.publication, "reload_view", fail)
         (failed,), _ = tick()
         assert failed["state"] == "失败" and "已入库" in failed["message"]
     assert market.get_versions()["extended"] == "2026-09"

@@ -47,9 +47,8 @@ def ranked_rows(frame: pd.DataFrame, dim: str, unknown_brand: str) -> list[dict]
     keys = VEHICLE_KEYS if dim == "vehicle" else [dim]
     if dim == "vehicle":
         ambiguous = set(frame.loc[frame.ambiguous, "vehicle"])
-    monthly = (
-        frame.groupby(keys + ["month"], as_index=False).sales.sum().sort_values(keys + ["month"])
-    )
+    # 按身份和月份排序聚合，使每组的 last 对应最后一次观测。
+    monthly = frame.groupby(keys + ["month"], as_index=False, sort=True).sales.sum()
     grouped = monthly.groupby(keys, as_index=False).agg(
         sales=("sales", "sum"),
         months=("month", "nunique"),
@@ -63,20 +62,23 @@ def ranked_rows(frame: pd.DataFrame, dim: str, unknown_brand: str) -> list[dict]
             frame.assign(price=valid_prices(frame)).dropna(subset=["price"]).sort_values("month")
         )
         price_of = priced.groupby(keys).price.last().to_dict()
+    # 累计和最后观测仍使用全部月份，仅末月、环比与同比需要逐对象查表。
+    reference = monthly.month.max()
+    last = reference.year * 12 + reference.month
+    periods = monthly.month.dt.year * 12 + monthly.month.dt.month
+    needed = periods.isin([last, last - 1, last - 12])
     lookup = {
         (*key, int(month)): int(sales)
         for key, month, sales in zip(
-            monthly[keys].itertuples(index=False, name=None),
-            monthly.month.dt.year * 12 + monthly.month.dt.month,
-            monthly.sales,
+            monthly.loc[needed, keys].itertuples(index=False, name=None),
+            periods[needed],
+            monthly.sales[needed],
         )
     }
     total = int(frame.sales.sum())
     # groupby 默认按键排列，稳定排序使同销量时的先后顺序与详情页一致。
     # 先确定全榜名次，再按关键词筛选。未识别品牌是未归属销量的集合，不是品牌。
     grouped = grouped.sort_values("sales", ascending=False, kind="stable")
-    reference = monthly.month.max()
-    last = reference.year * 12 + reference.month
     reference_label = reference.strftime("%Y-%m")
     items = []
     rank = 0

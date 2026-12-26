@@ -113,7 +113,8 @@ def test_rank_is_independent_of_display_order(client, dim):
         **NEV,
     )
     page = {"page_size": len(frame)}
-    default = market_analysis._rank(frame, dim, **page)["items"]
+    records = market_analysis._rank(frame, dim)
+    default = market_analysis._page(records, dim, **page)["items"]
     by_rank = {item["rank"]: item for item in default}
     assert len(by_rank) == len(default)
     fields = set(market_analysis.RANK_SORTS)
@@ -121,7 +122,7 @@ def test_rank_is_independent_of_display_order(client, dim):
         fields.add("vehicles")
     for sort in sorted(fields):
         for order in ("asc", "desc"):
-            rows = market_analysis._rank(frame, dim, sort=sort, order=order, **page)["items"]
+            rows = market_analysis._page(records, dim, sort=sort, order=order, **page)["items"]
             assert {item["rank"]: item for item in rows} == by_rank
             values = [item[sort] for item in rows if item[sort] is not None]
             assert all(item[sort] is None for item in rows[len(values) :])
@@ -138,9 +139,13 @@ def test_zero_observation_is_distinct_from_no_record(client):
     sample = frame[frame.vehicle.isin(["Model Y", "星愿"])].copy()
     sample = sample[~(sample.vehicle.eq("星愿") & sample.month.eq("2026-10-01"))].copy()
     sample["sales"] = sample.month.eq("2026-09-01").astype(int)
-    result = market_analysis._rank(sample, "vehicle", sort="latest_sales", order="asc")
+    result = market_analysis._page(
+        market_analysis._rank(sample, "vehicle"), "vehicle", sort="latest_sales", order="asc"
+    )
     zero, missing = result["items"]
     assert zero["latest_sales"] == 0 and zero["mom"] == -100
     assert missing["latest_sales"] is None and missing["mom"] is None
-    reverse = market_analysis._rank(sample.iloc[::-1], "vehicle", sort="name", order="desc")
+    reverse = market_analysis._page(
+        market_analysis._rank(sample.iloc[::-1], "vehicle"), "vehicle", sort="name", order="desc"
+    )
     assert reverse["items"] == [missing, zero]

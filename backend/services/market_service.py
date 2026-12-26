@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from hashlib import sha256
 from typing import Optional
 
@@ -411,8 +412,11 @@ def get_overview(
 def vehicle_identity(rows: pd.DataFrame) -> tuple[set[str], pd.Series]:
     """与预测入口使用同一个身份约束，不允许不同编号、厂商或同月多行合并。"""
     duplicates = rows.loc[rows.duplicated(["vehicle", "month"]), "vehicle"]
-    makers = rows.maker.map(key).groupby(rows.vehicle).nunique()
-    code = rows.vehicle_id.map(vehicle_code)
+    # 一次查询内，跨月重复的厂商名和编号只做一次正则标准化。不同类型的原值独立处理。
+    maker_key = lru_cache(maxsize=512, typed=True)(key)
+    code_key = lru_cache(maxsize=4096, typed=True)(vehicle_code)
+    makers = rows.maker.map(maker_key).groupby(rows.vehicle).nunique()
+    code = rows.vehicle_id.map(code_key)
     counts = code.replace("", None).groupby(rows.vehicle).nunique()
     names = set(duplicates) | set(makers[makers > 1].index) | set(counts[counts > 1].index)
     # 有歧义的名称按实际编号分列，空号单列，不推测归属。原本唯一且部分月份缺号的序列不拆分。

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
+from backend.domain.market_metrics import VEHICLE_KEYS
 from backend.services import market_analysis as analysis
 from backend.services import market_service as market
 
@@ -53,3 +54,28 @@ def test_concurrent_reads_do_not_recompute_or_hide_same_month_revision(monkeypat
         assert revised["kpis"]["total_sales"] == values[0]["kpis"]["total_sales"] + 1
         assert revised["meta"]["version_digest"] != values[0]["meta"]["version_digest"]
         assert scan.call_count == 2
+
+
+def test_sparse_comparisons_follow_calendar_and_retain_last_observation():
+    # 用真实销量倒序输入，逐一核对跨年、同比、停销与同名车型。对照值直接取相应自然月。
+    snapshot = market.BASELINE
+    frame = market.scoped_rows(snapshot=snapshot, identify=True, **NEV).iloc[::-1]
+    reference = frame.month.max()
+    months = frame.month.dt.year * 12 + frame.month.dt.month
+    end = reference.year * 12 + reference.month
+    monthly = frame.groupby([*VEHICLE_KEYS, months]).sales.sum()
+    records = analysis._rank(frame, "vehicle")
+    assert sum(row["sales"] for row in records) == int(frame.sales.sum())
+    assert any(row["last_observation"] < row["latest_month"] for row in records)
+    for row in records:
+        identity = row["name"], row["maker"], row["energy_type"], row["vehicle_id"] or ""
+        current = monthly.get((*identity, end))
+        assert row["latest_sales"] == current
+        for field, offset in (("mom", 1), ("yoy", 12)):
+            prior = monthly.get((*identity, end - offset))
+            if current is None or not prior:
+                assert row[field] is None
+            else:
+                assert row[field] == round(100 * int(current - prior) / int(prior), 2)
+        year, month = map(int, row["last_observation"].split("-"))
+        assert row["last_observed_sales"] == monthly[(*identity, year * 12 + month)]

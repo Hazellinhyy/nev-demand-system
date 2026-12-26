@@ -112,27 +112,10 @@ class MarketSummary:
     ranks: dict[str, list[dict]]
 
 
-def _rank(
-    d: pd.DataFrame,
-    dim: str,
-    *,
-    q: str = "",
-    sort: str = "sales",
-    order: str = "desc",
-    page: int = 1,
-    page_size: int = 10,
-) -> dict:
-    """车型按名称、厂商、能源依据和编号分列；同名车系不合并为一条序列。"""
-    frame = with_brands(d) if dim == "brand" else d
-    return _page(
-        ranked_rows(frame, dim, UNKNOWN_BRAND),
-        dim,
-        q=q,
-        sort=sort,
-        order=order,
-        page=page,
-        page_size=page_size,
-    )
+def _rank(frame: pd.DataFrame, dim: str) -> list[dict]:
+    if dim == "brand" and not frame.empty:
+        frame = with_brands(frame)
+    return ranked_rows(frame, dim, UNKNOWN_BRAND)
 
 
 def _page(
@@ -209,7 +192,7 @@ def _summarize(snapshot: MarketSnapshot, filters: MarketScope) -> MarketSummary:
         .sort_values("sales", ascending=False)
     )
     energy_total = int(energy.sales.sum())
-    ranks = {dim: ranked_rows(d, dim, UNKNOWN_BRAND) for dim in ("vehicle", "maker")}
+    ranks = {dim: _rank(d, dim) for dim in ("vehicle", "maker")}
     result = {
         "scope": scope,
         "kpis": {
@@ -303,7 +286,7 @@ def _ranking_source(snapshot: MarketSnapshot, filters: MarketScope, dim: str):
         frame = scoped_rows(**args, snapshot=snapshot, identify=bool(filters.vehicle))
         meta = _meta(snapshot, filters.energy_type)
         meta["definitions"]["brand"] = BRAND_DEFINITION
-        records = ranked_rows(with_brands(frame) if not frame.empty else frame, dim, UNKNOWN_BRAND)
+        records = _rank(frame, dim)
         return _scope(frame, args), meta, int(frame.sales.sum()), records
     result = _reader(snapshot)(filters)
     data = result.overview

@@ -318,7 +318,7 @@ def get_recommendation(vehicle: str, horizon: int = 6, energy_type: str | None =
         raise HTTPException(422, "预测周期请选择 1、3、6 或 12 个月。")
     snapshot = current_snapshot()
     vehicle = vehicle.strip()
-    rows, history, scope, _ = capture_history(vehicle, energy_type, snapshot)
+    rows, history, scope, observations = capture_history(vehicle, energy_type, snapshot)
     series = tuple(map(float, history))
     labels = history.index.strftime("%Y-%m").tolist()
     origins = {h: _origins(len(series), h) for h in HORIZONS}
@@ -349,9 +349,9 @@ def get_recommendation(vehicle: str, horizon: int = 6, energy_type: str | None =
     for period in periods:
         period["holdout"] = _holdout(series, labels, period["horizon"], snapshot.version_digest)
     return {
-        "vehicle": vehicle,
-        "maker": str(rows.iloc[-1].maker),
-        "energy_type": energy_type or str(rows.iloc[-1].energy_type),
+        "vehicle": str(rows.iloc[0].vehicle),
+        "maker": observations[-1]["厂商"],
+        "energy_type": energy_type or "全部能源类型",
         "horizon": horizon,
         "history_months": len(series),
         **scope,

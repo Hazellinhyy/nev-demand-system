@@ -28,11 +28,19 @@ def _new_password(password: str) -> tuple[str, str]:
     return password_hash(password, salt), salt
 
 
-def _check_admin(conn: sqlite3.Connection, actor: dict) -> sqlite3.Row:
+def check_write_access(
+    conn: sqlite3.Connection, actor: dict, *, roles: tuple[str, ...] = ("admin",)
+) -> sqlite3.Row:
     # 授权与写入之间可能有其他管理员调整账号，以取得写锁后的实际状态为准。
     row = users.get_user_by_id(conn, actor["id"])
-    if not row or not row["is_active"] or row["must_change_password"] or row["role"] != "admin":
-        raise HTTPException(403, "管理员权限已变更，请刷新页面")
+    if (
+        not row
+        or not row["is_active"]
+        or row["must_change_password"]
+        or row["role"] not in roles
+        or row["role"] != actor.get("role")
+    ):
+        raise HTTPException(403, "账号权限已变更，请刷新页面后重新操作")
     return row
 
 
@@ -62,7 +70,7 @@ def _create_account(
         conn.execute("BEGIN IMMEDIATE")
         if initialize and users.count_enabled_admins(conn):
             raise HTTPException(409, "已有启用管理员，无需再次初始化")
-        actor = _check_admin(conn, admin) if admin else None
+        actor = check_write_access(conn, admin) if admin else None
         if users.get_user_by_username(conn, username):
             raise HTTPException(409, "用户名已存在")
         uid = users.create_user(
@@ -161,7 +169,7 @@ def get_admin_users_list(**filters) -> dict:
 def update_user_account(user_id: int, payload: UpdateUser, current_admin: dict) -> dict:
     with db_conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        actor = _check_admin(conn, current_admin)
+        actor = check_write_access(conn, current_admin)
         target = users.get_user_by_id(conn, user_id)
         if not target:
             raise HTTPException(404, "用户不存在")

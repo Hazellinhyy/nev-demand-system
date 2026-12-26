@@ -120,7 +120,8 @@ def test_offline_failure_reaches_quality_and_version_history(client, register_lo
     assert market_service.EXTENDED.version_digest == before
 
 
-def test_schedule_and_audit_are_atomic(monkeypatch):
+def test_schedule_and_audit_are_atomic(monkeypatch, register_login):
+    actor, _ = register_login(admin=True)
     with db_conn() as c:
         before = task_repository.get_scheduler_config(c)
 
@@ -131,7 +132,7 @@ def test_schedule_and_audit_are_atomic(monkeypatch):
     with pytest.raises(RuntimeError, match="审计写入中断"):
         scheduler_service.update_schedule(
             {"enabled": True, "hours": 48, "update_mode": "offline"},
-            {"id": 1, "username": "test"},
+            actor,
         )
     with db_conn() as c:
         assert task_repository.get_scheduler_config(c) == before

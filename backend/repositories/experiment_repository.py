@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sqlite3
 from typing import Dict, Optional
 
@@ -54,29 +55,70 @@ def snapshot_digest(snapshot: dict) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+def _finite_number(text: str) -> float:
+    # Python 的 JSON 解析器默认接受 NaN、Infinity，合法指数也可能溢出为无穷。
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError
+    return value
+
+
+def load_archive(item: dict) -> tuple[dict, dict, dict]:
+    """在线读取和备份采用同一快照类型映射，旧版无独立摘要的记录只解析。"""
+    result, config, metrics = (
+        json.loads(item.get(key) or "{}", parse_constant=_finite_number, parse_float=_finite_number)
+        for key in ("result_json", "config_json", "metrics_json")
+    )
+    if not all(isinstance(obj, dict) for obj in (result, config, metrics)):
+        raise ValueError
+    # 无独立摘要的旧记录可以缺列，但已有字段必须能安全生成列表和报告。
+    if not isinstance(config.get("kind", "compare"), str):
+        raise ValueError
+    for name in ("single", "comparison", "research"):
+        if result.get(name) is not None and not isinstance(result[name], dict):
+            raise ValueError
+    single = result.get("single") or {}
+    for key in ("history_labels", "history_values", "forecast_labels", "forecast_values"):
+        if key in single and not isinstance(single[key], list):
+            raise ValueError
+    if not isinstance((result.get("research") or {}).get("inputs", {}), dict):
+        raise ValueError
+    embedded = result.get("config")
+    if config.get("snapshot_schema") or (
+        isinstance(embedded, dict) and embedded.get("snapshot_schema")
+    ):
+        key = {
+            "compare": "comparison",
+            "single": "single",
+            "rolling": "research",
+            "battery": "research",
+        }.get(config.get("kind"))
+        source = result.get(key)
+        # 部分早期配置没有冗余索引字段，只核对快照中实际记录的项目。
+        columns = (
+            "vehicle",
+            "energy_type",
+            "algorithm",
+            "horizon",
+            "data_version",
+            "spec_revision",
+        )
+        if (
+            not isinstance(source, dict)
+            or snapshot_digest(source) != config.get("snapshot_digest")
+            or embedded != config
+            or result.get("metrics") != metrics
+            or any(item[k] != config[k] for k in columns if k in item and k in config)
+        ):
+            raise ValueError
+    return result, config, metrics
+
+
 def _read_run(row: sqlite3.Row, compact: bool = False) -> dict:
     item = dict(row)
     try:
-        result, config, metrics = (
-            json.loads(item[key] or "{}") for key in ("result_json", "config_json", "metrics_json")
-        )
-        if not all(isinstance(obj, dict) for obj in (result, config, metrics)):
-            raise ValueError
-        embedded = result.get("config") or {}
-        if config.get("snapshot_schema") or (
-            isinstance(embedded, dict) and embedded.get("snapshot_schema")
-        ):
-            source = result.get(
-                {"compare": "comparison", "single": "single"}.get(config.get("kind"), "research")
-            )
-            if (
-                not isinstance(source, dict)
-                or snapshot_digest(source) != config.get("snapshot_digest")
-                or embedded != config
-                or result.get("metrics") != metrics
-            ):
-                raise ValueError
-    except ValueError:
+        result, config, metrics = load_archive(item)
+    except (TypeError, ValueError, RecursionError):
         # 保留编号和发布状态以便管理员撤回，列表不返回受损快照或错误指标。
         item.update(integrity_error=True)
         result, config, metrics, compact = {}, {}, {}, True
@@ -175,12 +217,15 @@ def search_experiment_runs(
             args.append(value)
     if version:
         clauses.append(
-            "(json_extract(f.config_json,'$.version_key')=? OR "
-            "coalesce(f.data_version,json_extract(f.result_json,'$.version'))=?)"
+            "((CASE WHEN json_valid(f.config_json) THEN json_extract(f.config_json,'$.version_key') END)=? OR "
+            "coalesce(f.data_version,CASE WHEN json_valid(f.result_json) THEN json_extract(f.result_json,'$.version') END)=?)"
         )
         args.extend([version, version])
     if kind:
-        clauses.append("coalesce(json_extract(f.config_json,'$.kind'),'compare')=?")
+        clauses.append(
+            "CASE WHEN json_valid(f.config_json) THEN coalesce(json_extract(f.config_json,'$.kind'),'compare') "
+            "WHEN coalesce(f.config_json,'')='' THEN 'compare' END=?"
+        )
         args.append(kind)
     for operator, day in ((">=", date_from), ("<=", date_to)):
         if day:

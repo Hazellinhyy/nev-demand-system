@@ -327,6 +327,8 @@ def get_versions() -> dict:
     return {
         "baseline": BASELINE.cutoff.strftime("%Y-%m") if not BASELINE.sales.empty else None,
         "extended": extended.cutoff.strftime("%Y-%m") if not extended.sales.empty else None,
+        "baseline_digest": BASELINE.version_digest,
+        "extended_digest": extended.version_digest,
         "baseline_specs": len(SPECS),
         "approved_specs": extended.approved_specs,
         "spec_revision": extended.spec_revision,
@@ -344,13 +346,16 @@ def get_health() -> dict:
 
 
 def get_filters() -> dict:
-    sales_df = view()
+    snapshot = current_snapshot()
+    sales_df = snapshot.sales
     energies = sorted(
         x for x in sales_df.energy_type.dropna().unique().tolist() if x and x != "未匹配"
     )
     makers = sorted(sales_df.maker.dropna().unique().tolist())
     months = sorted(sales_df.month.dropna().unique())
     return {
+        "version_key": snapshot.version_key,
+        "version_digest": snapshot.version_digest,
         "energy_types": ["新能源汽车", "全部能源类型"]
         + energies
         + (["未匹配"] if sales_df.energy_type.eq("未匹配").any() else []),
@@ -491,6 +496,28 @@ def _month(value: Optional[str], label: str) -> Optional[pd.Timestamp]:
         raise HTTPException(400, f"{label}格式应为 YYYY-MM") from None
 
 
+def _market_vehicle(name: str, sales: pd.DataFrame) -> str:
+    """候选检索允许大小写和空格差异，应用筛选只接受唯一完整名称。"""
+    resolved = query_name(name.strip(), sales)
+    if sales.vehicle.eq(resolved).any():
+        return resolved
+    name_key = key(resolved)
+    matches = [v for v in sales.vehicle.unique() if key(v) == name_key]
+    if not matches and is_using_teacher():
+        matches = list({v for old, v in OLD_NAMES.items() if key(old) == name_key})
+    # 用全版本核对唯一性，不能借助缩短查询区间默选一个相近的车系。
+    if len(matches) > 1:
+        raise HTTPException(409, "存在多个拼写相近的车系，请从候选列表选择准确名称。")
+    return matches[0] if matches else resolved
+
+
+def matching_aliases(keyword: str) -> set[str]:
+    """候选检索与排行搜索共用已核验的历史别名。"""
+    if not keyword or not is_using_teacher():
+        return set()
+    return {v for old, v in OLD_NAMES.items() if keyword in key(old)}
+
+
 def scoped_rows(
     start: Optional[str] = None,
     end: Optional[str] = None,
@@ -514,7 +541,7 @@ def scoped_rows(
     if maker:
         d = d[d.maker.eq(maker)]
     if vehicle:
-        d = d[d.vehicle.eq(query_name(vehicle, snapshot.sales))]
+        d = d[d.vehicle.eq(_market_vehicle(vehicle, snapshot.sales))]
     if identify:
         # 预测入口只接收能源类型与名称。缩短月份、限定厂商不能消除全历史中的同名冲突。
         if d is not history:
@@ -545,14 +572,12 @@ def get_vehicles(
         latest_month=("month", "max"),
         latest_sales=("sales", "last"),
     )
-    using_teacher = is_using_teacher()
-    if q:
+    keyword = key(q)
+    if keyword:
         g = g[
-            g.vehicle.str.contains(re.escape(q), case=False, na=False)
-            | g.vehicle.isin(
-                [v for k, v in OLD_NAMES.items() if using_teacher and q.casefold() in k.casefold()]
-            )
-            | g.maker.str.contains(re.escape(q), case=False, na=False)
+            g.vehicle.map(key).str.contains(keyword, regex=False)
+            | g.vehicle.isin(matching_aliases(keyword))
+            | g.maker.map(key).str.contains(keyword, regex=False)
         ]
     g = g.sort_values("total_sales", ascending=False).head(limit)
     return {
@@ -577,7 +602,7 @@ def get_energy_distribution() -> dict:
     d = sales_df.groupby("energy_type", as_index=False).agg(
         sales=("sales", "sum"), vehicles=("vehicle", "nunique")
     )
-    d = d.sort_values("sales", ascending=False).head(12)
+    d = d.sort_values("sales", ascending=False, kind="stable")
     return {
         "labels": d.energy_type.tolist(),
         "sales": [int(x) for x in d.sales],

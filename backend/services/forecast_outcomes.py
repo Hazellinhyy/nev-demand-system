@@ -5,7 +5,14 @@ from fastapi import HTTPException
 
 from ..domain.forecasting import _metrics
 from .experiment_service import experiment_detail
-from .market_service import current_snapshot, filtered_sales, month_text, vehicle_identity
+from .market_service import (
+    BASELINE,
+    current_snapshot,
+    filtered_sales,
+    month_text,
+    query_name,
+    vehicle_identity,
+)
 
 
 def get_outcomes(run_id: int, user: dict) -> dict:
@@ -24,7 +31,12 @@ def get_outcomes(run_id: int, user: dict) -> dict:
     cutoff = snap.cutoff.strftime("%Y-%m")
     labels = original["forecast_labels"]
     rows = filtered_sales(scope, snap)
-    rows = rows.loc[rows.vehicle.eq(original["vehicle"]) & rows.maker.eq(maker)]
+    # 旧报告可能保留基准版查询时的历史名称。只在原始基准版解析，
+    # 防止后续新车采用该名称时把新车销量归到旧报告。
+    name = original["vehicle"]
+    if original.get("version_key") == "baseline":
+        name = query_name(name, BASELINE.sales)
+    rows = rows.loc[rows.vehicle.eq(name) & rows.maker.eq(maker)]
     periods = rows.month.dt.strftime("%Y-%m")
     rows = rows.loc[periods.isin(original["history_labels"] + labels)]
     ambiguous, _ = vehicle_identity(rows)

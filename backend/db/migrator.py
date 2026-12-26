@@ -287,26 +287,16 @@ def _verify_archived_inputs(conn: sqlite3.Connection, counts: dict) -> None:
         conn, "forecast_runs"
     ):
         return
-    from ..repositories.experiment_repository import snapshot_digest
+    from ..repositories.experiment_repository import load_archive
 
-    for rid, config, result, metrics in conn.execute(
-        "SELECT id,config_json,result_json,metrics_json FROM forecast_runs"
-    ):
-        metadata = json.loads(config or "{}")
-        record = json.loads(result or "{}")
-        embedded = record.get("config") if isinstance(record, dict) else None
-        # 仅复核有独立摘要的完整快照。旧版摘要记录保持原样。
-        if not any(
-            isinstance(m, dict) and m.get("snapshot_schema") == 1 for m in (metadata, embedded)
-        ):
-            continue
-        if metadata != embedded or record.get("metrics") != json.loads(metrics or "{}"):
-            raise ValueError(f"实验快照 #{rid} 配置、指标或摘要不匹配")
-        snapshot = record.get("comparison" if metadata.get("kind") == "compare" else "research")
-        if not isinstance(snapshot, dict) or snapshot_digest(snapshot) != metadata.get(
-            "snapshot_digest"
-        ):
-            raise ValueError(f"实验快照 #{rid} 摘要不匹配")
+    cursor = conn.execute("SELECT * FROM forecast_runs")
+    columns = [field[0] for field in cursor.description]
+    for row in cursor:
+        item = dict(zip(columns, row, strict=True))
+        try:
+            load_archive(item)
+        except (ValueError, TypeError, RecursionError) as exc:
+            raise ValueError(f"实验快照 #{item['id']} 配置、指标或摘要不匹配") from exc
 
 
 def verify_research_files(folder: Path, inventory: Optional[list[dict]] = None) -> None:

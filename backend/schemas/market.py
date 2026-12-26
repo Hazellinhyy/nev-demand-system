@@ -6,6 +6,8 @@ from pydantic import BaseModel
 
 
 class VersionsResponse(BaseModel):
+    baseline_digest: str
+    extended_digest: str
     baseline: str | None
     extended: str | None
     baseline_specs: int
@@ -21,6 +23,8 @@ class HealthResponse(BaseModel):
 
 
 class FiltersResponse(BaseModel):
+    version_key: Literal["baseline", "extended"]
+    version_digest: str
     energy_types: list[str]
     makers: list[str]
     months: list[str]

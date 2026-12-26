@@ -83,6 +83,8 @@ class SystemStatusResponse(BaseModel):
 
 
 class ScheduleUpdateResponse(BaseModel):
+    schedule_version: int
+    update_mode: Literal["auto", "offline", "online"]
     enabled: bool
     hours: int
     next_run_iso: Optional[str] = None

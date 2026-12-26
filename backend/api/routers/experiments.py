@@ -15,6 +15,7 @@ from ...services.algorithm_catalog import algorithm_catalog
 from ...services.experiment_service import (
     experiment_detail,
     list_experiment_runs,
+    report_for_user,
     rerun_experiment,
     run_compare_models,
     save_experiment_run,
@@ -85,7 +86,7 @@ def forecast_outcomes(run_id: int, user=Depends(require_analyst)):
 
 @router.get("/api/forecast-runs/{run_id}")
 def forecast_run_detail(run_id: int, user=Depends(current_user)):
-    return experiment_detail(run_id, user)
+    return report_for_user(experiment_detail(run_id, user), user)
 
 
 @router.post("/api/forecast-runs/{run_id}/rerun", response_model=SaveForecastRunResponse)

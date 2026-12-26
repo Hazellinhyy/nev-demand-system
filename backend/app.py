@@ -15,6 +15,7 @@ from starlette.responses import Response
 
 from .api.routers import ROUTERS
 from .core import config
+from .core.database import is_database_busy
 from .core.version_context import version_scope_middleware
 from .core.web_build import require_web_build, web_build_issue
 from .services import scheduler_service
@@ -27,21 +28,41 @@ _request_log = logging.getLogger("nev.requests")
 
 async def _request_id(request: Request, call_next: RequestResponseEndpoint) -> Response:
     request.state.request_id = rid = uuid4().hex
+    failure = ""
     try:
         response = await call_next(request)
-    except Exception:
-        # 保持 Starlette 的默认 500 响应，避免异常文本或堆栈中的输入写入日志。
-        response = PlainTextResponse("Internal Server Error", status_code=500)
+    except Exception as exc:
+        # 仅关联程序里的调用位置，禁止写入异常正文、请求数据、文件路径或栈变量。
+        location = ""
+        frame = exc.__traceback__
+        while frame:
+            module = frame.tb_frame.f_globals.get("__name__", "")
+            if module.startswith("backend."):
+                location = f" at={module}:{frame.tb_lineno}"
+            frame = frame.tb_next
+        failure = f" error={type(exc).__name__}{location}"
+        if is_database_busy(exc):
+            response = JSONResponse(
+                {"detail": "数据库繁忙，请稍后刷新确认操作结果，再决定是否重试。"},
+                status_code=503,
+                headers={"Retry-After": "3"},
+            )
+        else:
+            response = PlainTextResponse("Internal Server Error", status_code=500)
     response.headers["X-Request-ID"] = rid
+    if request.url.path.startswith("/api/"):
+        # 业务 API 可能按会话和数据快照变化，浏览器不得复用注销前的响应。
+        response.headers["Cache-Control"] = "private, no-store"
     if response.status_code >= 400:
         # 只取已注册的模板。未匹配的地址和静态资源名也可能带有敏感信息。
         route = getattr(request.scope.get("route"), "path", "<unmatched>")
         _request_log.log(
             logging.ERROR if response.status_code >= 500 else logging.WARNING,
-            "request_id=%s status=%d route=%s",
+            "request_id=%s status=%d route=%s%s",
             rid,
             response.status_code,
             route,
+            failure,
         )
     return response
 

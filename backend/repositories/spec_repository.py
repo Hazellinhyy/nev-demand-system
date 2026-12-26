@@ -98,7 +98,7 @@ def save_spec(conn: Connection, code: str, sid: str, identity: str, record: str,
 
 def latest_page(conn: Connection, sid: str) -> Row | None:
     return conn.execute(
-        "SELECT ts,fingerprint FROM ah_pages WHERE sid=? ORDER BY id DESC LIMIT 1",
+        "SELECT ts,fingerprint,status FROM ah_pages WHERE sid=? ORDER BY id DESC LIMIT 1",
         (sid,),
     ).fetchone()
 

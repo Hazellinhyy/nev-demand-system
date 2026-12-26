@@ -30,6 +30,7 @@ from ..schemas.experiments import CompareModelsResponse
 from ..schemas.forecast import ForecastResponse, SingleReportRequest
 from ..verification.audit import BASEHASH
 from .algorithm_catalog import library_versions
+from .auth_service import check_write_access
 from .forecast_service import capture_history, estimate, get_forecast
 from .market_service import current_snapshot, month_text
 
@@ -65,9 +66,13 @@ def _comparison_fields(value: dict) -> dict:
     )
 
 
-def _capture_inputs(vehicle: str, horizon: int, energy_type: Optional[str]) -> dict:
+def _capture_inputs(
+    vehicle: str, horizon: int, energy_type: Optional[str], version_digest: str | None = None
+) -> dict:
     snapshot = current_snapshot()
-    _, series, scope, observations = capture_history(vehicle, energy_type, snapshot)
+    if version_digest is not None and version_digest != snapshot.version_digest:
+        raise HTTPException(409, "市场版本已变化，请刷新车型数据后重新比较或导出。")
+    rows, series, scope, observations = capture_history(vehicle, energy_type, snapshot)
     size = len(series)
     test_size = min(12, max(3, size // 5))
     history = month_text(pd.Series(series.index))
@@ -78,7 +83,7 @@ def _capture_inputs(vehicle: str, horizon: int, energy_type: Optional[str]) -> d
         **snapshot.metadata(),
         "added_months": [month for month in history if month in snapshot.added_months],
         "energy_type": energy_type,
-        "vehicle": vehicle,
+        "vehicle": str(rows.iloc[0].vehicle),
         "horizon": horizon,
         "test_months": test_size,
         "train_months": size - test_size,
@@ -179,8 +184,9 @@ def run_compare_models(
     energy_type: Optional[str] = None,
     *,
     user: Optional[dict] = None,
+    version_digest: str | None = None,
 ) -> dict:
-    result = _evaluate(_capture_inputs(vehicle, horizon, energy_type))
+    result = _evaluate(_capture_inputs(vehicle, horizon, energy_type, version_digest))
     if isinstance(user, dict):
         result["snapshot_token"] = _token(user["id"], _comparison_fields(result))
     return result
@@ -200,6 +206,9 @@ def _store(user: dict, config: dict, metrics: dict, payload: dict) -> int:
         **{k: config[k] for k in ("vehicle", "energy_type", "algorithm", "horizon")},
     }
     with db_conn() as conn:
+        # 训练或重跑可能耗时较长。写锁内核实权限，防止撤权后保存或复制其他人的实验。
+        conn.execute("BEGIN IMMEDIATE")
+        check_write_access(conn, user, roles=("admin", "analyst"))
         rid = insert_experiment_run(
             user_id=user["id"],
             vehicle=config["vehicle"],
@@ -475,6 +484,52 @@ def save_research_snapshot(
     return _store(user, config, research.get("metrics") or {}, {"research": research})
 
 
+# 报告正文与业务结果。新增加的输入、复现参数等字段需经确认后才可对普通用户返回。
+_REPORT_FIELDS = frozenset(
+    """
+    kind title parent_id vehicle maker energy_type algorithm horizon version version_key data_version
+    as_of mode stale date_note series_note last_observation executed_at executed_by created_at
+    train_start train_end test_start test_end history_months train_months test_months months
+    history_labels history_values observations forecast_labels forecast_values metrics protocol
+    model selected_model conclusion source_note selection_note note
+    results models best_by_rmse best_model extrapolation_enabled
+    details scores series later reference events checks vehicles
+    """.split()
+)
+
+
+def report_for_user(item: dict, user: dict) -> dict:
+    """只过滤 HTTP 响应。保留兼容字段，避免序列化副本绕过正文的可见范围。"""
+    if user["role"] in {"admin", "analyst"}:
+        return item
+
+    def business_fields(section: dict) -> dict:
+        fields = {key: value for key, value in section.items() if key in _REPORT_FIELDS}
+        if isinstance(fields.get("vehicles"), list):
+            fields["vehicles"] = [
+                {
+                    key: row[key]
+                    for key in ("vehicle", "month", "sales", "low", "high", "configs")
+                    if key in row
+                }
+                for row in fields["vehicles"]
+                if isinstance(row, dict)
+            ]
+        return fields
+
+    public = {**item, "config": business_fields(item["config"]), "can_rerun": False}
+    public.pop("spec_revision", None)
+    if "result" in item:
+        result = item["result"]
+        public["result"] = {**business_fields(result), "config": public["config"]}
+        for name in ("single", "comparison", "research"):
+            if isinstance(result.get(name), dict):
+                public["result"][name] = business_fields(result[name])
+        for key in ("config", "metrics", "result"):
+            public[key + "_json"] = json.dumps(public[key], ensure_ascii=False)
+    return public
+
+
 def list_experiment_runs(user: dict, **filters) -> dict:
     if (
         filters.get("date_from")
@@ -482,7 +537,9 @@ def list_experiment_runs(user: dict, **filters) -> dict:
         and filters["date_from"] > filters["date_to"]
     ):
         raise HTTPException(400, "开始日期不能晚于结束日期")
-    return search_experiment_runs(user, **filters)
+    page = search_experiment_runs(user, **filters)
+    page["items"] = [report_for_user(item, user) for item in page["items"]]
+    return page
 
 
 def experiment_detail(run_id: int, user: dict) -> dict:
@@ -545,14 +602,14 @@ def rerun_experiment(run_id: int, user: dict) -> dict:
     return {"id": rid, "saved": True}
 
 
-def set_experiment_run_publish_state(
-    run_id: int, payload: dict, user: Optional[dict] = None
-) -> dict:
+def set_experiment_run_publish_state(run_id: int, payload: dict, user: dict) -> dict:
     published = payload.get("published", True)
     if not isinstance(published, bool):
         raise HTTPException(400, "请选择发布或撤回报告")
     status = "published" if published else "private"
     with db_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        user = check_write_access(conn, user)
         row = get_experiment_run_by_id(run_id, conn)
         if not row:
             raise HTTPException(404, "实验记录不存在")
@@ -560,8 +617,8 @@ def set_experiment_run_publish_state(
             raise HTTPException(409, "实验快照校验失败，不可发布")
         update_experiment_run_status(run_id, status, conn)
         record_audit_log(
-            actor_id=user["id"] if user else None,
-            actor_username=user["username"] if user else "admin",
+            actor_id=user["id"],
+            actor_username=user["username"],
             action="experiment.publish" if published else "experiment.unpublish",
             target_type="forecast_run",
             target_id=str(run_id),

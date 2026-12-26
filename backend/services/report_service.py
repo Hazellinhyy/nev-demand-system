@@ -540,8 +540,9 @@ def build_experiment_excel_response(
     vehicle: str,
     horizon: int = 6,
     energy_type: Optional[str] = None,
+    version_digest: str | None = None,
 ) -> StreamingResponse:
-    comp = run_compare_models(vehicle, horizon, energy_type)
+    comp = run_compare_models(vehicle, horizon, energy_type, version_digest=version_digest)
     book = Workbook()
     book.remove(book.active)
     _comparison_sheets(book, comp)
@@ -554,8 +555,9 @@ def build_experiment_markdown_response(
     vehicle: str,
     horizon: int = 6,
     energy_type: Optional[str] = None,
+    version_digest: str | None = None,
 ) -> StreamingResponse:
-    comp = run_compare_models(vehicle, horizon, energy_type)
+    comp = run_compare_models(vehicle, horizon, energy_type, version_digest=version_digest)
     lines = ["# 新能源汽车市场需求预测实验报告", "", *_comparison_lines(comp)]
     lines.append("")
     _append_reproduction(lines, comp)

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta
@@ -11,7 +12,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from ..collection.oweidata import CST, TARGETS, collect, digest, now
-from ..core.database import db_conn
+from ..core.database import db_conn, is_database_busy
 from ..db.migrator import run_migrations
 from ..domain.history_clean import baseline, check_unique, clean_month
 from ..domain.may_reconcile import boundary_duplicates, same_allocation
@@ -215,19 +216,39 @@ def reload_view():
         )
 
 
+def _refresh_committed_sales():
+    """提交成功后刷新失败时保留已入库的事实，不能声称本次销量未写入。"""
+    try:
+        reload_view()
+    except Exception as exc:
+        logging.exception("销量已提交，刷新市场版本失败")
+        raise RuntimeError("销量已入库，市场版本刷新失败。请重试本任务或重启服务。") from exc
+
+
 def sales_job(idx, kind, actor):
     state = "失败"
     message = "任务未完成"
+    restored = ""
+    new_count = 0
+    month = ""
     try:
         with db_conn() as c:
             task = get_task_run_by_id(c, idx)
             months = list(TARGETS) if kind == "verify" else [next_month(c)]
+            # 下一月取自 SQLite。上次提交后若前台刷新中断，即使本次已到截止月
+            # 或来源仍是空榜，也必须先将已入库的月份重新发布到市场视图。
+            stale = (
+                kind == "next"
+                and market.is_using_teacher()
+                and snapshots.published_months(c)
+                != dict(market.EXTENDED.published_snapshots).keys()
+            )
+        if stale:
+            _refresh_committed_sales()
+            restored = "已从入库快照恢复最新发布版本。"
         cutoff = task["context"].get("sales_cutoff", datetime.now(CST).strftime("%Y-%m"))
         if months[0] >= cutoff:
-            state = "已是最新"
-            message = "已覆盖所有结束的月份，本月尚未结束。"
-            return state, message
-        new_count = 0
+            return "已是最新", restored + "已覆盖所有结束的月份，本月尚未结束。"
         ids = {}
         for month in months:
 
@@ -259,22 +280,22 @@ def sales_job(idx, kind, actor):
                     current = snapshots.snapshot_record(c, ids[month])
                     if not current or current["state"] != "已入库":
                         reason = current["note"] if current else "缺少当前快照"
-                        return "异常隔离", f"{month} 未入库，{reason}"
+                        note = f"{month} 未入库，{reason}"
+                        if new_count:
+                            return "部分失败", restored + f"已自动入库 {new_count} 条。" + note
+                        return "异常隔离", restored + note
             if kind != "verify" and s.get("complete"):
-                reload_view()
+                _refresh_committed_sales()
             if not s["complete"]:
                 if s.get("unpublished"):
                     state = "暂无数据"
                     message = (
                         f"已自动入库 {new_count} 条。" if new_count else ""
                     ) + f"{month} 该月暂无数据，保留上次有效记录，稍后可再检查。"
-                    return state, message
-                raise ValueError(
-                    (f"已自动入库 {new_count} 条。" if new_count else "")
-                    + f"{month} 查询失败，未确认是否有新数据。{s['error']}"
-                )
-            new_count += len(s["rows"])
+                    return state, restored + message
+                raise ValueError(f"查询失败，未确认是否有新数据。{s['error']}")
             if kind == "next":
+                new_count += len(s["rows"])
                 with db_conn() as c:
                     following = next_month(c)
                 if following < cutoff and following > month:
@@ -297,8 +318,27 @@ def sales_job(idx, kind, actor):
                 state = "已入库"
                 message = f"已自动校验并入库 {len(months)} 个月共 {new_count} 条新记录。"
     except Exception as e:
-        message = str(e)[:400]
-    return state, message
+        state = "部分失败" if new_count else "失败"
+        progress = f"已自动入库 {new_count} 条。" if new_count else ""
+        message = progress + (f"{month} " if month else "") + str(e)
+    return state, (restored + message)[:400]
+
+
+def _finish_run(idx, state, message):
+    """繁忙超时仅重试幂等的终态写入，不重跑采集和发布。"""
+    error = message if "失败" in state or state in ("异常隔离", "中断") else None
+    finished = now()
+    for attempt in range(2):
+        try:
+            with db_conn() as c:
+                finish_task_run(
+                    c, idx, state, message, finished, result_summary=message, error_detail=error
+                )
+            return
+        except sqlite3.OperationalError as exc:
+            if attempt or not is_database_busy(exc):
+                raise
+            logging.warning("任务 %s 终态写入遇到数据库忙，重新打开连接并重试一次", idx)
 
 
 def execute(idx, kind, actor, sid=None, limit=8):
@@ -365,17 +405,7 @@ def execute(idx, kind, actor, sid=None, limit=8):
         raise
     finally:
         try:
-            err_detail = message if ("失败" in state or state in ("异常隔离", "中断")) else None
-            with db_conn() as c:
-                finish_task_run(
-                    c,
-                    idx,
-                    state,
-                    message,
-                    now(),
-                    result_summary=message,
-                    error_detail=err_detail,
-                )
+            _finish_run(idx, state, message)
         finally:
             LOCK.release()
 

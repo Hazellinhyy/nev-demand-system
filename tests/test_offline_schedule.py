@@ -4,22 +4,24 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import main
-from backend.api.dependencies import current_user
 from backend.core.database import db_conn
 from backend.repositories import task_repository as task
-from backend.services import market_service, scheduler_service, update_worker
+from backend.services import auth_service, market_service, scheduler_service, update_worker
 
 ROOT = "/api/update-center"
 
 
 @pytest.fixture
-def admin(isolated_local_db, monkeypatch):
-    monkeypatch.setitem(
-        main.app.dependency_overrides,
-        current_user,
-        lambda: {"id": 1, "username": "test", "role": "admin"},
+def admin(isolated_local_db):
+    credentials = {"username": "offline_test", "password": "TestPass123"}
+    auth_service.initialize_admin(**credentials)
+    response = TestClient(main.app).post("/api/auth/login", json=credentials)
+    response.raise_for_status()
+    return TestClient(
+        main.app,
+        base_url="http://testserver" + ROOT + "/",
+        headers={"Authorization": "Bearer " + response.json()["token"]},
     )
-    return TestClient(main.app, base_url="http://testserver" + ROOT + "/")
 
 
 def tick():

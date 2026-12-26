@@ -37,8 +37,8 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | 方法 | 路径 | 权限 | 输入 | 主要输出 | 主要调用页面 |
 |---|---|---|---|---|---|
 | `GET` | `/api/health` | 公开 | 无 | `status, sales_rows, spec_rows, months` | 运行检查、接口测试 |
-| `GET` | `/api/versions` | 公开 | 无 | `baseline, extended, approved_specs, spec_revision` | 全局会话与筛选 |
-| `GET` | `/api/filters` | 公开 | 无 | `energy_types, makers, months` | 全局会话与筛选 |
+| `GET` | `/api/versions` | 公开 | 无 | `baseline, extended, baseline_digest, extended_digest, approved_specs, spec_revision`。两版摘要可区分截止月相同的不同发布 | 全局会话与筛选 |
+| `GET` | `/api/filters` | 公开 | 无 | `energy_types, makers, months, version_key, version_digest`。按请求指定版本返回同一快照的可选项 | 全局会话与筛选 |
 | `GET` | `/api/overview` | 公开 | 可选 `energy_type` | `total_sales, vehicle_count, maker_count, latest_month, latest_sales, start_month, end_month, scope_rows, matched_rows, match_rate, energy_matched_ratio, all_sales_rows, all_energy_matched_rows, all_energy_match_rate, all_sales_start, all_sales_end, spec_rows, all_sales_volume, all_energy_matched_sales, all_energy_weighted_rate, nev_rows, energy_unmatched_rows, pending_verify_rows, energy_unknown_rows, version_digest` | 保留原查询口径，兼容已有调用 |
 | `GET` | `/api/monthly` | 公开 | 可选 `energy_type` | `labels, values` | 保留原查询口径，兼容已有调用 |
 | `GET` | `/api/top` | 公开 | 可选 `month, energy_type`，`limit=10`，范围 1–50 | `month, items`，每项含 `vehicle, maker, sales, energy_type, price_range, ambiguous` | 保留原查询口径，兼容已有调用 |
@@ -98,10 +98,10 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/forecast` | 分析 | 必填 `vehicle`，可选 `energy_type, algorithm`，`horizon=6`，范围 1–12 | `mode, model, selected_model, algorithm, as_of, last_observation, history_labels, history_values, observations, forecast_labels, forecast_values, metrics, version_digest`。样本滞后返回 `409` | 需求预测 |
 | `GET` | `/api/compare` | 分析 | 必填 `vehicle`，可选 `energy_type`，`horizon=6`，范围 1–12 | `version, spec_revision, history_labels, history_values, train_months, test_months, stale, results, best_by_rmse, protocol, input_digest, snapshot_token`。滞后样本仅回测 | 模型评估与比较 |
 | `GET` | `/api/algorithms` | 登录 | 无 | `items, libraries`，含算法分类、实现位置、预设参数、最短训练月数、依赖、可用性及原因 | 需求预测、报告中心 |
-| `GET` | `/api/experiment/export.xlsx` | 分析 | `vehicle, energy_type, horizon` 同对比接口 | 按当前请求重新计算，返回对比实验 Excel | 需求预测、模型评估与比较 |
-| `GET` | `/api/experiment/report.md` | 分析 | `vehicle, energy_type, horizon` 同对比接口 | 按当前请求重新计算，返回对比实验 Markdown | 需求预测、模型评估与比较 |
+| `GET` | `/api/experiment/export.xlsx` | 分析 | `vehicle, energy_type, horizon` 同对比接口，可选 `version_digest` | 按当前请求重新计算，返回对比实验 Excel。指定摘要与当前版本不符时返回 409 | 需求预测、模型评估与比较 |
+| `GET` | `/api/experiment/report.md` | 分析 | `vehicle, energy_type, horizon` 同对比接口，可选 `version_digest` | 按当前请求重新计算，返回对比实验 Markdown。指定摘要与当前版本不符时返回 409 | 需求预测、模型评估与比较 |
 | `POST` | `/api/forecast-runs` | 分析 | JSON `comparison` 传回完整对比响应，含临时校验标记。兼容原 `vehicle, energy_type, horizon, algorithm, metrics` 摘要提交 | `id, saved`。账号、样本、版本或结果校验失败返回 `409` | 模型评估与比较 |
-| `GET` | `/api/forecast-runs` | 登录 | 可选 `vehicle, energy_type, algorithm, username, date_from, date_to, version, kind, compact, page, page_size` | `items, total, page, page_size`，默认包含原有 `metrics, result` 和序列化字段 | 报告中心 |
+| `GET` | `/api/forecast-runs` | 登录 | 可选 `vehicle, energy_type, algorithm, username, date_from, date_to, version, kind, compact, page, page_size` | `items, total, page, page_size`，默认包含 `metrics, result` 和按角色过滤的序列化字段 | 报告中心 |
 | `GET` | `/api/forecast-runs/{run_id}` | 登录 | 实验编号 | 单条记录含 `kind, title, parent_id, config, metrics, result, status, summary_only, can_rerun`，结果按类型存入 `result.single`、`result.comparison` 或 `result.research` | 报告中心 |
 | `GET` | `/api/forecast-runs/{run_id}/outcomes` | 分析 | 本人或管理员有权查看的单车报告，`X-NEV-Version` 指定复核版本 | `forecast_digest, version_digest, cutoff, energy_type, paired, points, metrics, note`。按原报告整数预测核对，缺测为空，不写回原档 | 报告中心 |
 | `GET` | `/api/forecast-runs/{run_id}/export.xlsx` | 登录 | 实验编号 | 从已存实验导出 Excel，单车报告含可编辑图表，其他类型为分析员与管理员附快照分片 | 报告中心、模型评估与比较 |
@@ -115,6 +115,8 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 `/api/forecast` 省略 `algorithm` 或传 `auto` 时沿用原自动选择流程，响应中的 `algorithm` 为 `null`。也可传入算法目录中 `kind=compare` 的可用算法名称，包括对比结果中的 `best_by_rmse`。未知名称或训练月份不足返回 `400`。实际执行的模型见 `model`，留出验证使用的模型见 `metrics.validation_model`。可评估时返回 MAE、RMSE、MAPE 和 sMAPE，无法验证时 `metrics` 可为 `null`。历史销量与未来估计值分别读取 `history_values` 和 `forecast_values`。
 
 车型和执行人支持子串匹配。能源类型、记录算法、版本按值匹配，版本可用 `baseline`、`extended` 或完整名称。日期采用北京时间 `YYYY-MM-DD`，含首尾两天。`kind` 可选 `single`、`compare`、`rolling`、`battery`。页码从 1 开始，每页最多 200 条，管理员默认 200 条，其余默认 100 条。`compact=true` 省略完整结果及原始 JSON 字段，详情按需另取。参见[实验记录和报告说明](实验记录和报告说明.md)。
+
+普通用户的列表、详情及相应的 `*_json` 序列化字段只返回已发布的业务结果，不包含研究原始输入、归档摘要、模型参数或依赖版本，`can_rerun` 固定为 `false`。分析员和管理员在原权限范围内仍可查看完整快照。
 
 若列表条目标有 `integrity_error=true`，服务端已隐藏该条记录的结果。查看详情、下载、重跑和发布都会返回 `409`，管理员仍可撤回发布。
 
@@ -146,7 +148,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `POST` | `/api/update-center/tasks/{task_id}/retry` | 管理 | 历史任务编号 | `id, kind, retried_from`。沿用原参数并新建关联任务，原任务运行中或缺少关键重放依据时返回 `409` | 数据采集任务、历史核验 |
 | `POST` | `/api/update-center/run/{kind}` | 管理 | `kind` 取 `offline, verify, next, both, specs, catalog, sweep, full, transfer` 之一。可选 `sid` 仅供 `specs`，`limit=8`，范围 1–50 | `id`，已有运行任务时返回 `409` | 数据采集任务、历史核验 |
 | `POST` | `/api/update-center/stop-sweep` | 管理 | 无 | `message`。请求在当前页面完成后停止，无可停止的批次时返回 `409` | 数据采集任务、历史核验 |
-| `PATCH` | `/api/update-center/schedule` | 管理 | JSON `enabled` 布尔值、`hours` 整数，范围 24–8760，可选 `update_mode` 为 `auto, offline, online` | `enabled, hours, update_mode, next_run_iso` | 数据采集任务 |
+| `PATCH` | `/api/update-center/schedule` | 管理 | JSON `enabled` 布尔值、`hours` 整数，范围 24–8760，可选 `update_mode` 为 `auto, offline, online`。页面提交读取时的 `schedule_version`，旧客户端省略时维持原行为 | `enabled, hours, update_mode, schedule_version, next_run_iso`。计划版本冲突返回 409，不覆盖已保存的计划 | 数据采集任务 |
 | `GET` | `/api/update-center/compare.csv` | 管理 | `mode=rank`，另可选 `model, release` | 按排名、车系或复核口径导出 CSV | 数据采集任务 |
 | `POST` | `/api/update-center/offline-packages` | 管理 | `multipart/form-data` 的 `file`，最大 8 MiB | `name, month, sha256, row_count, created`，仅校验暂存。用 `run/offline` 或定时任务发布 | 数据采集任务 |
 | `GET` | `/api/update-center/snapshots/{idx}/verify` | 管理 | 销量快照编号 | `status, message, evidence, sales, page_count, row_count, sha256` 等。只读复核 | 数据采集任务 |

@@ -1,7 +1,9 @@
-"""请求标识只关联状态和路由模板，不记录 HTTP 数据。"""
+"""请求标识可关联路由和异常位置，不记录 HTTP 数据或异常正文。"""
 
 import logging
 import re
+import sqlite3
+from contextlib import closing
 
 from fastapi import Request
 from fastapi.testclient import TestClient
@@ -9,7 +11,7 @@ from fastapi.testclient import TestClient
 from backend.app import _build_base_app
 
 
-def test_request_id_and_safe_failure_logging(caplog):
+def test_request_id_and_safe_failure_logging(caplog, isolated_local_db):
     from backend import main
 
     client = TestClient(main.app)
@@ -57,4 +59,31 @@ def test_unhandled_error_has_request_id_and_no_exception_text(caplog):
         f"request_id={response.headers['X-Request-ID']} status=500 route=/example/{{value}}"
         in caplog.text
     )
+    assert "error=ValueError" in caplog.text
     assert "private-value" not in caplog.text
+
+
+def test_database_busy_reports_temporary_failure_without_replaying_write(tmp_path, caplog):
+    app = _build_base_app()
+    database = tmp_path / "private-name.sqlite"
+    attempts = []
+
+    @app.post("/api/write")
+    def write():
+        attempts.append(1)
+        with closing(sqlite3.connect(database, timeout=0)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+        return {"ok": True}
+
+    with closing(sqlite3.connect(database)) as blocker:
+        blocker.execute("BEGIN IMMEDIATE")
+        client = TestClient(app)
+        response = client.post("/api/write")
+        assert response.status_code == 503 and "数据库繁忙" in response.json()["detail"]
+        assert response.headers["Retry-After"] == "3"
+        assert "no-store" in response.headers["Cache-Control"]
+        assert response.headers["X-Request-ID"] in caplog.text and len(attempts) == 1
+        assert "error=OperationalError" in caplog.text
+        assert "private-name" not in caplog.text and "database is locked" not in caplog.text
+        blocker.rollback()
+        assert client.post("/api/write").json() == {"ok": True}

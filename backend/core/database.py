@@ -7,6 +7,15 @@ from typing import Optional
 from .config import get_db_file
 
 
+def is_database_busy(exc: Exception) -> bool:
+    """只识别写锁争用，不把文件、权限或其他 I/O 故障当作可重试错误。"""
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    # 扩展错误码的低 8 位是主码。部分 Python 版本只提供错误文字。
+    code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+    return code in (5, 6) or str(exc) in ("database is locked", "database table is locked")
+
+
 class _ScopedConnection(sqlite3.Connection):
     """连接上下文拥有文件句柄。SQLite 默认退出上下文时只提交或回滚。"""
 

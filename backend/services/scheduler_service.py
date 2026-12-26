@@ -20,6 +20,7 @@ from ..repositories.task_repository import (
 from ..repositories.user_repository import record_audit_log
 from . import spec_service as spec_center
 from . import update_worker as update_center
+from .auth_service import check_write_access
 from .offline_sales import inbox_signature
 
 _lifecycle = threading.Lock()
@@ -48,10 +49,20 @@ def update_schedule(payload: dict, user: dict) -> Dict[str, Any]:
     mode = payload.get("update_mode")
     if "update_mode" in payload and mode not in ("auto", "online", "offline"):
         raise HTTPException(400, "更新方式应为自动、仅联网或仅离线")
-    next_ts = time.time() + hours * 3600
+    expected = payload.get("schedule_version")
+    if "schedule_version" in payload and (type(expected) is not int or expected < 0):
+        raise HTTPException(400, "计划版本应为非负整数")
     with db_conn() as c:
+        # 和调度线程、其他管理员串行写入。先取得写锁，再核对权限和表单读取时的版本。
+        c.execute("BEGIN IMMEDIATE")
+        user = check_write_access(c, user)
+        before = get_scheduler_config(c)
+        if expected is not None and before["schedule_version"] != expected:
+            raise HTTPException(409, "其他管理员已修改更新计划，请核对最新设置后再保存。")
+        next_ts = time.time() + hours * 3600
         update_scheduler_config(c, enabled, hours, next_ts, mode)
-        mode = get_scheduler_config(c)["update_mode"]
+        current = get_scheduler_config(c)
+        mode = current["update_mode"]
         record_audit_log(
             actor_id=user["id"],
             actor_username=user["username"],
@@ -59,13 +70,23 @@ def update_schedule(payload: dict, user: dict) -> Dict[str, Any]:
             target_type="ev_config",
             target_id="1",
             result="updated",
-            detail=f"设置定时更新计划：enabled={enabled}, hours={hours}, mode={mode}",
+            detail=(
+                f"更新计划 v{before['schedule_version']} → v{current['schedule_version']}，"
+                f"启用 {bool(before['enabled'])} → {enabled}，周期 {before['hours']} → {hours} 小时，"
+                f"方式 {before['update_mode']} → {mode}"
+            ),
             conn=c,
         )
     next_iso = (
         datetime.fromtimestamp(next_ts, tz=CST).isoformat(timespec="seconds") if enabled else None
     )
-    return {"enabled": enabled, "hours": hours, "next_run_iso": next_iso, "update_mode": mode}
+    return {
+        "enabled": enabled,
+        "hours": hours,
+        "next_run_iso": next_iso,
+        "update_mode": mode,
+        "schedule_version": current["schedule_version"],
+    }
 
 
 def get_schedule_summary(conn, recent_runs: list[dict] | None = None) -> Dict[str, Any]:

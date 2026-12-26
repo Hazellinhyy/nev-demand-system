@@ -3,7 +3,12 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import Response
 
-from ...schemas.tasks import SalesVerificationResponse, SystemStatusResponse, TaskDetailResponse
+from ...schemas.tasks import (
+    SalesVerificationResponse,
+    ScheduleUpdateResponse,
+    SystemStatusResponse,
+    TaskDetailResponse,
+)
 from ...services import update_service as service
 from ...services.scheduler_service import update_schedule
 from ..dependencies import require_admin
@@ -42,7 +47,7 @@ def stop_sweep(user=ADMIN):
     return service.stop_sweep(user)
 
 
-@router.patch("/schedule")
+@router.patch("/schedule", response_model=ScheduleUpdateResponse)
 def schedule(payload: dict, user=ADMIN):
     return update_schedule(payload, user)
 

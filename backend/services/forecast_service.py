@@ -100,9 +100,9 @@ def get_history(vehicle: str, energy_type: Optional[str] = None) -> dict:
     d, series, scope, obs = capture_history(vehicle, energy_type, snapshot)
     labels = month_text(pd.Series(series.index))
     return {
-        "vehicle": vehicle,
-        "maker": str(d.iloc[-1]["maker"]),
-        "energy_type": str(d.iloc[-1]["energy_type"]),
+        "vehicle": str(d.iloc[0].vehicle),
+        "maker": obs[-1]["厂商"],
+        "energy_type": obs[-1]["能源类别"],
         "history_months": len(series),
         "version_digest": snapshot.version_digest,
         "history_labels": labels,
@@ -185,17 +185,16 @@ def get_forecast(
         periods=horizon,
         freq="MS",
     )
-    maker_name = str(d.iloc[-1]["maker"])
-    resolved_energy = str(energy_type or d.iloc[-1]["energy_type"])
+    # 固定实际读取的车系名与筛选范围，避免把末月能源类别当作整段训练数据的筛选条件。
     return {
-        "vehicle": vehicle,
-        "maker": maker_name,
+        "vehicle": str(d.iloc[0].vehicle),
+        "maker": obs[-1]["厂商"],
         "months": int(len(values)),
         **scope,
         "model": model_name,
         "selected_model": model_name,
         "algorithm": selected,
-        "energy_type": resolved_energy,
+        "energy_type": energy_type or "全部能源类型",
         **snapshot.metadata(),
         "history_labels": month_text(pd.Series(series.index)),
         "history_values": [int(x) for x in values],

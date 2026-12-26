@@ -22,10 +22,11 @@ def export_experiment(
     vehicle: str,
     horizon: int = Query(6, ge=1, le=12),
     energy_type: Optional[str] = None,
+    version_digest: str | None = Query(None, pattern=r"^[a-f0-9]{64}$"),
     user=Depends(require_analyst),
 ):
     return build_experiment_excel_response(
-        vehicle=vehicle, horizon=horizon, energy_type=energy_type
+        vehicle=vehicle, horizon=horizon, energy_type=energy_type, version_digest=version_digest
     )
 
 
@@ -34,10 +35,11 @@ def experiment_report(
     vehicle: str,
     horizon: int = Query(6, ge=1, le=12),
     energy_type: Optional[str] = None,
+    version_digest: str | None = Query(None, pattern=r"^[a-f0-9]{64}$"),
     user=Depends(require_analyst),
 ):
     return build_experiment_markdown_response(
-        vehicle=vehicle, horizon=horizon, energy_type=energy_type
+        vehicle=vehicle, horizon=horizon, energy_type=energy_type, version_digest=version_digest
     )
 
 

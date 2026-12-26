@@ -105,23 +105,27 @@ def accept_page(c, idx, pg):
         "。" + "、".join(problems) if problems else ""
     )
     specs.review_page(c, idx, status, applied, len(problems), same, now(), note)
-    return applied
+    return status
 
 
 def stage(c, values, actor, *, task_id=None):
+    return _stage_page(c, values, actor, task_id=task_id)[0]
+
+
+def _stage_page(c, values, actor, *, task_id=None):
+    """记录是否新增快照及其实际审核结论。重复页继承上次审核结果。"""
     sid, name, ts, count, new, same, issue, checksum, body = values
     last = specs.latest_page(c, sid)
     if last and last["ts"] > ts:
-        return 0
+        return 0, last["status"]
     specs.mark_checked(c, sid, ts)
     if last and last["fingerprint"] == checksum:
-        return 0
+        return 0, last["status"]
     page = json.loads(body)
     if page["series_id"] != sid or page["name"] != name:
         raise ValueError("快照车系不符")
     idx = specs.add_page(c, values, actor, task_id)
-    accept_page(c, idx, page)
-    return 1
+    return 1, accept_page(c, idx, page)
 
 
 def initialize(c):
@@ -230,6 +234,8 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False, *, task_id=N
                 return "无变化", "过去 24 小时已尝试全部候选车系。可单独重试异常编号。"
             raise ValueError("暂无可用目录")
         changed = failed = quantity = 0
+        partial = isolated = 0
+        review_targets = []
         last_error = ""
         consecutive = 0
         for i, target in enumerate(targets, 1):
@@ -247,10 +253,19 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False, *, task_id=N
                     raise ValueError("返回车系与请求不符")
                 values = shape(capture)
                 with db_conn() as c:
-                    staged = stage(c, values, actor, task_id=task_id)
-                    if task_id is not None:
+                    staged, status = _stage_page(c, values, actor, task_id=task_id)
+                    complete = status in ("已入库", "仅对照")
+                    if complete and task_id is not None:
                         save_completed(c, task_id, [*completed, target])
-                completed.append(target)
+                if complete:
+                    completed.append(target)
+                else:
+                    if len(review_targets) < 5:
+                        review_targets.append(target)
+                    if status == "部分入库":
+                        partial += 1
+                    else:
+                        isolated += 1
                 changed += staged
                 quantity += len(capture["specs"])
                 consecutive = 0
@@ -266,8 +281,16 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False, *, task_id=N
         ("部分失败" if quantity else "失败") if failed else ("有新快照" if changed else "无变化")
     )
     message = f"已自动校验。汽车之家已读 {quantity} 个配置，{changed} 个车系有新快照。" + (
-        f"{failed} 个车系读取异常，{last_error}" if failed else ""
+        f"{failed} 个车系读取异常，{last_error}。" if failed else ""
     )
+    if partial or isolated:
+        # 读取到了网页不代表校验通过，续跑时只排除真正完成的车系。
+        state = "部分失败" if completed or partial or failed else "异常隔离"
+        examples = "、".join(review_targets) + ("等" if partial + isolated > 5 else "")
+        message += (
+            f"本次 {partial} 个车系部分入库，{isolated} 个车系异常隔离。"
+            f"请核对车系 {examples} 的配置快照。"
+        )
     if sweep and STOP_SWEEP.is_set():
         return "已停止", message + " 已保留完成的快照。"
     if failed and i < len(targets):

@@ -12,12 +12,14 @@ import pandas as pd
 from fastapi import HTTPException
 
 from ..domain.teacher_schema import EMPTY
+from ..domain.teacher_schema import key as search_key
 from ..schemas.analysis import DataProfile
 from .market_brand import BRAND_DEFINITION, UNKNOWN_BRAND, brand_name, with_brands
 from .market_service import (
     current_snapshot,
     filtered_sales,
     get_overview,
+    matching_aliases,
     month_text,
     scoped_rows,
     vehicle_code,
@@ -73,12 +75,18 @@ def _scope(d: pd.DataFrame, args: dict) -> dict:
     ambiguous = bool(args.get("vehicle") and d.ambiguous.any())
     return {
         **args,
+        "vehicle": _scope_vehicle(d, args),
         "vehicle_ambiguous": ambiguous,
         "rows": int(len(d)),
         "months": len(labels),
         "start_month": labels[0] if labels else None,
         "end_month": labels[-1] if labels else None,
     }
+
+
+def _scope_vehicle(d: pd.DataFrame, args: dict) -> str | None:
+    vehicle = args.get("vehicle")
+    return d.vehicle.iloc[0] if vehicle and not d.empty else vehicle
 
 
 def _meta(snapshot, energy_type: Optional[str]) -> dict:
@@ -152,7 +160,8 @@ def _rank(
     reference = monthly.month.max()
     last = reference.year * 12 + reference.month
     reference_label = reference.strftime("%Y-%m")
-    keyword = q.strip().lower()
+    keyword = search_key(q)
+    aliases = matching_aliases(keyword) if dim == "vehicle" else set()
     items = []
     rank = 0
     for row in grouped.itertuples(index=False):
@@ -163,8 +172,9 @@ def _rank(
         identity = [getattr(row, key) for key in keys]
         if (
             keyword
-            and keyword not in row_name.lower()
-            and (dim != "vehicle" or keyword not in row.maker.lower())
+            and keyword not in search_key(row_name)
+            and row_name not in aliases
+            and (dim != "vehicle" or keyword not in search_key(row.maker))
         ):
             continue
         # 所有对象在同一末月比较。停销车型保留最后的真实观测，不能混入当期榜单。
@@ -409,9 +419,15 @@ def export_table(
             "筛选止月": scope_args.get("end") or "不限",
             "能源范围": scope_args.get("energy_type") or "全部能源类型",
             "厂商筛选": scope_args.get("maker") or "不限",
-            "车型筛选": scope_args.get("vehicle") or "不限",
+            "车型筛选": _scope_vehicle(d, scope_args) or "不限",
             f"筛选范围总销量（{UNIT}）": total,
         }
+        if dim != "monthly":
+            context["份额口径"] = (
+                "筛选内占比，分母为指定厂商或车型的筛选范围总销量"
+                if scope_args.get("maker") or scope_args.get("vehicle")
+                else "市场份额，分母为所选时间和能源范围内全部厂商、车型的总销量"
+            )
         if dim in RANK_LABELS:
             context.update(
                 {"榜单搜索": q.strip(), "排名口径": "按筛选范围累计销量，搜索不改变排名和份额分母"}

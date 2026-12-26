@@ -194,6 +194,13 @@ def test_permissions_and_filters_apply_before_pagination_and_download(accounts):
     assert client.patch(publish, json={"published": True}, headers=user).status_code == 403
     assert client.patch(publish, json={"published": True}, headers=admin).status_code == 200
     assert client.post(url + "/rerun", headers=viewer).status_code == 403
+    public = client.get(url, headers=viewer).json()
+    assert public["result"]["comparison"]["results"] == comp["results"]
+    assert public["config"]["train_start"] and not public["can_rerun"]
+    for output in (public, client.get(runs, params={"compact": True}, headers=viewer).json()):
+        assert comp["input_digest"] not in json.dumps(output)
+        assert comp["version_digest"] not in json.dumps(output)
+        assert "parameters" not in json.dumps(output)
     viewer_md, analyst_md = [
         client.get(url + "/report.md", headers=h).content.decode("utf-8-sig")
         for h in (viewer, user)
@@ -276,6 +283,7 @@ def test_research_snapshot_keeps_nested_inputs_and_separate_tables(accounts, kin
         "horizon": 6,
         "algorithm": kind,
         "inputs": {"evidence": ["来源" * 20000]},
+        "vehicles": [{"vehicle": "研究样本", "digest": "a" * 64, "low": 1.1, "high": 2.0}],
         "metrics": {"mae": 1.3},
         "series": [{"month": "2026-10", "future": True, "actual": None}],
         "scores": [{"name": "算法", "mae": 1.3}],
@@ -291,6 +299,21 @@ def test_research_snapshot_keeps_nested_inputs_and_separate_tables(accounts, kin
     raw = "".join(r[1] for r in list(book["完整快照"].values)[1:])
     assert json.loads(raw)["research"] == result
     assert "2026-10" in client.get(url + "/report.md", headers=h).content.decode("utf-8-sig")
+    client.patch(
+        f"/api/admin/forecast-runs/{rid}/publish", json={"published": True}, headers=h
+    ).raise_for_status()
+    viewer = accounts["viewer"]
+    public = client.get(url, headers=viewer).json()
+    assert public == client.get(runs, headers=viewer).json()["items"][0]
+    assert "inputs" not in public["result"]["research"]
+    assert "a" * 64 not in json.dumps(public)
+    assert public["result"]["research"]["vehicles"][0]["high"] == 2.0
+    assert saved["config"]["input_digest"] not in json.dumps(public)
+    for section in ("series", "scores", "details", "metrics"):
+        assert public["result"]["research"][section] == result[section]
+    for key in ("result", "config", "metrics"):
+        assert json.loads(public[key + "_json"]) == public[key]
+    assert client.get(url, headers=h).json()["result"] == saved["result"]
 
 
 def test_unavailable_model_does_not_publish_runtime_errors(accounts, monkeypatch):
@@ -317,3 +340,20 @@ def test_replay_comparison_preserves_original_candidates(accounts, monkeypatch):
     assert detail["parent_id"] == parent
     assert tuple(r["algorithm"] for r in detail["result"]["comparison"]["results"]) == LEGACY_NAMES
     assert set(detail["config"]["parameters"]) == set(LEGACY_NAMES)
+
+
+@pytest.mark.parametrize("ext", ["export.xlsx", "report.md"])
+def test_immediate_export_is_bound_to_displayed_version(accounts, ext, monkeypatch):
+    h = accounts["analyst"]
+    comp = compare(h)
+    params = {
+        "vehicle": "Model Y",
+        "horizon": 3,
+        "energy_type": "新能源汽车",
+        "version_digest": comp["version_digest"],
+    }
+    path = "/api/experiment/" + ext
+    assert client.get(path, params=params, headers=h).status_code == 200
+    monkeypatch.setattr(experiments, "_evaluate", lambda *a: pytest.fail("版本不符时不可继续拟合"))
+    changed = {**h, "X-NEV-Version": "extended"}
+    assert client.get(path, params=params, headers=changed).status_code == 409

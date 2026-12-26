@@ -7,7 +7,7 @@ import pytest
 
 from backend.core.database import db_conn
 from backend.domain import forecasting
-from backend.services import forecast_outcomes
+from backend.services import experiment_service, forecast_outcomes
 
 RUNS = "/api/forecast-runs"
 
@@ -114,3 +114,32 @@ def test_no_matching_by_name_only_or_assuming_zero(client, register_login, monke
     ambiguous = client.get(url, headers=current).json()
     assert ambiguous["paired"] == 0 and ambiguous["metrics"] is None
     assert "不唯一" in ambiguous["points"][2]["status"]
+
+
+def test_historical_alias_is_frozen_before_new_names_appear(client, register_login):
+    user, admin = register_login(admin=True)
+    vehicle = "魏牌 高山"
+    history = client.get("/api/forecast/history", params={"vehicle": vehicle}, headers=admin).json()
+    body = {
+        "vehicle": vehicle,
+        "horizon": 6,
+        "algorithm": "移动平均",
+        "expected_digest": history["version_digest"],
+    }
+    rid = client.post("/api/forecast/reports", headers=admin, json=body).json()["id"]
+    record = client.get(f"{RUNS}/{rid}", headers=admin).json()
+    assert record["vehicle"] == history["vehicle"] == "魏牌 高山新能源"
+    assert record["energy_type"] == "全部能源类型"
+    current = {**admin, "X-NEV-Version": "extended"}
+    after = client.get(f"{RUNS}/{rid}/outcomes", headers=current).json()
+    assert [point["actual"] for point in after["points"]] == [4920, 5505, 4652, 3740, 6103, None]
+    # 早期单车归档记录查询名，复核沿用原基准版解析规则，不改写旧名称。
+    legacy = experiment_service._store_single(
+        user, {**record["result"]["single"], "vehicle": vehicle}
+    )
+    original = f"{RUNS}/{legacy['id']}"
+    assert client.get(original + "/outcomes", headers=current).json()["points"] == after["points"]
+    assert client.get(original, headers=current).json()["vehicle"] == vehicle
+    # 延伸版中原名和修订名同时存在。只查询原名时不可自动拼入修订名的销量。
+    other = client.get("/api/forecast/history", params={"vehicle": vehicle}, headers=current).json()
+    assert other["vehicle"] == vehicle and other["history_values"][-1] == 364

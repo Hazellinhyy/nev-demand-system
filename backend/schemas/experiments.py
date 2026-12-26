@@ -5,6 +5,28 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field
 
 from .market import MarketProvenance
+from .recommendation import HoldoutMetrics
+
+
+class ForecastOutcomePoint(BaseModel):
+    month: str
+    predicted: int
+    actual: int | None
+    error: int | None
+    status: str
+
+
+class ForecastOutcomes(BaseModel):
+    run_id: int
+    version: str
+    version_digest: str
+    forecast_digest: str
+    cutoff: str
+    energy_type: str
+    paired: int
+    metrics: HoldoutMetrics | None
+    points: list[ForecastOutcomePoint]
+    note: str
 
 
 class AlgorithmComparisonItem(BaseModel):

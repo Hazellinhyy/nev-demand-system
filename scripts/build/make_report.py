@@ -26,6 +26,16 @@ from backend.verification.audit import (
 from scripts.paths import RECHECKS, add_report_dir, directory_url, report_path
 
 
+def archive_stats(snap):
+    """按原离线报告的字段定义重建存档，避免改变交付证据的字节内容。"""
+    info = stats(snap)
+    if snap.get("unpublished") and not info["complete"] and not info["error"]:
+        # 旧格式此处记录空榜已采集行的合计。模板通过 complete 显示“未纳入”。
+        # 在线统计和新抓取的摘要继续返回空值。
+        info.update(sales=0, repeated=0)
+    return info
+
+
 def build(dest, report_dir=None):
     assert file_sha256(BOOK) == BASEHASH
     (dest / "live").mkdir(exist_ok=True, parents=True)
@@ -74,7 +84,7 @@ def build(dest, report_dir=None):
         )
     )
     meta = dict(
-        months=[stats(s) for s in live.values()],
+        months=[archive_stats(s) for s in live.values()],
         gate=gate,
         modelMatches=matched,
         ties=moved,

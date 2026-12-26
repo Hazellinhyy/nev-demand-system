@@ -256,13 +256,20 @@ def battery_cutoffs(rows: list[dict], information_date: str | None = None) -> li
     return valid
 
 
-def usable_scenario(row: dict) -> bool:
+def usable_scenario(row: dict, information_date: str | None = None) -> bool:
+    # 旧实验的冻结输入没有分项可用日期，重跑时保留历史计算口径。
+    if information_date and "scenario_available" in row:
+        available = row["scenario_available"]
+        if not available or available > information_date:
+            return False
     return not any("structure." in issue or "capacity." in issue for issue in row["issues"])
 
 
 def battery_analysis(data: dict) -> dict:
     rows = data["months"]
     cutoff = data["cutoff"]
+    information_date = data.get("information_date")
+    separate_dates = all("scenario_available" in r for r in rows)
     hist = [r for r in rows if r["month"] <= cutoff]
     months = [r["month"] for r in hist]
     y = [r["battery"].get("total") for r in hist]
@@ -283,7 +290,8 @@ def battery_analysis(data: dict) -> dict:
         (
             r
             for r in reversed(hist)
-            if usable_scenario(r) and _scenario(r["structure"], r["capacity"], 0) is not None
+            if usable_scenario(r, information_date)
+            and _scenario(r["structure"], r["capacity"], 0) is not None
         ),
         None,
     )
@@ -291,7 +299,9 @@ def battery_analysis(data: dict) -> dict:
         m = month_at(months[0], i)
         r = by_month.get(m, {})
         future = i >= len(hist)
-        scenario = fixed if future else (r if usable_scenario(r) else None)
+        scenario = fixed if future else (r if usable_scenario(r, information_date) else None)
+        if scenario and separate_dates and not scenario.get("scenario_available"):
+            scenario = None
         series.append(
             dict(
                 month=m,
@@ -320,8 +330,13 @@ def battery_analysis(data: dict) -> dict:
             RESEARCH_ALGORITHMS[1]["parameters"],
             method=POWER[method],
             change_pct=data["change"],
-            information_date=data.get("information_date"),
+            information_date=information_date,
             capacity_basis=fixed["month"] if fixed else None,
+            **(
+                {"scenario_available": fixed.get("scenario_available") if fixed else None}
+                if separate_dates
+                else {}
+            ),
         ),
         train_start=months[0],
         train_end=months[23],
@@ -333,5 +348,11 @@ def battery_analysis(data: dict) -> dict:
         details=details,
         later=later,
         vehicles=data["vehicles"],
-        protocol="全国装车量按观测月滚动验证。信息日仅限制最终训练范围，未知发布日期按次月末推定。各历史起点未模拟实时发布时滞。乘用车情景固定截至当期最近的完整批发结构与容量，单独施加销量变动。四车区间缺少配置份额，不能替代全国装车量。",
+        protocol="全国装车量按观测月滚动验证。"
+        + (
+            "信息日分别限制装车量训练范围、乘用车结构和容量的可用月份。后到实绩仅用于事后核验。"
+            if separate_dates
+            else "信息日仅限制最终训练范围，"
+        )
+        + "未知发布日期按次月末推定。各历史起点未模拟实时发布时滞。乘用车情景固定截至当期最近的完整批发结构与容量，单独施加销量变动。四车区间缺少配置份额，不能替代全国装车量。",
     )

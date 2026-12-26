@@ -1,12 +1,23 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from ...schemas.recommendation import ModelRecommendation
 from ...services.model_recommendation import get_recommendation
+from ...services.recommendation_study import read_study
 from ..dependencies import require_analyst
 
 router = APIRouter(tags=["forecast"])
+
+
+@router.get("/api/forecast/recommendation/study")
+def study(user=Depends(require_analyst)):
+    """固定时点的跨车系配对检验。档案在返回前逐字节校验，与当前市场筛选无关。"""
+    return Response(
+        content=read_study(),
+        media_type="application/json",
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.get("/api/forecast/recommendation", response_model=ModelRecommendation)

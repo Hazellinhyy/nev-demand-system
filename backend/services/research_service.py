@@ -85,6 +85,7 @@ def research_overview(user: dict, release_id: int | None = None) -> dict:
         books=results,
         version=snapshot.label,
         version_key=snapshot.version_key,
+        version_digest=snapshot.version_digest,
         release_id=release_id,
         releases=releases(),
         supplement_count=len(pub["items"]),
@@ -104,6 +105,10 @@ def run_research(user: dict, kind: str, params: Rolling | Battery) -> dict:
     digest, pub = get_release(params.release_id)
     validate_entries(pub)
     snapshot = current_snapshot()
+    if (params.expected_digest and params.expected_digest != snapshot.version_digest) or (
+        params.expected_supplement and params.expected_supplement != digest
+    ):
+        raise HTTPException(409, "市场版本或补充资料已变化，请重新加载研究档案再运行。")
     common = dict(
         schema=1,
         book=book,

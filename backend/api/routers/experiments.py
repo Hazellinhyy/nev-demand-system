@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query
 
 from ...schemas.experiments import (
     CompareModelsResponse,
+    ForecastOutcomes,
     PublishForecastRunResponse,
     SaveForecastRunResponse,
 )
@@ -19,6 +20,7 @@ from ...services.experiment_service import (
     save_experiment_run,
     set_experiment_run_publish_state,
 )
+from ...services.forecast_outcomes import get_outcomes
 from ..dependencies import current_user, require_admin, require_analyst
 
 router = APIRouter(tags=["experiments"])
@@ -73,6 +75,12 @@ def forecast_runs(
         page_size=page_size,
         compact=compact,
     )
+
+
+@router.get("/api/forecast-runs/{run_id}/outcomes", response_model=ForecastOutcomes)
+def forecast_outcomes(run_id: int, user=Depends(require_analyst)):
+    """只读核对本人或管理员有权查看的单车报告，按本次市场版本匹配。"""
+    return get_outcomes(run_id, user)
 
 
 @router.get("/api/forecast-runs/{run_id}")

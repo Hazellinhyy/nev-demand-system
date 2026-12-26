@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { FileDown, GitCompareArrows, Save, ArrowUpRight } from '@lucide/vue'
-import { download, post, query } from '../api'
+import { api, download, post, query } from '../api'
 import { horizons, useForecastVehicle } from '../composables/useForecastVehicle'
 import ForecastEvidence from '../components/ForecastEvidence.vue'
 import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
 import { versionTitle } from '../api/terms'
 import { useSession } from '../stores/session'
+import RecommendationStudy from '../components/RecommendationStudy.vue'
 import Recommendation from '../components/Recommendation.vue'
 import Feedback from '../components/Feedback.vue'
 import LineChart from '../components/LineChart.vue'
@@ -162,6 +163,7 @@ const bestLink = computed(() => ({
     vehicle: vehicle.value.trim(),
     algorithm: data.value?.best_by_rmse || '',
     digest: data.value?.version_digest,
+    energy: session.energy,
     horizon: horizon.value,
   },
 }))
@@ -177,7 +179,13 @@ async function run() {
   saved.value = undefined
   problem.value = ''
   model.value = ''
-  await load('/api/compare' + params.value)
+  const digest = historyData.value?.version_digest
+  await load(async (signal) => {
+    const result = await api<Comparison>('/api/compare' + params.value, { signal })
+    if (result.version_digest !== digest)
+      throw new Error('所选车型的市场版本已经变化，请刷新历史销量后重新比较。')
+    return result
+  })
   validating.value = !!data.value?.stale
 }
 function save() {
@@ -262,6 +270,7 @@ function exportFile(ext: 'xlsx' | 'md') {
         个月连续销量。各算法使用相同的训练集和测试集，按时间顺序留出最近月份验证。预测周期只影响外推时长，缺少截止月销量的车型仅做历史回测。
       </p>
     </section>
+    <RecommendationStudy />
     <Recommendation
       v-if="historyData"
       :vehicle="historyData.vehicle"
@@ -347,7 +356,8 @@ function exportFile(ext: 'xlsx' | 'md') {
         <p class="note">
           {{ activeMetric.note }}（{{
             isPercent(criterion) ? '%' : '辆'
-          }}）。按误差升序排列，仅统计成功模型。切换指标不改变按 RMSE 选出的模型。
+          }}）。按误差升序排列，仅统计成功模型。切换指标不改变按 RMSE
+          选出的模型。此区间参与了选模，独立检验见滚动回测。
         </p>
         <ol id="scoreRanking" class="ranking">
           <li v-for="item in ranking" :key="item.name">

@@ -32,6 +32,11 @@ const mode = ref<UpdateSummary['config']['update_mode']>('auto')
 const packageFile = ref<HTMLInputElement>()
 const staged = ref('')
 const verified = ref<{ id: number; status: string; message: string; sha256?: string; sales?: number }>()
+function captureChannel(item: UpdateSummary['snapshots'][number]) {
+  if (item.origin === '随包实测') return '预置快照'
+  if (item.origin?.startsWith('离线包 · ')) return '离线导入'
+  return item.task_id ? '联网采集' : '历史快照'
+}
 const interval = ref(168)
 const enabled = ref(false)
 const selected = ref<number>()
@@ -110,6 +115,8 @@ function command(path: string) {
   return perform(async (signal) => {
     const result = await post<{ id?: number; message?: string }>(base + path)
     if (signal.aborted) return
+    if (!result?.message && (!result?.id || !Number.isSafeInteger(result.id) || result.id < 1))
+      throw new Error('未收到有效的任务编号，请刷新任务记录核对。')
     close()
     session.notify(result.message || '已提交任务 #' + result.id, 'success')
     await refresh()
@@ -301,7 +308,7 @@ void refresh()
             >启用仅离线模式后，每分钟检查本机新包，按周期复查。停服期间暂停，重启后补查。手动联网采集独立于此计划。</small
           >
           <small
-            >下次定期执行 {{ dateTime(d.config.next_run_iso) }} · 最近状态
+            >下次定期执行 {{ dateTime(d.config.next_run_iso) }} · 最近任务（含手动）
             {{ d.config.last_task_state || '—' }}</small
           >
         </section>
@@ -398,6 +405,10 @@ void refresh()
           <small>{{ d.snapshots.length }} 份快照</small>
         </header>
         <p class="notice">{{ d.gate_reason || d.gate?.reason || '等待核验' }}</p>
+        <p class="muted">
+          原始采集时间取自采集设备，记录时间为快照写入本机的时间，均按北京时间显示。复核不改写入库状态。空榜或中断采集仅提供原始
+          JSON，不计入销量。
+        </p>
         <dl class="facts">
           <div>
             <dt>
@@ -419,25 +430,34 @@ void refresh()
           <table>
             <thead>
               <tr>
-                <th>月份</th>
+                <th>月份与来源</th>
                 <th>状态</th>
                 <th>行数</th>
                 <th>核验说明</th>
-                <th>采集时间</th>
+                <th>原始采集完成时间<br />本机记录时间</th>
                 <th>下载</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="s in d.snapshots" :key="s.id" :data-snapshot="s.month">
-                <td>{{ s.month }}</td>
+                <td>
+                  {{ s.month }} · {{ captureChannel(s) }}
+                  <br />
+                  <small>快照 #{{ s.id }}</small>
+                  <button v-if="s.task_id" class="link" @click="inspect(s.task_id)">
+                    任务 #{{ s.task_id }}
+                  </button>
+                </td>
                 <td>{{ s.state }}</td>
                 <td>{{ fmt(s.rows) }}</td>
-                <td class="wrap">{{ s.note || '—' }}</td>
-                <td>{{ dateTime(s.created) }}</td>
+                <td class="wrap">{{ s.error || s.note || '—' }}</td>
+                <td>
+                  {{ dateTime(s.observed_at) }}<br /><small>{{ dateTime(s.created) }}</small>
+                </td>
                 <td>
                   <div class="toolbar">
                     <button
-                      v-for="ext in ['csv', 'json']"
+                      v-for="ext in s.complete ? ['csv', 'json'] : ['json']"
                       :key="ext"
                       :disabled="busy"
                       @click="snapshot(s.id, s.month, ext)"
@@ -446,7 +466,7 @@ void refresh()
                     </button>
                     <button :disabled="busy" @click="verify(s.id)">复核快照</button>
                     <button
-                      v-if="s.state === '已入库' && s.month >= '2026-06'"
+                      v-if="s.complete && s.state === '已入库' && s.month >= '2026-06'"
                       :disabled="busy"
                       @click="snapshot(s.id, s.month, 'package')"
                     >
@@ -523,7 +543,12 @@ void refresh()
             <dd>
               {{ taskTitle(details.task.params.kind) }}
               <span v-if="details.task.params.sid"> · 车系 {{ details.task.params.sid }}</span>
-              <span v-if="details.task.params.limit != null">
+              <span
+                v-if="
+                  ['specs', 'both'].includes(details.task.params.kind) &&
+                  details.task.params.limit != null
+                "
+              >
                 · 上限 {{ fmt(details.task.params.limit) }}</span
               >
             </dd>

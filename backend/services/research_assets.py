@@ -364,14 +364,28 @@ def battery_months(book: dict, items: list[dict]) -> list[dict]:
             record.setdefault(key, {})
         b = record["battery"]
         dates = [s["published"] for s in record["sources"].get("battery", []) if s.get("published")]
+        assumed = (
+            date.fromisoformat(month_at(record["month"], 2) + "-01") - timedelta(days=1)
+        ).isoformat()
         record["assumed_date"] = not bool(dates)
-        record["available"] = (
-            min(dates)
-            if dates
-            else (
-                date.fromisoformat(month_at(record["month"], 2) + "-01") - timedelta(days=1)
-            ).isoformat()
-        )
+        record["available"] = min(dates) if dates else assumed
+        # 全国装车量、乘用车动力结构与容量不是同一份月报，不能共用装车量发布日期。
+        # 只有完整同口径来源才能证明该组数据已发布。无日期时与装车量一样按次月末假设。
+        available = {}
+        for domain, keys in (
+            ("structure", ("bev", "phev", "erev")),
+            ("capacity", ("bev_kwh", "phev_kwh", "erev_kwh")),
+        ):
+            if not all(record[domain].get(k) is not None for k in keys):
+                continue
+            published = [
+                source["published"]
+                for source in record["sources"].get(domain, [])
+                if source.get("published")
+                and all(source.get("values", {}).get(k) == record[domain][k] for k in keys)
+            ]
+            available[domain] = min(published) if published else assumed
+        record["scenario_available"] = max(available.values()) if len(available) == 2 else None
         record["verified"] = any(src.get("urls") for src in record["sources"].get("battery", []))
         if all(b.get(k) is not None for k in ("total", "lfp", "ncm")):
             b["residual"] = round(b["total"] - b["lfp"] - b["ncm"], 4)

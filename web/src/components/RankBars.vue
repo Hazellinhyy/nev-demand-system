@@ -21,7 +21,7 @@ const largest = computed(() => Math.max(1, ...props.items.map((item) => item.sal
     <component
       :is="selectable ? 'button' : 'div'"
       v-for="item in items"
-      :key="item.rank + item.name"
+      :key="item.rank ?? item.name"
       class="share-bar"
       :class="{ 'is-top': item.rank === 1, selectable }"
       :type="selectable ? 'button' : undefined"
@@ -34,7 +34,7 @@ const largest = computed(() => Math.max(1, ...props.items.map((item) => item.sal
       "
       @click="selectable && emit('select', item)"
     >
-      <span>{{ item.rank }}. {{ item.name }}</span>
+      <span>{{ item.rank == null ? item.name : item.rank + '. ' + item.name }}</span>
       <span class="track" aria-hidden="true"
         ><i :style="{ width: (100 * item.sales) / largest + '%' }"></i
       ></span>

@@ -61,7 +61,15 @@ export interface UpdateSummary {
   policy: string
   next_capture: string | null
   runs: Task[]
-  snapshots: (Snapshot & { rows: number; created: string })[]
+  snapshots: (Snapshot & {
+    rows: number
+    complete: boolean
+    error?: string | null
+    created: string
+    observed_at?: string | null
+    task_id?: number | null
+    origin?: string
+  })[]
   versions: Versions
   offline: { directory?: string; file_count?: number; files?: string[]; error?: string }
   config: {

@@ -186,13 +186,15 @@ function showData() {
                     <th>厂商</th>
                     <th>能源类型</th>
                     <th class="num">销量（辆）</th>
-                    <th class="num">份额</th>
+                    <th class="num">{{ maker || vehicle ? '筛选内占比' : '份额' }}</th>
                   </tr>
                 </thead>
                 <tbody id="topVehicles">
-                  <tr v-for="item in data.top_vehicles" :key="item.rank">
+                  <tr v-for="item in data.top_vehicles" :key="item.rank ?? item.name">
                     <td>
-                      <span class="rank" :class="{ high: item.rank <= 3 }">{{ item.rank }}</span>
+                      <span class="rank" :class="{ high: item.rank != null && item.rank <= 3 }">{{
+                        item.rank
+                      }}</span>
                     </td>
                     <td>
                       <RouterLink

@@ -1,6 +1,6 @@
 # API 兼容性与权限清单
 
-接口清单覆盖 72 个业务路径、75 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
+接口清单覆盖 74 个业务路径、77 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
 
 ## 访问范围
 
@@ -8,7 +8,7 @@
 |---|---|---|---|---|---:|
 | 公开 | 可用 | 可用 | 可用 | 可用 | 16 |
 | 登录 | — | 可用 | 可用 | 可用 | 8 |
-| 分析 | — | — | 可用 | 可用 | 17 |
+| 分析 | — | — | 可用 | 可用 | 19 |
 | 管理 | — | — | — | 可用 | 34 |
 
 - 游客表示未登录，不建立账号。下表的登录、分析、管理权限适用于已完成首次改密的用户。管理员创建的账号在首次改密前只能访问公开接口、查看本人身份和修改本人密码。
@@ -56,7 +56,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 
 - `start` 和 `end` 采用 `YYYY-MM`，含首尾月份。起始月晚于结束月返回 `400`。厂商按名称精确匹配，`vehicle` 使用完整车系名。查询候选时用 `/api/vehicles` 的 `q` 搜索车型或厂商。直接调用时省略 `energy_type` 包含全部能源，查看新能源样本请传 `新能源汽车`。
 - `scope` 返回实际命中行数、观测月份数及首末月。`kpis`、月销量、能源结构、车型与厂商前十使用相同筛选。车系数按名称去重，销量单位为辆。环比与同比只使用范围内上一自然月和去年同月，基数为零或缺失时返回 `null`。`profile` 统计当前版本全部样本，`meta` 含版本摘要、截止月份、在线更新时间和指标定义。无在线更新时间时 `updated_at` 为 `null`。
-- 榜单按车型（`dim=vehicle`，默认）、厂商（`dim=maker`）或品牌（`dim=brand`）查询。`q` 在榜单中查找名称或厂商，份额的分母仍为总览筛选范围内的总销量。默认 `sort=sales&order=desc`，可按 `name, sales, share, latest_sales, mom, yoy` 升降序排列，厂商榜另支持 `vehicles`。默认从第 1 页开始，每页 10 行，最多 100 行。导出沿用榜单搜索和排序，忽略分页，另支持月度（`dim=monthly`）和能源结构（`dim=energy`）导出。
+- 榜单按车型（`dim=vehicle`，默认）、厂商（`dim=maker`）或品牌（`dim=brand`）查询。`q` 在榜单中查找名称或厂商，份额的分母仍为总览筛选范围内的总销量。默认 `sort=sales&order=desc`，可按 `name, sales, share, latest_sales, mom, yoy` 升降序排列，厂商榜另支持 `vehicles`。累计销量名次不随榜内搜索、排序或翻页改变。品牌未识别组无名次。`latest_month` 为共同末月，无当月观测时 `latest_sales` 和同期变化为空。`last_observation, last_observed_sales` 单列车系末次观测。详情的 `market_start, market_end` 为市场参照期。默认从第 1 页开始，每页 10 行，最多 100 行。导出沿用榜单搜索和排序，忽略分页，另支持月度（`dim=monthly`）和能源结构（`dim=energy`）导出。
 - 查询榜单和导出时可将总览的 `meta.version_digest` 作为 `version_digest` 传回，并保持 `X-NEV-Version` 一致。摘要须为 64 位小写十六进制值。与当前版本不符时返回 `409`，应重新获取总览再查询或导出。省略摘要时使用请求当时的版本。
 
 ### 兼容接口与数据质量
@@ -89,7 +89,8 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 
 | 方法 | 路径 | 权限 | 输入 | 主要输出 | 主要调用页面 |
 |---|---|---|---|---|---|
-| `GET` | `/api/forecast/recommendation` | 分析 | 必填 `vehicle`，可选 `energy_type, horizon`，周期限 1、3、6、12 | `algorithm, periods`，含各周期折次、误差、运行状态和建议 | 预测、比较 |
+| `GET` | `/api/forecast/recommendation` | 分析 | 必填 `vehicle`，可选 `energy_type, horizon`，周期限 1、3、6、12 | `algorithm, periods`，含各周期折次、误差、状态、建议和 `holdout` 独立时间检验 | 预测、比较 |
+| `GET` | `/api/forecast/recommendation/study` | 分析 | 无，固定历史实验，不随市场筛选变化 | 多车检验档案 `cutoff, test_months, summary, records, version, libraries, parameters, sources, frozen_digest`。摘要不匹配返回 409，档案不可读返回 503 | 模型评估与比较 |
 | `POST` | `/api/forecast/reports` | 分析 | 必填 `vehicle, horizon, expected_digest`，可选 `energy_type, algorithm` | `id, saved`，由服务端计算单车报告，摘要过期返回 `409` | 需求预测 |
 | `GET` | `/api/forecast/history` | 分析 | 必填 `vehicle`，可选 `energy_type` | `vehicle, maker, energy_type, history_months, history_labels, history_values, observations, mode, stale, as_of, last_observation, date_note, version, version_key, version_digest` | 需求预测、模型评估与比较 |
 | `GET` | `/api/forecast` | 分析 | 必填 `vehicle`，可选 `energy_type, algorithm`，`horizon=6`，范围 1–12 | `mode, model, selected_model, algorithm, as_of, last_observation, history_labels, history_values, observations, forecast_labels, forecast_values, metrics, version_digest`。样本滞后返回 `409` | 需求预测 |
@@ -100,6 +101,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `POST` | `/api/forecast-runs` | 分析 | JSON `comparison` 传回完整对比响应，含临时校验标记。兼容原 `vehicle, energy_type, horizon, algorithm, metrics` 摘要提交 | `id, saved`。账号、样本、版本或结果校验失败返回 `409` | 模型评估与比较 |
 | `GET` | `/api/forecast-runs` | 登录 | 可选 `vehicle, energy_type, algorithm, username, date_from, date_to, version, kind, compact, page, page_size` | `items, total, page, page_size`，默认包含原有 `metrics, result` 和序列化字段 | 报告中心 |
 | `GET` | `/api/forecast-runs/{run_id}` | 登录 | 实验编号 | 单条记录含 `kind, title, parent_id, config, metrics, result, status, summary_only, can_rerun`，结果按类型存入 `result.single`、`result.comparison` 或 `result.research` | 报告中心 |
+| `GET` | `/api/forecast-runs/{run_id}/outcomes` | 分析 | 本人或管理员有权查看的单车报告，`X-NEV-Version` 指定复核版本 | `forecast_digest, version_digest, cutoff, energy_type, paired, points, metrics, note`。按原报告整数预测核对，缺测为空，不写回原档 | 报告中心 |
 | `GET` | `/api/forecast-runs/{run_id}/export.xlsx` | 登录 | 实验编号 | 从已存实验导出 Excel，单车报告含可编辑图表，其他类型为分析员与管理员附快照分片 | 报告中心、模型评估与比较 |
 | `GET` | `/api/forecast-runs/{run_id}/report.pdf` | 登录 | 有权限的单车报告编号 | 从已保存记录渲染中文 PDF，其他类型返回 `409` | 报告中心 |
 | `GET` | `/api/forecast-runs/{run_id}/report.md` | 登录 | 实验编号 | 从已存实验导出 Markdown | 报告中心、模型评估与比较 |
@@ -110,7 +112,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 
 `/api/forecast` 省略 `algorithm` 或传 `auto` 时沿用原自动选择流程，响应中的 `algorithm` 为 `null`。也可传入算法目录中 `kind=compare` 的可用算法名称，包括对比结果中的 `best_by_rmse`。未知名称或训练月份不足返回 `400`。实际执行的模型见 `model`，留出验证使用的模型见 `metrics.validation_model`。可评估时返回 MAE、RMSE、MAPE 和 sMAPE，无法验证时 `metrics` 可为 `null`。历史销量与未来估计值分别读取 `history_values` 和 `forecast_values`。
 
-车型和执行人支持子串匹配。能源类型、记录算法、版本按值匹配，版本可用 `baseline`、`extended` 或完整名称。日期采用北京时间 `YYYY-MM-DD`，含首尾两天。`kind` 可选 `compare`、`rolling`、`battery`。页码从 1 开始，每页最多 200 条，管理员默认 200 条，其余默认 100 条。`compact=true` 省略完整结果及原始 JSON 字段，详情按需另取。参见[实验记录和报告说明](实验记录和报告说明.md)。
+车型和执行人支持子串匹配。能源类型、记录算法、版本按值匹配，版本可用 `baseline`、`extended` 或完整名称。日期采用北京时间 `YYYY-MM-DD`，含首尾两天。`kind` 可选 `single`、`compare`、`rolling`、`battery`。页码从 1 开始，每页最多 200 条，管理员默认 200 条，其余默认 100 条。`compact=true` 省略完整结果及原始 JSON 字段，详情按需另取。参见[实验记录和报告说明](实验记录和报告说明.md)。
 
 若列表条目标有 `integrity_error=true`，服务端已隐藏该条记录的结果。查看详情、下载、重跑和发布都会返回 `409`，管理员仍可撤回发布。
 
@@ -123,20 +125,20 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `POST` | `/api/datasets/upload` | 分析 | multipart 字段 `file`，CSV 或 XLSX，不超过 50 MiB | `id, filename, rows, sha256, source_type, status, usage_note`。同一上传人重复提交相同教师模板时复用已归档记录 | 数据资产 |
 | `PATCH` | `/api/admin/datasets/{dataset_id}/review` | 管理 | JSON `decision`，兼容 `action`，取 `approve` 或 `reject` | `id, status, source_type, note` | 数据资产 |
 | `DELETE` | `/api/datasets/{dataset_id}` | 管理 | 归档编号 | `deleted` 对应被删除的归档编号 | 数据资产 |
-| `GET` | `/api/research/overview` | 分析 | 可选正整数 `release_id`，缺省使用内置补证包 | `books, version, release_id, releases, supplement_count, digest, checked, methods`，含车系核对或电池月份 | 专题研究 |
-| `POST` | `/api/research/comparison` | 分析 | `books` 选 2–4 个档案，`horizon` 支持 1、3、6，可选 `gate, change_pct, release_id` | `vehicles, months, scenarios`，销量、容量和需求量分列 | 专题研究 |
-| `POST` | `/api/research/rolling` | 分析 | JSON `book, release_id, save, gate`，`gate=0.25`，范围 0–1 | `id, series, metrics, scores, details, later, reference, events, checks, protocol` | 专题研究 |
-| `POST` | `/api/research/battery` | 分析 | JSON `book, release_id, save`，可选 `cutoff` 和 `information_date`（YYYY-MM-DD），`horizon=6` 为 1–12，`method=3` 为 0–3，`change=0` 为 −100 至 200 | `id, series, metrics, scores, details, later, vehicles, protocol` | 专题研究 |
+| `GET` | `/api/research/overview` | 分析 | 可选正整数 `release_id`，缺省使用内置补证包 | `books, version, version_digest, release_id, releases, supplement_count, digest, checked, methods`，含车系核对或电池月份 | 专题研究 |
+| `POST` | `/api/research/comparison` | 分析 | `books` 选 2–4 个档案，`horizon` 支持 1、3、6，可选 `gate, change_pct, release_id` | `vehicles, months, scenarios`，销量、容量和需求量分列，`vehicles[].ablation` 对照基线、回归、特征修正 | 专题研究 |
+| `POST` | `/api/research/rolling` | 分析 | JSON `book, release_id, save, gate`，可选 `expected_digest, expected_supplement` 防止保存时样本变化，`gate=0.25`，范围 0–1 | `id, series, metrics, scores, details, later, reference, events, checks, protocol` | 专题研究 |
+| `POST` | `/api/research/battery` | 分析 | JSON `book, release_id, save`，可选 `expected_digest, expected_supplement, cutoff` 和 `information_date`（YYYY-MM-DD），`horizon=6` 为 1–12，`method=3` 为 0–3，`change=0` 为 −100 至 200 | `id, series, metrics, scores, details, later, vehicles, protocol` | 专题研究 |
 | `POST` | `/api/research/sync` | 管理 | 无 | `id, release_id, inserted, message`。校验内置补证包并按摘要归档 | 专题研究 |
 | `POST` | `/api/research/collect` | 管理 | JSON `domain, month, url`，可选正整数 `base_id`。领域为 `industry`、`battery` 或 `structure`，限支持的公开页面 | `id, release_id, message, items`。新增补证版本，使用时显式选择 | 专题研究 |
 
-两种研究计算均要求 `book` 为概览中对应模板的 `key`（64 位小写十六进制摘要）。`release_id` 可选，默认 `save=false` 时 `id` 为空，传 `true` 时直接生成报告编号。研究月份格式为 `YYYY-MM`。电池概览返回可用的 `cutoffs`，信息日另按月报发布时间限制最终训练区间，未知日期按次月末推定。电池算法编号依次为上月值、上年同月、近三月均值、近十二月阻尼趋势。`change` 是乘用车销量变化百分比。教师数据和补证包不覆盖市场主表。
+两种研究计算均要求 `book` 为概览中对应模板的 `key`（64 位小写十六进制摘要）。`release_id` 可选，默认 `save=false` 时 `id` 为空，传 `true` 时直接生成报告编号。研究月份格式为 `YYYY-MM`。电池概览返回可用的 `cutoffs`，信息日分别限制装车量最终训练区间、乘用车结构与容量的可用月份，未知日期按次月末推定。电池算法编号依次为上月值、上年同月、近三月均值、近十二月阻尼趋势。`change` 是乘用车销量变化百分比。教师数据和补证包不覆盖市场主表。
 
 ## 更新中心、调度与运行状态
 
 | 方法 | 路径 | 权限 | 输入 | 主要输出 | 主要调用页面 |
 |---|---|---|---|---|---|
-| `GET` | `/api/update-center/summary` | 管理 | 无 | `config, offline, parameters, gate, source, items, jobs, next_capture, policy, busy, current, versions`，兼容新字段 `snapshots, runs, october, may, autohome` | 数据采集任务、历史核验 |
+| `GET` | `/api/update-center/summary` | 管理 | 无 | `config, offline, parameters, gate, source, items, jobs, next_capture, policy, busy, current, versions`，兼容新字段 `snapshots, runs, october, may, autohome`，`snapshots[].observed_at` 为采集完成时间，`created` 为建档时间，复核未通过时 `sales` 为空 | 数据采集任务、历史核验 |
 | `GET` | `/api/update-center/system-status` | 管理 | 无 | `api_health, sqlite_connected, schema_version, disk_free_bytes, backup_count, latest_backup, busy, scheduler, active_data_version, recent_tasks, recent_errors` | 数据采集任务 |
 | `GET` | `/api/update-center/tasks/{task_id}` | 管理 | 任务编号 | `task, related_snapshots, related_spec_pages, retry_attempts_logged, retry_logs, supported_actions` | 数据采集任务、历史核验 |
 | `POST` | `/api/update-center/tasks/{task_id}/retry` | 管理 | 历史任务编号 | `id, kind, retried_from`。沿用原参数并新建关联任务，原任务运行中或缺少关键重放依据时返回 `409` | 数据采集任务、历史核验 |
@@ -146,7 +148,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/update-center/compare.csv` | 管理 | `mode=rank`，另可选 `model, release` | 按排名、车系或复核口径导出 CSV | 数据采集任务 |
 | `POST` | `/api/update-center/offline-packages` | 管理 | `multipart/form-data` 的 `file`，最大 8 MiB | `name, month, sha256, row_count, created`，仅校验暂存。用 `run/offline` 或定时任务发布 | 数据采集任务 |
 | `GET` | `/api/update-center/snapshots/{idx}/verify` | 管理 | 销量快照编号 | `status, message, evidence, sales, page_count, row_count, sha256` 等。只读复核 | 数据采集任务 |
-| `GET` | `/api/update-center/snapshots/{idx}` | 管理 | 销量快照编号，`fmt=csv`、`json` 或 `package` | 月度 CSV、JSON 快照或复核通过的离线月包 | 数据采集任务 |
+| `GET` | `/api/update-center/snapshots/{idx}` | 管理 | 销量快照编号，`fmt=csv`、`json` 或 `package` | 有效 JSON 原文可供排查。CSV 和离线包须整月复核通过，否则返回 `409`。旧格式月包还须与原件完全一致 | 数据采集任务 |
 
 动态任务地址展开后，`POST /api/update-center/run/full` 执行全量核验，`POST /api/update-center/run/transfer` 投递在售快照，`POST /api/update-center/run/specs?sid=123&limit=1` 指定车系。三者共用同一项路由和管理员权限。
 

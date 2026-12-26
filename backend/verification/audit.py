@@ -4,6 +4,7 @@ import csv
 import json
 import re
 from collections import Counter
+from datetime import datetime
 from functools import lru_cache
 from io import StringIO
 
@@ -12,6 +13,7 @@ from openpyxl import load_workbook
 from ..collection.oweidata import (
     CAPTURE_FORMAT,
     COLUMNS,
+    CST,
     EMPTY_NOTICE,
     FIELDS,
     SITE,
@@ -179,6 +181,49 @@ def _check_capture(snap):
     return True
 
 
+def _capture_time(value: object) -> datetime:
+    try:
+        if not isinstance(value, str):
+            raise ValueError
+        instant = datetime.fromisoformat(
+            value.removesuffix("Z") + ("+00:00" if value.endswith("Z") else "")
+        )
+        if instant.tzinfo is None:
+            raise ValueError
+        return instant.astimezone(CST)
+    except (OverflowError, ValueError) as exc:
+        raise ValueError("采集凭据的日期无效或缺少时区") from exc
+
+
+def _check_timeline(snap: dict, month: str) -> None:
+    """销量行摘要不包含时间。复核时另查请求、页面取证与采集区间的先后。"""
+    start, end = _capture_time(snap.get("started")), _capture_time(snap.get("finished"))
+    if end < start or end > datetime.now(CST):
+        raise ValueError("采集起止时间倒置或晚于本机时间，请核对采集设备时钟")
+    if month >= start.strftime("%Y-%m"):
+        raise ValueError("采集时目标月份尚未结束")
+    previous = start
+    page_times = []
+    for page in snap["pages"]:
+        at = _capture_time(page.get("at"))
+        if not previous <= at <= end:
+            raise ValueError("页面取证时间倒置或超出采集区间")
+        page_times.append(at)
+        previous = at
+    # 首屏可能随网页直接返回。空榜只有请求，没有实际数据页。
+    previous = start
+    for request in snap.get("requests", []):
+        at = _capture_time(request.get("time"))
+        page = request.get("page")
+        if type(page) is not int or not 1 <= page <= max(1, len(page_times)):
+            raise ValueError("分页请求记录格式异常")
+        lower = page_times[page - 2] if page > 1 else start
+        upper = page_times[page - 1] if page_times else end
+        if not max(previous, lower) <= at <= upper:
+            raise ValueError("请求时间与页面取证顺序不符")
+        previous = at
+
+
 def verify_snapshot(snap: dict, month: str) -> dict:
     """按目标月离线核验来源、整月和分页证据。该操作不发布数据。"""
     observed = snap.get("finished") or snap.get("started")
@@ -198,6 +243,7 @@ def verify_snapshot(snap: dict, month: str) -> dict:
             raise ValueError("快照月份无效")
         if snap.get("month") != month or snap.get("source") != SITE:
             raise ValueError("快照来源或月份不符")
+        _check_timeline(snap, month)
         if snap.get("unpublished"):
             if (
                 snap.get("http") != 200
@@ -263,20 +309,23 @@ def acceptance(october, may):
     return result
 
 
-def stats(snap):
-    rows = snap["rows"]
-    repeated = Counter((r[2], r[4]) for r in rows)
+def stats(snap, month=None):
+    # 库中月份与快照原文独立核对，避免错月或中断记录在摘要里显示为正式销量。
+    target = snap.get("month", "") if month is None else month
+    result = verify_snapshot(snap, target)
+    complete = result["status"] == "verified"
+    repeated = Counter((r[2], r[4]) for r in snap["rows"]) if complete else Counter()
     return dict(
-        month=snap["month"],
-        count=len(rows),
-        total=snap["total"],
-        pages=len(snap["pages"]),
-        sales=sum(r[3] for r in rows),
-        repeated=sum(n - 1 for n in repeated.values() if n > 1),
-        complete=snap["complete"],
+        month=target,
+        count=result["row_count"],
+        total=snap.get("total"),
+        pages=result["page_count"],
+        sales=result["sales"],
+        repeated=sum(n - 1 for n in repeated.values() if n > 1) if complete else None,
+        complete=complete,
         last=snap.get("finished"),
-        error=snap.get("error"),
-        sha256=snap.get("sha256"),
+        error=snap.get("error") or (result["message"] if result["status"] == "failed" else None),
+        sha256=result["sha256"],
         observed=snap.get("started"),
     )
 

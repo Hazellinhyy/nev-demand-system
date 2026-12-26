@@ -9,6 +9,7 @@ import { researchLabel } from '../api/research'
 import { versionTitle } from '../api/terms'
 import { useSession } from '../stores/session'
 import Feedback from '../components/Feedback.vue'
+import ForecastOutcomes from '../components/ForecastOutcomes.vue'
 import Modal from '../components/Modal.vue'
 import LineChart from '../components/LineChart.vue'
 
@@ -732,6 +733,11 @@ const metrics = computed(() =>
             <h3>数据来源与统计口径</h3>
             <p>{{ single.source_note }}</p>
             <p class="muted">{{ single.date_note }}</p>
+            <ForecastOutcomes
+              v-if="session.analyst"
+              :key="[selected.id, session.version, session.revision].join('-')"
+              :run-id="selected.id"
+            />
           </section>
           <div v-else class="section-head">
             <h3>

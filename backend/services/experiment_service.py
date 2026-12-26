@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from ..core.database import db_conn
 from ..domain import forecasting
 from ..domain.forecasting import ALGORITHM_NAMES
+from ..domain.forecasting.algorithms import checked_forecast
 from ..domain.forecasting.registry import compare_parameters
 from ..domain.research import battery_analysis, rolling_analysis
 from ..repositories.experiment_repository import (
@@ -27,6 +28,7 @@ from ..repositories.experiment_repository import (
 from ..repositories.user_repository import record_audit_log
 from ..schemas.experiments import CompareModelsResponse
 from ..schemas.forecast import ForecastResponse, SingleReportRequest
+from ..verification.audit import BASEHASH
 from .algorithm_catalog import library_versions
 from .forecast_service import capture_history, estimate, get_forecast
 from .market_service import current_snapshot, month_text
@@ -117,12 +119,17 @@ def _evaluate(inputs: dict) -> dict:
     for name in ALGORITHM_NAMES:
         try:
             issues = []
-            pred = forecasting._predict_named(train, test_size, name, issues)
+            pred = checked_forecast(
+                forecasting._predict_named(train, test_size, name, issues), test_size
+            )
             metrics = forecasting._metrics(actual, pred)
             future = (
                 []
                 if inputs["stale"]
-                else forecasting._predict_named(values, inputs["horizon"], name, issues)
+                else checked_forecast(
+                    forecasting._predict_named(values, inputs["horizon"], name, issues),
+                    inputs["horizon"],
+                )
             )
             results.append(
                 {
@@ -158,7 +165,8 @@ def _evaluate(inputs: dict) -> dict:
         "executed_at": datetime.now(timezone.utc).isoformat(),
         "results": results,
         "best_by_rmse": best["algorithm"] if best else None,
-        "protocol": inputs["date_note"] + "按时间顺序留出最近月份作为测试集。所有算法采用相同切分。"
+        "protocol": inputs["date_note"]
+        + "按时间顺序留出最近月份作为测试集。所有算法采用相同切分。该测试期参与选模，不能据此判断入选模型未来表现。"
         "用未取整预测计算误差，MAE、RMSE 越低越好。MAPE 排除实际销量为零的月份。"
         "sMAPE 使用两倍绝对误差除以真实值与预测值的绝对值之和，分母加 1e-9。"
         "未收敛的模型仅展示，不参与本次测试区间的 RMSE 选优。",
@@ -237,8 +245,13 @@ def _store_single(user: dict, forecast: dict, parent_id: int | None = None) -> d
     horizon = len(predicted)
     recent = sum(actual[-3:]) / 3
     average = sum(predicted) / horizon
-    basis = "经核验的月度车系销量基准数据"
-    if data.get("published_snapshots"):
+    basis = (
+        "经核验的月度车系销量基准数据"
+        if data.get("base_file_digest") == BASEHASH
+        else "本机载入的月度车系销量数据"
+    )
+    added = sorted(set(labels).intersection(data.get("published_snapshots") or {}))
+    if added:
         basis += "及鸥维数据乘用车月销量榜增量"
     data.update(
         created_at=datetime.now(timezone.utc).isoformat(),
@@ -278,7 +291,7 @@ def _store_single(user: dict, forecast: dict, parent_id: int | None = None) -> d
             )
             if k in data
         },
-        "added_months": sorted(data.get("published_snapshots") or {}),
+        "added_months": added,
         "parameters": {"algorithm": data["algorithm"] or "auto", "horizon": horizon},
         "input_digest": snapshot_digest(
             {"labels": labels, "sales": actual, "observations": data["observations"]}

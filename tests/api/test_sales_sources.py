@@ -51,7 +51,7 @@ def test_all_live_files_and_extension(client, register_login):
 
 
 def test_crawler_replay_real_pages():
-    from backend.collection.oweidata import SITE, digest, read_month
+    from backend.collection.oweidata import SITE, digest, now, read_month
     from backend.verification.audit import BUNDLE, check_source, load_json, verify_snapshot
 
     # 使用真实快照回放网页翻页动作。独立的实测证据位于 evidence/live。
@@ -136,16 +136,18 @@ def test_crawler_replay_real_pages():
     for month in ["2026-10", "2026-05"]:
         page = FakePage()
         page.data = load_json(BUNDLE / (month + ".json"))
-        out = dict(month=month, source=SITE, requests=[], pages=[], rows=[])
+        out = dict(month=month, source=SITE, requests=[], pages=[], rows=[], started=now())
         read_month(page, out, lambda x: None, pause=0)
+        out["finished"] = now()
         check_source(out, month)
         assert out["rows"] == page.data["rows"]
         assert verify_snapshot(out, month)["evidence"] == "visible_cells"
         missing = {**out, "requests": out["requests"][:-1]}
         assert verify_snapshot(missing, month)["status"] == "failed"
-        out["requests"].append({"page": out["page_count"], "status": 503})
+        final_request = {"page": out["page_count"], "time": out["pages"][-1]["at"]}
+        out["requests"].append({**final_request, "status": 503})
         assert verify_snapshot(out, month)["status"] == "failed"
-        out["requests"].append({"page": out["page_count"], "status": 200})
+        out["requests"].append({**final_request, "status": 200})
         assert verify_snapshot(out, month)["status"] == "verified"
         evidence = out["pages"][0]
         evidence["cells"][0][2] = "0"

@@ -10,6 +10,8 @@ export interface VehicleDetail {
   ambiguous: boolean
   price_range: string | null
   price_month: string | null
+  market_start: string
+  market_end: string
   scope: MarketScope
   meta: MarketMeta
   kpis: {

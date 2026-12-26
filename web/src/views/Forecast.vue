@@ -44,6 +44,23 @@ const {
 const routeAlgorithm = () =>
   typeof route.query.algorithm === 'string' ? route.query.algorithm.trim() || 'auto' : 'auto'
 const algorithm = ref(routeAlgorithm())
+const linkedPeriod = () =>
+  route.query.from === 'rolling' && horizons.includes(Number(route.query.horizon))
+    ? Number(route.query.horizon)
+    : undefined
+const recommendationPeriod = ref<number | undefined>(linkedPeriod())
+function chooseRecommendation(name: string) {
+  recommendationPeriod.value = horizon.value
+  algorithm.value = name
+}
+watch(
+  vehicle,
+  () => {
+    if (recommendationPeriod.value) algorithm.value = 'auto'
+    recommendationPeriod.value = undefined
+  },
+  { flush: 'sync' },
+)
 const resultPanel = ref<HTMLElement>()
 const reached = ref(1)
 const { data, loading, error, load, reset } = useLoad<Prediction>()
@@ -110,7 +127,10 @@ const blocked = computed(
 watch(
   () => route.query,
   () => {
-    if (route.path === '/forecast') algorithm.value = routeAlgorithm()
+    if (route.path === '/forecast') {
+      algorithm.value = routeAlgorithm()
+      recommendationPeriod.value = linkedPeriod()
+    }
   },
 )
 watch([vehicle, horizon, algorithm], () => {
@@ -130,8 +150,11 @@ function checkedDigest() {
     route.query.digest &&
     route.query.vehicle === vehicle.value &&
     route.query.algorithm === algorithm.value
-  if (fromComparison && route.query.digest !== expected)
-    throw new Error('比较时的数据版本已改变，请按当前版本重新比较或选择其他算法。')
+  if (
+    fromComparison &&
+    (route.query.digest !== expected || (route.query.energy && route.query.energy !== session.energy))
+  )
+    throw new Error('比较时的数据版本或能源范围已改变，请按当前条件重新比较或选择其他算法。')
   return expected
 }
 function generateReport() {
@@ -294,7 +317,12 @@ function exportFile(ext: 'xlsx' | 'md') {
         </label>
         <label
           >预测算法
-          <select id="algorithmSelect" v-model="algorithm" :disabled="busy">
+          <select
+            id="algorithmSelect"
+            v-model="algorithm"
+            :disabled="busy"
+            @change="recommendationPeriod = undefined"
+          >
             <option value="auto">自动选择</option>
             <option
               v-for="item in algorithms"
@@ -317,6 +345,10 @@ function exportFile(ext: 'xlsx' | 'md') {
           至少需要 8 个月连续销量。按样本长度与拟合情况选用 SARIMA、Holt-Winters、季节性朴素或均值基线。
         </p>
         <p v-else-if="chosen" class="note">{{ chosen.family }}模型，使用模型比较中的同一组参数。</p>
+        <p v-if="recommendationPeriod && recommendationPeriod !== horizon" class="notice" id="oldPeriod">
+          当前沿用 {{ recommendationPeriod }} 个月回测时选择的模型。尚未按
+          {{ horizon }} 个月重新评选，可在下方重新运行滚动回测。
+        </p>
         <button class="primary" id="forecastBtn" :disabled="blocked" type="submit">
           <ChartNoAxesCombined :size="16" />{{ loading ? '正在预测…' : '执行预测' }}
         </button>
@@ -339,7 +371,8 @@ function exportFile(ext: 'xlsx' | 'md') {
       :horizon="horizon"
       :digest="historyData.version_digest"
       :disabled="busy || loading"
-      @choose="algorithm = $event"
+      :model="algorithm"
+      @choose="chooseRecommendation"
     />
     <Feedback :error="error" :loading="loading" :on-retry="run" label="正在拟合模型、计算验证误差…" />
     <section

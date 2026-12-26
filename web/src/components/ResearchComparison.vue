@@ -8,7 +8,7 @@ import Feedback from './Feedback.vue'
 import LineChart from './LineChart.vue'
 
 const props = defineProps<{
-  archive: Overview
+  archive: Overview & { version_digest: string }
   releaseId: number | null
   mode: 'multi' | 'scenario'
 }>()
@@ -32,6 +32,17 @@ interface Vehicle {
   history: { month: string; actual: number }[]
   forecast: Point[]
   scores: Score[]
+  ablation: {
+    origins: number
+    months: number
+    count: number
+    changed: number
+    improved: number
+    worsened: number
+    naive_mae: number
+    regression_mae: number
+    adjusted_mae: number
+  }
   capacity: {
     month: string | null
     digest: string | null
@@ -129,6 +140,7 @@ function run() {
     })
     if (
       result.version_key !== props.archive.version_key ||
+      result.version_digest !== props.archive.version_digest ||
       result.supplement_hash !== props.archive.digest ||
       result.release_id !== props.releaseId
     ) {
@@ -175,6 +187,8 @@ const forecastRows = computed(() =>
 const scores = computed(() =>
   cars.value.flatMap((v) => v.scores.map((s) => ({ vehicle: v.vehicle, ...s }))),
 )
+const sample = computed(() => cars.value[0]?.ablation)
+const noChange = computed(() => cars.value.filter((v) => !v.ablation.changed).map((v) => v.vehicle))
 const percentage = (n?: Value) => pct(n == null ? null : n * 100)
 const powerSeries = computed(
   () =>
@@ -311,6 +325,49 @@ const capacityNames = { conservative: '最小值', base: '中位数', optimistic
               </tbody>
             </table>
           </div>
+        </section>
+        <section v-if="sample" class="panel stack">
+          <h2>
+            特征修正是否有效<small>{{ data.horizon }} 个月窗口 · 平均绝对误差（辆）</small>
+          </h2>
+          <p class="note">
+            各车使用相同的 {{ sample.origins }} 个预测起点，覆盖 {{ sample.months }} 个目标月份。每车
+            {{ sample.count }} 个误差点，重叠月份重复计分。以“上月值保持不变”为朴素基线。
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>车系</th>
+                  <th>上月值 MAE</th>
+                  <th>销量回归 MAE</th>
+                  <th>特征修正 MAE</th>
+                  <th>预测值改变</th>
+                  <th>绝对误差减小</th>
+                  <th>绝对误差增大</th>
+                </tr>
+              </thead>
+              <tbody id="multiAblation">
+                <tr v-for="{ vehicle, ablation: a } in cars" :key="vehicle">
+                  <td>{{ vehicle }}</td>
+                  <td>{{ fmt(a.naive_mae) }}</td>
+                  <td>{{ fmt(a.regression_mae) }}</td>
+                  <td>{{ fmt(a.adjusted_mae) }}</td>
+                  <td>{{ a.changed }} / {{ a.count }}</td>
+                  <td>{{ a.improved }}</td>
+                  <td>{{ a.worsened }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">
+            后三列逐点比较修正前后的预测及绝对误差，差值不超过百万分之一辆视作相同。仅在同一车系内比较
+            MAE，历史得分无法保证未来效果。
+          </p>
+          <p v-if="noChange.length" class="notice">
+            {{ noChange.join('、') }}
+            在本窗口修正前后的回测值相同。请结合系数与信号可用月份判断，当前回测无法证明特征带来改善。
+          </p>
         </section>
         <section class="panel stack">
           <h2>

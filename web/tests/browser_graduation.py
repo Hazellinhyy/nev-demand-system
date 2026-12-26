@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from math import isclose, sqrt
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -67,7 +68,12 @@ def recommendation(tab, shots):
     expect(tab.locator("#recommendation .periods button").last).to_have_attribute(
         "aria-pressed", "true"
     )
+    expect(tab.locator("#holdoutScores tbody tr")).to_have_count(3)
+    tab.locator("#independentCheck details summary").click()
+    expect(tab.locator("#holdoutMonths tr")).to_have_count(12)
+    assert data["periods"][3]["holdout"]["train_end"] < data["periods"][3]["holdout"]["months"][0]
     check_widths(tab, "recommendation", shots)
+    tab.locator("#recommendation .periods button").nth(2).click()
     tab.locator("#useRecommendation").click()
     expect(tab.locator("#algorithmSelect")).to_have_value(data["algorithm"])
     result = response(tab, "/api/forecast", tab.locator("#forecastBtn").click, auth=True).json()
@@ -77,6 +83,7 @@ def recommendation(tab, shots):
     )
     tab.locator("#horizonSelect").select_option("3")
     expect(tab.locator("#rollingResults")).to_have_count(0)
+    expect(tab.locator("#oldPeriod")).to_be_visible()
     print("PASS 四周期滚动回测、推荐与单车预测", data["algorithm"])
     return data["algorithm"]
 
@@ -92,6 +99,16 @@ def single_report(tab, shots, algorithm):
     expect(dialog).to_contain_text(algorithm)
     expect(dialog.locator(".plot")).to_be_visible()
     expect(dialog).to_contain_text("2027-01")
+    pending = response(
+        tab,
+        f"/api/forecast-runs/{rid}/outcomes",
+        dialog.locator("#checkOutcomes").click,
+        auth=True,
+    ).json()
+    assert pending["paired"] == 0 and pending["metrics"] is None
+    assert len(pending["points"]) == 3
+    assert all(p["actual"] is None and p["error"] is None for p in pending["points"])
+    expect(dialog.locator("#outcomeRows tr")).to_have_count(3)
     check_widths(tab, "single", shots)
     for label, ext in (("PDF", "pdf"), ("Excel", "xlsx"), ("Markdown", "md")):
         with tab.expect_download() as file:
@@ -120,6 +137,106 @@ def single_report(tab, shots, algorithm):
     print("PASS 一键生成单车报告、PDF、Excel、Markdown 和原样本重跑")
 
 
+def paired_report(tab, url, shots):
+    visit(tab, "forecast", "#historyChart .plot")
+
+    def switch(version):
+        history = response(
+            tab,
+            "/api/forecast/history",
+            lambda: tab.locator("#dataVersion").select_option(version),
+            version=version,
+            auth=True,
+        ).json()
+        assert history["vehicle"] == "Model Y" and history["version_key"] == version
+        expect(tab.locator("#historyChart .plot")).to_be_visible()
+        return dict(zip(history["history_labels"], history["history_values"], strict=True))
+
+    initial = switch("baseline")
+    assert max(initial) == "2026-05"
+    tab.locator("#horizonSelect").select_option("3")
+    tab.locator("#algorithmSelect").select_option("移动平均")
+    created = response(
+        tab,
+        "/api/forecast/reports",
+        tab.locator("#generateForecastReport").click,
+        version="baseline",
+        auth=True,
+    ).json()
+    rid = created["id"]
+    dialog = tab.locator("dialog[open]")
+    values = dialog.locator("#singleForecastTable tbody tr")
+    expect(values).to_have_count(3)
+    months = ["2026-06", "2026-07", "2026-08"]
+    assert values.locator("td:first-child").all_inner_texts() == months
+    predicted = [int(t.replace(",", "")) for t in values.locator("td:last-child").all_inner_texts()]
+    btn(tab, "关闭").click()
+    expect(dialog).to_have_count(0)
+    visit(tab, "forecast", "#historyChart .plot")
+    actual = switch("extended")
+    assert max(actual) == "2026-10"
+    tab.goto(f"{url}/web/#/reports?id={rid}")
+    expect(values).to_have_count(3)
+    assert [
+        int(t.replace(",", "")) for t in values.locator("td:last-child").all_inner_texts()
+    ] == predicted
+    result = response(
+        tab,
+        f"/api/forecast-runs/{rid}/outcomes",
+        dialog.locator("#checkOutcomes").click,
+        auth=True,
+    ).json()
+    assert result["paired"] == 3
+    expect(dialog.locator("#outcomeRows tr")).to_have_count(3)
+    errors = [p - actual[m] for m, p in zip(months, predicted, strict=True)]
+    for m, err, point in zip(months, errors, result["points"], strict=True):
+        assert point["month"] == m and point["actual"] == actual[m] and point["error"] == err
+    assert isclose(result["metrics"]["mae"], sum(map(abs, errors)) / 3, abs_tol=0.005)
+    assert isclose(result["metrics"]["rmse"], sqrt(sum(e * e for e in errors) / 3), abs_tol=0.005)
+    if shots:
+        expect(tab.locator(".toast")).to_have_count(0, timeout=12000)
+        dialog.locator(".outcomes").screenshot(path=shots / "report-check.png")
+    check_widths(tab, "outcomes", shots)
+    btn(tab, "关闭").click()
+    expect(dialog).to_have_count(0)
+    print("PASS 切换版本保留单车原预测，复核三个月后到实绩、逐月偏差、MAE 和 RMSE")
+
+
+def study(tab, shots):
+    visit(tab, "compare", "#compareBtn")
+    result = response(
+        tab,
+        "/api/forecast/recommendation/study",
+        tab.locator("#modelStudy summary").first.click,
+        auth=True,
+    )
+    data = result.json()
+    panel = tab.locator("#modelStudy")
+    expect(tab.locator("#cohortScores tbody tr")).to_have_count(3)
+    expect(tab.locator("#studyRecords tr")).to_have_count(10)
+    panel.get_by_role("button", name="下一页").click()
+    tab.locator("#studyStatus").select_option("unmatched")
+    expect(panel.locator("nav")).to_contain_text("第 1 / 2 页")
+    panel.get_by_role("button", name="重置明细").click()
+    tab.locator("#studyQuery").fill("Model Y")
+    expect(tab.locator("#studyRecords tr")).to_have_count(1)
+    panel.get_by_role("button", name="逐月核对").click()
+    expect(tab.locator("#pairedMonths tr")).to_have_count(3)
+    expect(tab.locator("#pairedMonths tr").first).to_contain_text("38,654")
+    check_widths(tab, "paired", shots)
+    btn(tab, "关闭").click()
+    with tab.expect_download() as attachment:
+        panel.get_by_role("button", name="下载完整实验").click()
+    assert attachment.value.path().read_bytes() == result.body()
+    assert len(data["records"]) == 176 and data["summary"]["counts"]["paired"] == 158
+    if shots:
+        expect(tab.locator(".toast")).to_have_count(0, timeout=12000)
+        panel.screenshot(path=shots / "study-check.png")
+    panel.scroll_into_view_if_needed()
+    check_widths(tab, "study", shots)
+    print("PASS 多车检验完整档案、未配对记录、逐月数据与四屏展示")
+
+
 def research(tab, shots):
     visit(tab, "research", "form.panel")
     for i in range(2):
@@ -143,6 +260,7 @@ def research(tab, shots):
         assert len(value["vehicles"]) == 4 and len(value["months"]) == 6
         expect(tab.locator("#" + area + "Chart .plot")).to_be_visible()
         if area == "multi":
+            expect(tab.locator("#multiAblation tr")).to_have_count(4)
             expect(tab.locator("#multiScores tr")).to_have_count(8)
             expect(tab.locator("#multiPoints tr")).to_have_count(24)
         else:
@@ -219,7 +337,9 @@ def main():
             vehicle_and_brand(tab, args.shots)
             algorithm = recommendation(tab, args.shots)
             single_report(tab, args.shots, algorithm)
+            study(tab, args.shots)
             research(tab, args.shots)
+            paired_report(tab, url, args.shots)
             offline(tab, args.shots)
             assert not errors, errors
         except Exception:

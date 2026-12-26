@@ -15,11 +15,13 @@ import { researchLabel, type Overview, type Release, type Result } from '../api/
 defineOptions({ name: 'ResearchView' })
 
 type Mode = 'rolling' | 'battery' | 'multi' | 'scenario' | 'metrics'
+type Archive = Overview & { version_digest: string }
+type Preview = Result & { parameters: { scenario_available?: string | null } }
 const session = useSession()
 const mode = ref<Mode>('rolling')
 const battery = computed(() => mode.value === 'battery')
 const release = ref<number | null>(null)
-const archive = shallowRef<Overview>()
+const archive = shallowRef<Archive>()
 const selected = ref('')
 const available = computed(() => archive.value?.books.filter((b) => b.kind === mode.value) || [])
 const book = computed(() => available.value.find((b) => b.key === selected.value))
@@ -32,7 +34,7 @@ const cutoffs = computed(() => {
   return b.cutoffs.filter((m) => !blocked || m < blocked.month)
 })
 const fetchForm = reactive({ domain: 'battery', month: '', url: '' })
-const result = shallowRef<Result>()
+const result = shallowRef<Preview>()
 const group = ref(0)
 const busy = ref(false)
 const error = ref('')
@@ -42,7 +44,7 @@ const maxRange = computed(() =>
 )
 const liftCount = computed(
   () =>
-    result.value?.details.filter((r) => {
+    points.value.filter((r) => {
       const one = r['销量回归']
       const two = r['特征修正']
       return typeof one === 'number' && typeof two === 'number' && Math.abs(one - two) > 1e-6
@@ -71,6 +73,8 @@ const scoreRows = computed(() => result.value?.scores.filter((s) => s.horizon ==
 const points = computed(
   () => result.value?.details.filter((s) => !group.value || s.horizon === group.value) || [],
 )
+const origins = computed(() => new Set(points.value.map((r) => r.origin)).size)
+const targets = computed(() => new Set(points.value.map((r) => r.month)).size)
 const unit = computed(() => (battery.value ? 'GWh' : '辆'))
 const safe = (url: string | null): url is string => !!url && /^https?:\/\/[^/\s]+/i.test(url)
 const prediction = (value: number | string) => (typeof value === 'number' ? fmt(value) : '—')
@@ -95,7 +99,7 @@ async function runTask(action: (id: number) => Promise<void>) {
 async function load(id: number) {
   result.value = undefined
   archive.value = undefined
-  const data = await api<Overview>('/api/research/overview' + query({ release_id: release.value }), {
+  const data = await api<Archive>('/api/research/overview' + query({ release_id: release.value }), {
     signal: controller.signal,
   })
   if (id !== seq) return
@@ -133,9 +137,11 @@ onMounted(reload)
 function calculate(save: boolean) {
   return runTask(async (id) => {
     const { gate, ...power } = opts
-    const response = await post<Result>('/api/research/' + mode.value, {
+    const response = await post<Preview>('/api/research/' + mode.value, {
       book: selected.value,
       release_id: release.value,
+      expected_digest: archive.value?.version_digest,
+      expected_supplement: archive.value?.digest,
       save,
       ...(battery.value ? { ...power, information_date: informationDay.value || null } : { gate }),
     })
@@ -221,6 +227,7 @@ function reloadBundled() {
     <div v-if="error" role="alert" class="notice error">
       {{ error }}
       <button v-if="!archive" @click="reloadBundled">重新加载基准资料</button>
+      <button v-else :disabled="busy" @click="reload">重新加载研究档案</button>
     </div>
     <p v-if="busy" aria-live="polite" class="muted">正在核对资料和计算结果…</p>
     <ResearchMetrics v-if="mode === 'metrics'" />
@@ -351,9 +358,12 @@ function reloadBundled() {
           <LineChart :labels="rows.map((r) => r.month)" :series="series" :unit="unit" />
           <p class="muted">{{ result.protocol }}</p>
           <p v-if="battery" class="notice">
-            下表乘用车情景沿用
-            {{ result.parameters.capacity_basis || '暂无完整月份' }} 的结构和单车容量，销量调整
-            {{ opts.change }}%。不与全国装车量相加。
+            <template v-if="result.parameters.capacity_basis">
+              乘用车情景固定使用 {{ result.parameters.capacity_basis }} 的结构和单车容量，销量调整
+              {{ opts.change }}%。 两组数据按
+              {{ result.parameters.scenario_available }} 起可用处理。折算电量不与全国装车量相加。
+            </template>
+            <template v-else>所选信息范围内缺少完整结构和容量，乘用车情景暂不可计算。</template>
           </p>
           <p v-else class="muted">
             历史曲线按月回测，样本外逐月递推。对照预测取自研究档案，外部实绩仅用于验证。
@@ -364,7 +374,7 @@ function reloadBundled() {
                 <tr>
                   <th>月份</th>
                   <th>区间</th>
-                  <th>实绩</th>
+                  <th>实绩（含后到）</th>
                   <template v-if="battery"
                     ><th>全国预测</th>
                     <th>乘用车折算</th>
@@ -414,8 +424,10 @@ function reloadBundled() {
           </div>
           <ScoreTable :rows="scoreRows" />
           <p class="muted">
-            每条完整路径的每一步计一次，相同月份可以重复。偏差为预测减实绩。综合分 = WAPE + sMAPE + 0.2 ×
-            MASE，百分比按小数参与计算，越小越好。
+            {{ origins }} 个预测起点，覆盖 {{ targets }} 个目标月，共
+            {{ points.length }}
+            个误差点。每条完整路径的每一步计一次，相同月份可以重复。偏差为预测减实绩。综合分 = WAPE +
+            sMAPE + 0.2 × MASE，百分比按小数参与计算，越小越好。
           </p>
           <details>
             <summary>各起点预测明细（{{ points.length }} 点）</summary>
@@ -452,7 +464,7 @@ function reloadBundled() {
           <ScoreTable v-if="result.later.some((r) => r.count)" :rows="result.later" />
           <p v-else class="muted">当前截止月之后暂无实绩可评分。</p>
           <p v-if="!battery" class="muted">
-            候选信号共 {{ result.events?.length }} 条，按记录月份滞后使用。{{ result.details.length }}
+            候选信号共 {{ result.events?.length }} 条，按记录月份滞后使用。所选窗口的 {{ points.length }}
             个回测点中有
             {{ liftCount }}
             个预测值因修正发生变化。特征不足时，修正前后的预测可能重合。未经逐日发布验证的信号仅作回顾性分析。

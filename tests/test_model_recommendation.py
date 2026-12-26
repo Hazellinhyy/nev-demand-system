@@ -81,6 +81,27 @@ def test_real_rolling_windows_metrics_and_reusable_model(api):
     for period in body["periods"]:
         h = period["horizon"]
         assert period["folds"] == 3
+        holdout = period["holdout"]
+        if holdout["algorithm"]:
+            assert holdout["train_end"] == labels[-h - 1]
+            assert holdout["months"] == labels[-h:]
+            assert holdout["actual"] == values[-h:]
+            assert holdout["predictions"]["seasonal"] == values[-h - 12 : -12]
+            assert holdout["predictions"]["average"] == pytest.approx(
+                [sum(values[-h - 3 : -h]) / 3] * h
+            )
+            for key, forecast in holdout["predictions"].items():
+                _check_metrics(
+                    {
+                        **holdout["metrics"][key],
+                        "points": [
+                            {"actual": a, "predicted": p, "error": p - a}
+                            for a, p in zip(values[-h:], forecast, strict=True)
+                        ],
+                    }
+                )
+        else:
+            assert holdout["reason"] and not holdout["predictions"] and not holdout["metrics"]
         train = values[: -3 * h]
         cv = round(float(np.std(train) / np.mean(train)) * 100, 3)
         metric = period["metric"]

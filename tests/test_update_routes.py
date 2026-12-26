@@ -249,20 +249,20 @@ def test_legacy_or_invalid_parameters_never_start_a_guessed_task(admin_api, monk
 def test_snapshot_history_follows_task_id_even_for_repeated_empty_months(admin_api, monkeypatch):
     from backend.core.database import db_conn
     from backend.repositories.task_repository import create_task_run
+    from backend.verification.audit import BUNDLE, load_json
 
+    empty = load_json(BUNDLE / "2026-11.json")
     with db_conn() as conn:
-        ids = [create_task_run(conn, "next", "same", "2020-01-01") for _ in range(2)]
-    monkeypatch.setattr(update_center, "next_month", lambda conn: "2020-01")
+        ids = [create_task_run(conn, "next", "same", empty["started"]) for _ in range(2)]
+    monkeypatch.setattr(update_center, "next_month", lambda conn: empty["month"])
     for idx in ids:
 
         def collect(month, callback):
+            assert month == empty["month"]
             return {
-                "month": month,
-                "unpublished": True,
-                "complete": False,
+                **empty,
                 "retries": [{"task": idx}],
                 "page_retries": [{"page": idx}],
-                "rows": [],
             }
 
         monkeypatch.setattr(update_center, "collect", collect)
@@ -278,7 +278,7 @@ def test_snapshot_history_follows_task_id_even_for_repeated_empty_months(admin_a
         assert {r["task_id"] for r in detail["related_snapshots"]} == {idx}
         assert detail["retry_logs"] == [{"task": idx}, {"page": idx}]
         assert detail["retry_attempts_logged"] == 2
-        snap = next(s for s in detail["related_snapshots"] if s["month"] == "2020-01")
+        snap = next(s for s in detail["related_snapshots"] if s["month"] == empty["month"])
         body = admin_api.get(f"{ROOT}/snapshots/{snap['id']}?fmt=json").json()
         assert body["retries"] == [{"task": idx}]
 

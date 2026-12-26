@@ -37,6 +37,8 @@ DEFINITIONS = {
     "mom": "（本月销量 − 上一自然月销量）÷ 上一自然月销量 × 100%，仅在范围内有非零基数时计算",
     "yoy": "（本月销量 − 去年同月销量）÷ 去年同月销量 × 100%，仅在范围内有非零基数时计算",
     "share": "该车型、厂商、品牌或能源类型的销量 ÷ 筛选范围总销量 × 100%，榜单搜索不改变分母",
+    "rank": "排名按筛选范围内的累计销量从高到低确定，搜索、翻页和排序不改变名次",
+    "rank_month": "末月指筛选范围内最后一个有记录的月份，未观测到的对象不填零，也不沿用旧月数据",
     "months": "筛选范围内有销量记录的月份数",
     "source": "按月汇总车系及所属厂商的销量，销量用于近似观察需求。"
     "原始口径未区分零售与批发，不代表全国市场总量。",
@@ -127,8 +129,8 @@ def _rank(
     grouped = monthly.groupby(keys, as_index=False).agg(
         sales=("sales", "sum"),
         months=("month", "nunique"),
-        latest_month=("month", "max"),
-        latest_sales=("sales", "last"),
+        last_observation=("month", "max"),
+        last_observed_sales=("sales", "last"),
     )
     if dim != "vehicle":
         grouped["vehicles"] = grouped[dim].map(frame.groupby(dim).vehicle.nunique())
@@ -143,11 +145,21 @@ def _rank(
             monthly.sales,
         )
     }
-    total = int(grouped.sales.sum())
+    total = int(d.sales.sum())
+    # groupby 默认按键排列，稳定排序使同销量时的先后顺序与详情页一致。
+    # 先确定全榜名次，再按关键词筛选。未识别品牌是未归属销量的集合，不是品牌。
+    grouped = grouped.sort_values("sales", ascending=False, kind="stable")
+    reference = monthly.month.max()
+    last = reference.year * 12 + reference.month
+    reference_label = reference.strftime("%Y-%m")
     keyword = q.strip().lower()
     items = []
+    rank = 0
     for row in grouped.itertuples(index=False):
         row_name = getattr(row, dim)
+        unassigned = dim == "brand" and row_name == UNKNOWN_BRAND
+        if not unassigned:
+            rank += 1
         identity = [getattr(row, key) for key in keys]
         if (
             keyword
@@ -155,19 +167,22 @@ def _rank(
             and (dim != "vehicle" or keyword not in row.maker.lower())
         ):
             continue
-        # 末月的环比、同比只在上一自然月、去年同月有记录时给出。
-        last = row.latest_month.year * 12 + row.latest_month.month
+        # 所有对象在同一末月比较。停销车型保留最后的真实观测，不能混入当期榜单。
+        latest = lookup.get((*identity, last))
         previous = lookup.get((*identity, last - 1))
         same = lookup.get((*identity, last - 12))
         item = {
+            "rank": None if unassigned else rank,
             "name": row_name,
             "sales": int(row.sales),
             "share": round(100 * row.sales / total, 2) if total else None,
             "months": int(row.months),
-            "latest_month": row.latest_month.strftime("%Y-%m"),
-            "latest_sales": int(row.latest_sales),
-            "mom": _ratio(int(row.latest_sales), previous),
-            "yoy": _ratio(int(row.latest_sales), same),
+            "latest_month": reference_label,
+            "latest_sales": latest,
+            "last_observation": row.last_observation.strftime("%Y-%m"),
+            "last_observed_sales": int(row.last_observed_sales),
+            "mom": _ratio(latest, previous),
+            "yoy": _ratio(latest, same),
         }
         if dim != "vehicle":
             item["vehicles"] = int(row.vehicles)
@@ -187,16 +202,16 @@ def _rank(
         # 缺失的环比、同比不参与数值比较，始终按销量排在有数值的记录之后。
         valued = [item for item in items if item[sort] is not None]
         missing = [item for item in items if item[sort] is None]
-        valued.sort(key=lambda item: item[sort], reverse=descending)
+        # 分母相同，按真实销量比较份额，避免两位小数舍入后同分打乱顺序。
+        field = "sales" if sort == "share" else sort
+        valued.sort(key=lambda item: item[field], reverse=descending)
         missing.sort(key=lambda item: -item["sales"])
         items = valued + missing
     pages = max(1, -(-len(items) // page_size))
     current = min(page, pages)
     window = items[(current - 1) * page_size : current * page_size]
     return {
-        "items": [
-            {**item, "rank": (current - 1) * page_size + i + 1} for i, item in enumerate(window)
-        ],
+        "items": window,
         "total": len(items),
         "page": current,
         "pages": pages,
@@ -327,6 +342,7 @@ def export_table(
         raise HTTPException(400, "包含不支持的筛选条件")
     snapshot = _checked_snapshot(version_digest)
     d = scoped_rows(**scope_args, snapshot=snapshot, identify=dim == "vehicle")
+    total = int(d.sales.sum())
     if dim == "monthly":
         m = _monthly(d)
         mom, yoy = _changes(m)
@@ -336,7 +352,6 @@ def export_table(
         ]
         title = "月度销量"
     elif dim == "energy":
-        total = int(d.sales.sum())
         energy = (
             d.groupby("energy_type", as_index=False)
             .agg(sales=("sales", "sum"), vehicles=("vehicle", "nunique"))
@@ -347,7 +362,7 @@ def export_table(
                 "能源类型": row.energy_type,
                 f"销量（{UNIT}）": int(row.sales),
                 "车系数量": int(row.vehicles),
-                "市场份额（%）": round(100 * row.sales / total, 2) if total else None,
+                "市场份额（%）": 100 * row.sales / total if total else None,
             }
             for row in energy.itertuples(index=False)
         ]
@@ -369,12 +384,14 @@ def export_table(
                     else {}
                 ),
                 f"区间销量（{UNIT}）": item["sales"],
-                "市场份额（%）": item["share"],
+                "市场份额（%）": 100 * item["sales"] / total if total else None,
                 "有销量月份数": item["months"],
                 "末月": item["latest_month"],
                 f"末月销量（{UNIT}）": item["latest_sales"],
                 "末月环比（%）": item["mom"],
                 "末月同比（%）": item["yoy"],
+                "最近观测月": item["last_observation"],
+                f"最近观测销量（{UNIT}）": item["last_observed_sales"],
             }
             for item in _rank(d, dim, q=q, sort=sort, order=order, page_size=max(1, len(d)))[
                 "items"
@@ -382,6 +399,25 @@ def export_table(
         ]
         title = f"{label}销量排行"
     stamp = snapshot.cutoff.strftime("%Y-%m") if not snapshot.sales.empty else "空"
+    if rows:
+        # CSV 逐行附带口径，保留标准单行表头，方便筛选、拼接和从保存的文件复核分母。
+        context = {
+            "数据版本": snapshot.label,
+            "版本摘要": snapshot.version_digest,
+            "版本截止月": stamp,
+            "筛选起月": scope_args.get("start") or "不限",
+            "筛选止月": scope_args.get("end") or "不限",
+            "能源范围": scope_args.get("energy_type") or "全部能源类型",
+            "厂商筛选": scope_args.get("maker") or "不限",
+            "车型筛选": scope_args.get("vehicle") or "不限",
+            f"筛选范围总销量（{UNIT}）": total,
+        }
+        if dim in RANK_LABELS:
+            context.update(
+                {"榜单搜索": q.strip(), "排名口径": "按筛选范围累计销量，搜索不改变排名和份额分母"}
+            )
+        for row in rows:
+            row.update(context)
     return f"市场分析_{title}_数据截至{stamp}", rows
 
 
@@ -474,6 +510,8 @@ def vehicle_detail(
             },
         ),
         "meta": _meta(snapshot, energy_type),
+        "market_start": market_totals.index.min().strftime("%Y-%m"),
+        "market_end": market_totals.index.max().strftime("%Y-%m"),
         "kpis": {
             "total_sales": total,
             "latest_month": latest.month.strftime("%Y-%m"),

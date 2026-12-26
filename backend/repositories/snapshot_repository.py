@@ -45,7 +45,7 @@ def list_pending_snapshots(
 
 
 def list_snapshot_records(
-    conn: sqlite3.Connection, stats_fn: Callable[[Dict[str, object]], Dict[str, object]]
+    conn: sqlite3.Connection, stats_fn: Callable[[Dict[str, object], str], Dict[str, object]]
 ) -> List[Dict[str, object]]:
     items: List[Dict[str, object]] = []
     complete_months: set[str] = set()
@@ -56,7 +56,7 @@ def list_snapshot_records(
             complete_months.add(r["month"])
         info = dict(r)
         snap = json.loads(info.pop("body"))
-        items.append({**info, **stats_fn(snap)})
+        items.append({**info, **stats_fn(snap, info["month"])})
     return items
 
 
@@ -153,7 +153,7 @@ def quality_counts(conn: sqlite3.Connection) -> tuple[int, int, int, int, int]:
                COALESCE(SUM(issue), 0),
                (SELECT COUNT(*) FROM ah_active),
                COALESCE((SELECT state IN ('失败','部分失败','异常隔离','中断')
-                         FROM ev_runs WHERE kind IN ('next','both') AND state<>'运行中'
+                         FROM ev_runs WHERE kind IN ('next','both','offline') AND state<>'运行中'
                          ORDER BY id DESC LIMIT 1),0)
         FROM ah_pages
         WHERE id IN (
@@ -169,7 +169,7 @@ def quality_counts(conn: sqlite3.Connection) -> tuple[int, int, int, int, int]:
 def last_market_task(conn: sqlite3.Connection) -> dict | None:
     row = conn.execute(
         """SELECT kind,state,finished FROM ev_runs
-        WHERE kind IN ('next','both','specs','sweep','transfer','full')
+        WHERE kind IN ('next','both','offline','specs','sweep','transfer','full')
         ORDER BY id DESC LIMIT 1"""
     ).fetchone()
     return dict(row) if row else None

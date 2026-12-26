@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { ChartNoAxesCombined, Check } from '@lucide/vue'
 import { api, query } from '../api'
+import { methods, type Holdout } from '../api/validation'
+import ValidationTable from './ValidationTable.vue'
 import { fmt, pct, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
 import Feedback from './Feedback.vue'
@@ -26,6 +28,7 @@ type Result = Record<Metric, number | null> & {
   points: Point[]
 }
 interface Period {
+  holdout: Holdout
   horizon: number
   folds: number
   metric: Metric
@@ -53,6 +56,7 @@ const props = defineProps<{
   digest: string
   compare?: boolean
   disabled?: boolean
+  model?: string
 }>()
 const emit = defineEmits<{ choose: [name: string] }>()
 const session = useSession()
@@ -85,7 +89,14 @@ const chart = computed(() => ({
     { name: '滚动预测', dash: true, values: points.value.map((p) => p.predicted) },
   ],
 }))
+const holdout = computed(() => selectedPeriod.value?.holdout)
 const picked = ref('')
+watch(
+  () => props.model,
+  (m) => {
+    if (m !== picked.value) picked.value = ''
+  },
+)
 function sort(field: string) {
   order.value = field === metric.value && order.value === 'asc' ? 'desc' : 'asc'
   metric.value = field as Metric
@@ -160,9 +171,11 @@ function choose(name: string) {
                 algorithm: data.algorithm,
                 horizon: data.horizon,
                 digest: data.version_digest,
+                energy: session.energy,
+                from: 'rolling',
               },
             }"
-            >用推荐模型预测</RouterLink
+            >用 {{ data.horizon }} 个月推荐模型预测</RouterLink
           >
           <button
             v-else
@@ -171,7 +184,9 @@ function choose(name: string) {
             :disabled="disabled"
             @click="choose(data.algorithm)"
           >
-            <Check :size="15" />{{ picked ? '已选用，返回设置' : '采用推荐模型' }}
+            <Check :size="15" />{{
+              picked ? '已选用，返回设置' : '采用 ' + data.horizon + ' 个月推荐模型'
+            }}
           </button>
         </template>
       </div>
@@ -243,7 +258,7 @@ function choose(name: string) {
         </table>
       </div>
       <template v-if="points.length">
-        <h2>{{ selected }}<small>样本外预测与实际销量 · 辆</small></h2>
+        <h2>{{ selected }}<small>选模期滚动预测与实际销量 · 辆</small></h2>
         <LineChart id="rollingChart" v-bind="chart" />
         <details>
           <summary>各折训练范围和逐月误差 · {{ points.length }} 条</summary>
@@ -273,6 +288,46 @@ function choose(name: string) {
           </div>
         </details>
       </template>
+      <section v-if="holdout" class="stack independent" id="independentCheck">
+        <h2>
+          独立留出检验 <small>检验滚动选模方法 · {{ period }} 个月</small>
+        </h2>
+        <template v-if="holdout.metrics && holdout.algorithm">
+          <p class="note">
+            回到 {{ holdout.train_end }}，只用当时及此前的销量完成 {{ holdout.folds }} 折选模，选出
+            <b>{{ holdout.algorithm }}</b>。下表比较随后 {{ holdout.months[0] }} 至
+            {{ holdout.months.at(-1) }} 的实绩。此处的选择与使用完整历史的当前推荐可能不同。
+          </p>
+          <ValidationTable id="holdoutScores" :values="holdout.metrics" />
+          <p class="note">
+            MAE 柱越短，平均绝对误差越小。仅检验一个历史起点，不能推断长期表现。MAPE 跳过实绩为零的月份。
+          </p>
+          <details>
+            <summary>检验期逐月对照 · 单位为辆</summary>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>月份</th>
+                    <th class="num">实绩</th>
+                    <th v-for="[k, label] in methods" :key="k" class="num">{{ label }}</th>
+                  </tr>
+                </thead>
+                <tbody id="holdoutMonths">
+                  <tr v-for="(month, i) in holdout.months" :key="month">
+                    <td>{{ month }}</td>
+                    <td class="num">{{ fmt(holdout.actual[i]) }}</td>
+                    <td v-for="[k] in methods" :key="k" class="num">
+                      {{ fmt(holdout.predictions[k]?.[i]) }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </template>
+        <p v-else class="note">{{ holdout.reason }}</p>
+      </section>
       <details>
         <summary>回测规则与推荐依据</summary>
         <p class="note">{{ data.protocol }}</p>
@@ -281,6 +336,10 @@ function choose(name: string) {
   </section>
 </template>
 <style scoped>
+.independent {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
 .advice {
   border-left: 3px solid var(--teal);
   background: var(--surface-2);

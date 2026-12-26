@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .market import MarketProvenance
 
@@ -30,7 +30,26 @@ class RollingResult(BaseModel):
     points: list[ValidationPoint]
 
 
+class HoldoutMetrics(BaseModel):
+    mae: float
+    rmse: float
+    mape: float | None
+    smape: float
+
+
+class Holdout(BaseModel):
+    reason: str
+    algorithm: str | None = None
+    train_end: str | None = None
+    folds: int = 0
+    months: list[str] = Field(default_factory=list)
+    actual: list[int] = Field(default_factory=list)
+    predictions: dict[str, list[float]] = Field(default_factory=dict)
+    metrics: dict[str, HoldoutMetrics] = Field(default_factory=dict)
+
+
 class RollingPeriod(BaseModel):
+    holdout: Holdout
     horizon: int
     folds: int
     metric: Literal["mae", "rmse"]

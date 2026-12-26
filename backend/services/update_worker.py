@@ -30,7 +30,14 @@ from ..repositories.task_repository import (
 )
 from ..repositories.user_repository import record_audit_log
 from ..schemas.tasks import task_parameters
-from ..verification.audit import BUNDLE, acceptance, check_source, load_json, match_models
+from ..verification.audit import (
+    BUNDLE,
+    acceptance,
+    check_source,
+    load_json,
+    match_models,
+    verify_snapshot,
+)
 from . import market_service as market
 from . import spec_service as sc
 
@@ -40,9 +47,12 @@ LOCK = threading.Lock()
 def add_snapshot(c, s, origin, verification=False, *, task_id=None):
     month = s["month"]
     state = "暂无数据" if s.get("unpublished") else "失败"
-    if s.get("complete"):
-        check_source(s, month)
-        state = "对照样本" if month == "2026-05" or verification else "待校验"
+    if s.get("complete") or s.get("unpublished"):
+        result = verify_snapshot(s, month)
+        if result["status"] == "failed":
+            raise ValueError(result["message"])
+        if result["status"] == "verified":
+            state = "对照样本" if month == "2026-05" or verification else "待校验"
     return snapshots.save_snapshot(c, s, state, origin, now(), task_id=task_id)
 
 

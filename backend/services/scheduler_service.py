@@ -39,15 +39,16 @@ def update_schedule(payload: dict, user: dict) -> Dict[str, Any]:
     with db_conn() as c:
         update_scheduler_config(c, enabled, hours, next_ts, mode)
         mode = get_scheduler_config(c)["update_mode"]
-    record_audit_log(
-        actor_id=user["id"],
-        actor_username=user["username"],
-        action="update_center.schedule",
-        target_type="ev_config",
-        target_id="1",
-        result="updated",
-        detail=f"设置定时更新计划：enabled={enabled}, hours={hours}, mode={mode}",
-    )
+        record_audit_log(
+            actor_id=user["id"],
+            actor_username=user["username"],
+            action="update_center.schedule",
+            target_type="ev_config",
+            target_id="1",
+            result="updated",
+            detail=f"设置定时更新计划：enabled={enabled}, hours={hours}, mode={mode}",
+            conn=c,
+        )
     next_iso = (
         datetime.fromtimestamp(next_ts, tz=CST).isoformat(timespec="seconds") if enabled else None
     )

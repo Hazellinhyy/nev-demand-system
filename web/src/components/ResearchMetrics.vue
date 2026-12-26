@@ -14,7 +14,13 @@ interface Entry {
   algorithm: string
   horizon: number
   data_version: string
-  config: { as_of?: string; parameters?: { gate?: number; method?: string }; input_digest?: string }
+  config: {
+    as_of?: string
+    test_start?: string
+    test_end?: string
+    parameters?: { gate?: number; method?: string }
+    version_digest?: string
+  }
   metrics: Score
   integrity_error?: boolean
 }
@@ -28,8 +34,22 @@ const { load, data, loading, error } = useLoad<{ items: Entry[]; total: number }
 const selected = ref<Entry[]>([])
 const order = ref<'asc' | 'desc'>('asc')
 type Field = 'mae' | 'rmse' | 'wape' | 'smape'
-const metric = ref<Field>('rmse')
+const metric = ref<Field>('wape')
 const fields: Field[] = ['mae', 'rmse', 'wape', 'smape']
+const mixed = computed(() => {
+  if (selected.value.length < 2) return false
+  const signatures = selected.value.map((r) => [
+    r.vehicle,
+    r.config.test_start,
+    r.config.test_end,
+    r.metrics.count,
+    r.config.version_digest,
+  ])
+  return (
+    signatures.some((s) => s.some((value) => value == null)) ||
+    new Set(signatures.map((s) => JSON.stringify(s))).size > 1
+  )
+})
 const sorted = computed(() =>
   [...selected.value].sort((a, b) => {
     const x = a.metrics[metric.value],
@@ -58,6 +78,9 @@ function clear() {
   selected.value = []
   keyword.value = applied.value = ''
   page.value = 1
+  order.value = 'asc'
+  metric.value = 'wape'
+  size.value = 10
 }
 function search() {
   const q = keyword.value.trim()
@@ -73,9 +96,7 @@ function toggle(entry: Entry) {
 watch(
   kind,
   () => {
-    page.value = 1
-    applied.value = keyword.value = ''
-    selected.value = []
+    clear()
   },
   { flush: 'sync' },
 )
@@ -99,7 +120,15 @@ watch([kind, applied, page, size], refresh, { immediate: true })
       ><button>查询</button>
       <button
         type="button"
-        :disabled="!selected.length && !keyword && !applied && page === 1"
+        :disabled="
+          !selected.length &&
+          !keyword &&
+          !applied &&
+          page === 1 &&
+          size === 10 &&
+          order === 'asc' &&
+          metric === 'wape'
+        "
         @click="clear"
       >
         重置
@@ -125,7 +154,7 @@ watch([kind, applied, page, size], refresh, { immediate: true })
               <th>实验</th>
               <th>训练截止</th>
               <th>数据版本</th>
-              <th>预测期</th>
+              <th>样本外预测期</th>
               <th>评估点</th>
             </tr>
           </thead>
@@ -169,12 +198,19 @@ watch([kind, applied, page, size], refresh, { immediate: true })
         <h2>已选实验 · {{ selected.length }}</h2>
         <small>使用保存时的回测指标，MAE、RMSE 单位为{{ unit }}</small>
       </div>
+      <p class="note">
+        汇总 1、3、6 个月完整路径的逐步误差，重叠月份重复计分。样本外预测期不参与历史评分。
+      </p>
+      <p v-if="mixed" class="notice" role="status">
+        所选实验的研究对象、测试期、点数或版本存在差异或信息缺失。排序供查阅，不能据此判断哪个模型更好。
+      </p>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>实验对象</th>
-              <th>训练截止</th>
+              <th>历史测试期</th>
+              <th>计分点</th>
               <th>方法或系数</th>
               <SortTh
                 v-for="f in fields"
@@ -191,7 +227,8 @@ watch([kind, applied, page, size], refresh, { immediate: true })
           <tbody id="metricComparison">
             <tr v-for="r in sorted" :key="r.id">
               <td>#{{ r.id }} {{ r.vehicle }}</td>
-              <td>{{ r.config.as_of }}</td>
+              <td>{{ r.config.test_start ?? '—' }} 至 {{ r.config.test_end ?? '—' }}</td>
+              <td>{{ r.metrics.count ?? '—' }}</td>
               <td>
                 {{
                   kind === 'rolling'

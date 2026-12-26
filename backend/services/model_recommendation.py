@@ -187,6 +187,80 @@ def _period(
     }
 
 
+def select_period(series: tuple[float, ...], labels: list[str], horizon: int, digest: str) -> dict:
+    """单一周期的选模，只传入截止当时可用的销量。供外层检验和批量审计共用。"""
+    origins = _origins(len(series), horizon)
+    return _period(horizon, origins, series, labels, dict.fromkeys(origins, horizon), digest)
+
+
+def forecast_at_origin(
+    series: tuple[float, ...], labels: list[str], horizon: int, digest: str
+) -> dict:
+    """在不知道检验期实绩的条件下，先封存推荐规则和两条固定基线的预测。"""
+    if horizon not in HORIZONS or len(labels) != len(series) or len(series) < _MIN_TRAIN:
+        raise ValueError("周期或输入序列不符合回测要求")
+    period = select_period(series, labels, horizon, digest)
+    name = period["best_algorithm"]
+    detail = {
+        "train_start": labels[0],
+        "train_end": labels[-1],
+        "train_months": len(labels),
+        "folds": period["folds"],
+        "metric": period["metric"],
+        "algorithm": name,
+        "reason": period["reason"],
+        "predictions": {},
+    }
+    if name:
+        for method, algorithm in [
+            ("selected", name),
+            ("seasonal", "季节性朴素"),
+            ("average", "移动平均"),
+        ]:
+            try:
+                values, issues = _fit(digest, algorithm, series, horizon)
+            except Exception as exc:
+                detail.update(reason=_failure(algorithm, exc), predictions={})
+                break
+            if issues:
+                detail.update(
+                    reason=f"{algorithm} 在检验起点未收敛，无法进行配对检验。", predictions={}
+                )
+                break
+            detail["predictions"][method] = list(values)
+    return detail
+
+
+def paired_scores(predictions: dict[str, list[float]], actual: list[int]) -> dict:
+    if not actual or set(predictions) != {"selected", "seasonal", "average"}:
+        raise ValueError("缺少配对预测或实际销量")
+    if any(len(p) != len(actual) for p in predictions.values()):
+        raise ValueError("预测月数与实绩月数不相同")
+    return {
+        key: forecasting._metrics(np.asarray(actual, dtype=float), np.asarray(values, dtype=float))
+        for key, values in predictions.items()
+    }
+
+
+def _holdout(series: tuple[float, ...], labels: list[str], horizon: int, digest: str) -> dict:
+    """独立的外层时间检验。检验的是选模流程，不能据此更改该起点的决定。"""
+    required = horizon + max(12, _MIN_TRAIN + 2 * horizon)
+    if len(series) < required:
+        return {
+            "reason": f"至少需要 {required} 个月，才能留出最后 {horizon} 个月检验，并在此前完成两折选模和去年同期对照。"
+        }
+    origin = forecast_at_origin(series[:-horizon], labels[:-horizon], horizon, digest)
+    if not origin["predictions"]:
+        return {"reason": origin["reason"]}
+    actual = list(map(int, series[-horizon:]))
+    return {
+        **origin,
+        "actual": actual,
+        "months": labels[-horizon:],
+        "metrics": paired_scores(origin["predictions"], actual),
+    }
+
+
 def get_recommendation(vehicle: str, horizon: int = 6, energy_type: str | None = None) -> dict:
     if horizon not in HORIZONS:
         raise HTTPException(422, "预测周期请选择 1、3、6 或 12 个月。")
@@ -216,6 +290,9 @@ def get_recommendation(vehicle: str, horizon: int = 6, energy_type: str | None =
         except Exception as exc:
             reason += "完整历史重拟合失败，暂不推荐。" + _failure(algorithm, exc)
             algorithm = None
+    # 当前推荐已确定，另用更早的起点检验选模流程，不回写本次赢家。
+    for period in periods:
+        period["holdout"] = _holdout(series, labels, period["horizon"], snapshot.version_digest)
     return {
         "vehicle": vehicle,
         "maker": str(rows.iloc[-1].maker),

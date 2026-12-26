@@ -39,6 +39,8 @@ watch(data, (item) => {
 const restriction = computed(() => {
   const h = history.data.value
   if (!h) return ''
+  if (h.version_digest !== data.value?.meta.version_digest)
+    return '销量版本已变化，请重新加载详情后再预测。'
   if (h.stale)
     return '最后观测为 ' + h.last_observation + '，早于版本截止月，仅可进行符合条件的历史回测。'
   return h.history_months < 8
@@ -183,21 +185,22 @@ const back = computed(() => ({
           <div>
             <dt>市场份额</dt>
             <dd>{{ marketShare(kpis.share, kpis.total_sales) }}</dd>
-            <small>{{ energy }} · 共 {{ fmt(kpis.market_sales) }} 辆</small>
+            <small>{{ energy }} · 全部厂商共 {{ fmt(kpis.market_sales) }} 辆</small>
           </div>
           <div>
             <dt>区间销量排名</dt>
             <dd>
               {{ fmt(kpis.rank) }} <small>/ {{ fmt(kpis.market_vehicles) }}</small>
             </dd>
-            <small>按相同能源范围与时间比较</small>
+            <small>参照期 {{ data.market_start }} 至 {{ data.market_end }}</small>
           </div>
         </dl>
         <details>
           <summary>统计口径与品牌依据</summary>
           <p class="note">
             {{ data.brand_source }}。{{ data.meta.definitions.source }}
-            价格为样本记录区间，不代表实时成交价。排名数值越小越靠前，缺月不补零。
+            价格为样本记录区间，不代表实时成交价。市场份额与排名按全部厂商在参照期内的同能源范围计算，
+            包括本车型无记录的月份。车型自身的环比与同比只比较有实绩的对应月份，缺月不补零。
           </p>
         </details>
       </section>
@@ -267,6 +270,13 @@ const back = computed(() => ({
         <template v-else>
           <Feedback :error="history.error.value" :loading="history.loading.value" :on-retry="refresh" />
           <p class="notice" v-if="restriction">{{ restriction }}</p>
+          <button
+            v-if="history.data.value && history.data.value.version_digest !== data.meta.version_digest"
+            type="button"
+            @click="refresh"
+          >
+            重新加载详情
+          </button>
           <div class="toolbar">
             <select :disabled="forecast.loading.value" v-model.number="horizon" aria-label="预测周期">
               <option v-for="n in horizons" :value="n" :key="n">{{ n }} 个月</option>
@@ -290,7 +300,19 @@ const back = computed(() => ({
               >{{ link[1] }}<ArrowUpRight :size="14"
             /></RouterLink>
           </div>
-          <p class="note">以 {{ energy }} 中该车系最近一段连续销量训练。历史筛选区间仅影响上方展示。</p>
+          <p
+            v-if="history.data.value && history.data.value.version_digest === data.meta.version_digest"
+            class="note"
+          >
+            按{{ energy }}范围内该车系最近一段连续销量训练（{{ history.data.value.history_labels[0] }} 至
+            {{ history.data.value.last_observation }}）。
+            <template v-if="field('variant') && field('variant') !== energy"
+              >上方历史只列{{
+                field('variant')
+              }}记录，模型按所选能源范围取样，可能包含该车系其他能源类别的月份。</template
+            >
+            时间筛选仅影响上方展示。
+          </p>
           <Feedback
             :loading="forecast.loading.value"
             :error="forecast.error.value"

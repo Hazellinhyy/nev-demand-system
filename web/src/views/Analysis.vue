@@ -156,6 +156,7 @@ const criterion = computed(() =>
 )
 const tabLabel = computed(() => tabs.find((item) => item.value === tab.value)?.label ?? '')
 const definition = computed(() => data.value?.meta.definitions ?? {})
+const shareLabel = computed(() => (maker.value || vehicle.value ? '筛选内占比' : '市场份额'))
 
 function exportCsv() {
   return perform(async (signal) => {
@@ -271,7 +272,7 @@ function exportCsv() {
                   <tr>
                     <th>能源类型</th>
                     <th class="num">销量（辆）</th>
-                    <th class="num">市场份额</th>
+                    <th class="num">{{ shareLabel }}</th>
                     <th class="num">车系数量</th>
                   </tr>
                 </thead>
@@ -293,12 +294,18 @@ function exportCsv() {
           <template v-else>
             <header class="section-head">
               <h2>
-                {{ tabLabel + '排行'
-                }}<small>{{ scope.end_month ? '区间累计' : '累计' }}销量、份额与末月变化</small>
+                {{ tabLabel + '排行' }}<small>区间累计销量 · 统一比较末月 {{ scope.end_month }}</small>
               </h2>
             </header>
             <p v-if="tab === 'brand'" class="note">
-              品牌按核验目录与车系、厂商唯一匹配。无法唯一归属的销量计入“未识别”，保留在市场总量中。
+              品牌按核验目录与车系、厂商唯一匹配。“未识别”合计无法归属的销量，计入分母，不占品牌名次。
+            </p>
+            <p class="note" id="rankingBasis">
+              {{ definition.rank }}。{{ shareLabel }}以本次筛选的
+              {{ fmt(data.kpis.total_sales) }} 辆为分母。
+              <template v-if="maker || vehicle"
+                >车型详情页另以同一时间与能源范围内全部厂商为参照。</template
+              >
             </p>
             <form class="toolbar" @submit.prevent="find">
               <input
@@ -370,13 +377,13 @@ function exportCsv() {
                     <SortTh
                       field="share"
                       :numeric="true"
-                      label="市场份额"
+                      :label="shareLabel"
                       :sort="sort"
                       :order="order"
                       @select="sortBy"
                     />
                     <th>有销量月份</th>
-                    <th>末月</th>
+                    <th>最近观测月</th>
                     <SortTh
                       field="latest_sales"
                       :numeric="true"
@@ -405,9 +412,11 @@ function exportCsv() {
                   </tr>
                 </thead>
                 <tbody id="topTable">
-                  <tr v-for="item in items" :key="item.rank + item.name + (item.maker || '')">
+                  <tr v-for="item in items" :key="item.rank ?? item.name">
                     <td>
-                      <span class="rank" :class="{ high: item.rank <= 3 }">{{ item.rank }}</span>
+                      <span class="rank" :class="{ high: item.rank != null && item.rank <= 3 }">{{
+                        item.rank ?? '—'
+                      }}</span>
                       <b class="name"
                         ><RouterLink
                           v-if="tab === 'vehicle'"
@@ -430,7 +439,12 @@ function exportCsv() {
                     <td class="num">{{ fmt(item.sales) }}</td>
                     <td class="num">{{ marketShare(item.share, item.sales) }}</td>
                     <td class="num">{{ item.months }}</td>
-                    <td>{{ item.latest_month }}</td>
+                    <td>
+                      {{ item.last_observation }}
+                      <small v-if="item.latest_sales == null" class="muted"
+                        >当月 {{ fmt(item.last_observed_sales) }} 辆</small
+                      >
+                    </td>
                     <td class="num">{{ fmt(item.latest_sales) }}</td>
                     <td class="num">{{ signed(item.mom) }}</td>
                     <td class="num">{{ signed(item.yoy) }}</td>
@@ -488,7 +502,7 @@ function exportCsv() {
               @go="page = $event"
             />
             <p class="note">
-              {{ definition.share }}；{{ definition.mom }}；{{ definition.yoy }}。{{
+              {{ definition.rank_month }}。{{ definition.mom }}。{{ definition.yoy }}。{{
                 definition.vehicle_count
               }}。
             </p>

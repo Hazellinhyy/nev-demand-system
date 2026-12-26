@@ -44,10 +44,25 @@ def _recursive_ml(train: np.ndarray, steps: int, kind: str) -> np.ndarray:
                 + [float(np.mean(history[-window:])) for window in WINDOWS]
             ]
         )
-        pred = max(0.0, float(model.predict(features)[0]))
+        pred = float(checked_forecast(model.predict(features), 1)[0])
         out.append(pred)
         history.append(pred)
     return np.asarray(out)
+
+
+def _converged(fit) -> bool:
+    """状态空间模型用 converged，Holt-Winters 的优化器返回 success。"""
+    status = getattr(fit, "mle_retvals", None)
+    if status is None:
+        return True
+    return bool(status.get("converged", status.get("success", True)))
+
+
+def checked_forecast(prediction, steps: int) -> np.ndarray:
+    values = np.asarray(prediction, dtype=float)
+    if values.shape != (steps,) or not np.all(np.isfinite(values)):
+        raise ValueError("预测序列长度不符或包含无效数值")
+    return np.maximum(0, values)
 
 
 def _predict_named(
@@ -78,9 +93,9 @@ def _predict_named(
         from statsmodels.tsa.statespace.sarimax import SARIMAX as estimator
 
     fit = estimator(values, **params).fit(**fit_params)
-    if issues is not None and not getattr(fit, "mle_retvals", {}).get("converged", True):
+    if issues is not None and not _converged(fit):
         issues.append("拟合未收敛")
-    return np.maximum(0, np.asarray(fit.forecast(steps), dtype=float))
+    return checked_forecast(fit.forecast(steps), steps)
 
 
 def fit_forecast(values: np.ndarray, horizon: int):
@@ -99,11 +114,9 @@ def fit_forecast(values: np.ndarray, horizon: int):
                     enforce_invertibility=False,
                 )
                 fit = model.fit(disp=False, maxiter=100)
-                if not fit.mle_retvals.get("converged", True):
+                if not _converged(fit):
                     raise ValueError("拟合未收敛，使用备选模型")
-                return np.maximum(
-                    0, np.asarray(fit.forecast(steps=steps), dtype=float)
-                ), "SARIMA(1,1,1)(1,1,1,12)"
+                return checked_forecast(fit.forecast(steps=steps), steps), "SARIMA(1,1,1)(1,1,1,12)"
             except Exception:
                 pass
         if len(train) >= 24:
@@ -116,9 +129,9 @@ def fit_forecast(values: np.ndarray, horizon: int):
                     initialization_method="estimated",
                 )
                 fit = model.fit(optimized=True)
-                return np.maximum(
-                    0, np.asarray(fit.forecast(steps), dtype=float)
-                ), "Holt-Winters（加法季节模型）"
+                if not _converged(fit):
+                    raise ValueError("拟合未收敛，使用备选模型")
+                return checked_forecast(fit.forecast(steps), steps), "Holt-Winters（加法季节模型）"
             except Exception:
                 pass
         if len(train) >= 12:

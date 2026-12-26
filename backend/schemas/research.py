@@ -14,6 +14,8 @@ class Options(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     book: str = Field(pattern=r"^[a-f0-9]{64}$")
     release_id: Optional[int] = Field(default=None, ge=1)
+    expected_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    expected_supplement: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     save: bool = False
 
 
@@ -40,6 +42,7 @@ class Overview(BaseModel):
     books: list[dict]
     version: str
     version_key: str
+    version_digest: str
     release_id: int | None
     releases: list[dict]
     supplement_count: int

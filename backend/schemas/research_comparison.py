@@ -36,6 +36,20 @@ class Capacity(BaseModel):
     kwh_max: float | None
 
 
+class Ablation(BaseModel):
+    """同一起点、同一预测窗口逐个配对，已有误差表仍保留原始量纲。"""
+
+    origins: int
+    months: int
+    count: int
+    changed: int
+    improved: int
+    worsened: int
+    naive_mae: float
+    regression_mae: float
+    adjusted_mae: float
+
+
 class ResearchVehicle(BaseModel):
     vehicle: str
     maker: str
@@ -44,6 +58,7 @@ class ResearchVehicle(BaseModel):
     history: list[dict]
     forecast: list[dict]
     scores: list[dict]
+    ablation: Ablation
     capacity: Capacity
 
 

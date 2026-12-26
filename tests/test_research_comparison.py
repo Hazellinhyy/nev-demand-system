@@ -169,3 +169,31 @@ def test_capacity_gaps_and_no_correction(api, monkeypatch):
         assert covered["gwh"] is not None and missing["gwh"] is None and missing["kwh"] is None
         assert scenario["gwh"] is None and scenario["monthly"][0]["gwh"] is None
     assert result["scenarios"][0]["sales"] == 0
+
+
+@pytest.mark.parametrize("horizon", [1, 3, 6])
+def test_paired_ablation_uses_the_same_origins_for_every_method(api, horizon):
+    from statistics import mean
+
+    _login(api)
+    keys = _books(api)
+    result = _run(api, {"books": keys, "horizon": horizon})
+    for car in result["vehicles"]:
+        source = api.post("/api/research/rolling", json={"book": car["book"]}).json()
+        rows = [r for r in source["details"] if r["horizon"] == horizon]
+        stat = car["ablation"]
+        assert stat["origins"] == 16 - horizon
+        assert stat["months"] == 15
+        assert stat["count"] == len(rows) == horizon * (16 - horizon)
+        assert stat["changed"] == sum(abs(r["销量回归"] - r["特征修正"]) > 1e-6 for r in rows)
+        diffs = [abs(r["销量回归"] - r["actual"]) - abs(r["特征修正"] - r["actual"]) for r in rows]
+        assert stat["improved"] == sum(d > 1e-6 for d in diffs)
+        assert stat["worsened"] == sum(d < -1e-6 for d in diffs)
+        for model, field in (
+            ("上月值", "naive_mae"),
+            ("销量回归", "regression_mae"),
+            ("特征修正", "adjusted_mae"),
+        ):
+            assert stat[field] == pytest.approx(mean(abs(r[model] - r["actual"]) for r in rows))
+        if car["vehicle"] == "宏光MINIEV":
+            assert stat["changed"] == 0

@@ -55,6 +55,26 @@ def _capacity(basis: dict) -> dict:
     }
 
 
+def _ablation(result: dict, horizon: int) -> dict:
+    """只统计所选完整路径，不把别的窗口中相同起点及步长再计入。"""
+    rows = [r for r in result["details"] if r["horizon"] == horizon]
+    scores = {s["name"]: s["mae"] for s in result["scores"] if s["horizon"] == horizon}
+    regression, adjusted = STAGES[-2:]
+    differences = [abs(r[regression] - r["actual"]) - abs(r[adjusted] - r["actual"]) for r in rows]
+    tolerance = 1e-6
+    return dict(
+        origins=len({r["origin"] for r in rows}),
+        months=len({r["month"] for r in rows}),
+        count=len(rows),
+        changed=sum(abs(r[regression] - r[adjusted]) > tolerance for r in rows),
+        improved=sum(d > tolerance for d in differences),
+        worsened=sum(d < -tolerance for d in differences),
+        naive_mae=scores[STAGES[0]],
+        regression_mae=scores[regression],
+        adjusted_mae=scores[adjusted],
+    )
+
+
 def _vehicle(book: dict, params: ComparisonOptions, checks: list[dict], basis: dict) -> dict:
     try:
         result = rolling_analysis(
@@ -70,6 +90,7 @@ def _vehicle(book: dict, params: ComparisonOptions, checks: list[dict], basis: d
         "archive_id": book.get("archive_id"),
         "history": result["series"][:n],
         "forecast": result["series"][n : n + params.horizon],
+        "ablation": _ablation(result, params.horizon),
         "scores": [
             s
             for s in result["scores"]

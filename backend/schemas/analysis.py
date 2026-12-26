@@ -47,7 +47,7 @@ class EnergyShare(BaseModel):
 
 
 class RankItem(BaseModel):
-    rank: int
+    rank: int | None
     name: str
     maker: Optional[str] = None
     energy_type: Optional[str] = None
@@ -59,7 +59,9 @@ class RankItem(BaseModel):
     months: int
     vehicles: Optional[int] = None
     latest_month: Optional[str] = None
-    latest_sales: int
+    latest_sales: int | None
+    last_observation: str
+    last_observed_sales: int
     mom: Optional[float] = None
     yoy: Optional[float] = None
 
@@ -150,5 +152,7 @@ class VehicleDetailResponse(BaseModel):
     price_month: str | None
     scope: Scope
     kpis: VehicleKpis
+    market_start: str
+    market_end: str
     monthly: list[VehicleMonthlyPoint]
     meta: MarketMeta

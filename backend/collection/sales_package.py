@@ -2,10 +2,8 @@
 
 import hashlib
 import json
-from datetime import datetime
 
 from ..verification.audit import BUNDLE, load_json, verify_snapshot
-from .oweidata import CST
 
 PACKAGE_FORMAT = "nev-sales-v1"
 PACKAGE_SUFFIX = ".nev-sales.json"
@@ -26,22 +24,11 @@ def _validate(snapshot, expected_month):
         raise ValueError("无法作为离线更新包：" + result["message"])
     if expected_month < "2026-06":
         raise ValueError("基准月份不能作为新增销量导入")
-    try:
-        started = datetime.fromisoformat(snapshot["started"])
-        finished = datetime.fromisoformat(snapshot["finished"])
-        if not started.tzinfo or not finished.tzinfo or finished < started:
-            raise ValueError
-    except (KeyError, ValueError, TypeError) as exc:
-        raise ValueError("需要有时区且顺序正确的采集起止时间") from exc
-    if expected_month >= min(
-        started.astimezone(CST).strftime("%Y-%m"), datetime.now(CST).strftime("%Y-%m")
-    ):
-        raise ValueError("只接受采集时已结束的月份")
     if result["evidence"] == "row_hashes":
         # 旧快照没有可重算的原始网页文本。仅兼容随仓库分发、可独立对照的原件。
         original = BUNDLE / (expected_month + ".json")
-        if not original.is_file() or load_json(original)["sha256"] != result["sha256"]:
-            raise ValueError("非随包月份需要逐页可见文本证据，请用新版采集器重新抓取")
+        if not original.is_file() or _json(load_json(original)) != _json(snapshot):
+            raise ValueError("旧快照必须与原件一致，否则请用新版采集器重新抓取逐页可见文本")
 
 
 def pack_snapshot(snap: dict) -> bytes:

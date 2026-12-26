@@ -50,7 +50,7 @@ export interface MarketScope {
 }
 
 export interface RankItem {
-  rank: number
+  rank: number | null
   name: string
   maker: string | null
   energy_type: string | null
@@ -62,7 +62,9 @@ export interface RankItem {
   months: number
   vehicles: number | null
   latest_month: string | null
-  latest_sales: number
+  latest_sales: number | null
+  last_observation: string
+  last_observed_sales: number
   mom: number | null
   yoy: number | null
 }

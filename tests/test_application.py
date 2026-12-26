@@ -36,6 +36,12 @@ def _operations(routes):
             yield route.path, method.lower()
 
 
+def test_bundled_study_can_be_verified_on_desktop():
+    from backend.services.recommendation_study import read_study
+
+    assert b'"frozen_digest"' in read_study()
+
+
 def test_documented_api_and_access_levels():
     """接口表逐项与 FastAPI 装配后的方法、路径和角色依赖核对。"""
     doc = (Path(__file__).resolve().parents[1] / "docs" / "API兼容性清单.md").read_text(
@@ -77,8 +83,8 @@ def test_app_factory_and_lifecycle(isolated_local_db, monkeypatch):
     for app in (first, second):
         paths = app.openapi()["paths"]
         actual = list(_operations(app.routes))
-        assert len(paths) == 72
-        assert len(actual) == len(set(actual)) == 75
+        assert len(paths) == 74
+        assert len(actual) == len(set(actual)) == 77
         assert {
             ("/api/market/overview", "get"),
             ("/api/market/vehicle", "get"),
@@ -87,7 +93,9 @@ def test_app_factory_and_lifecycle(isolated_local_db, monkeypatch):
             ("/api/forecast/history", "get"),
             ("/api/forecast/reports", "post"),
             ("/api/forecast-runs/{run_id}/report.pdf", "get"),
+            ("/api/forecast-runs/{run_id}/outcomes", "get"),
             ("/api/forecast/recommendation", "get"),
+            ("/api/forecast/recommendation/study", "get"),
             ("/api/research/comparison", "post"),
             ("/api/data-quality/issues", "get"),
             ("/api/admin/data-versions", "get"),

@@ -362,3 +362,68 @@ def test_published_research_exports_preserve_measurements_and_separate_inputs(ap
     repeated = ok(api.get(f"/api/forecast-runs/{child['id']}"))
     assert saved["config"]["input_digest"] == repeated["config"]["input_digest"]
     assert repeated["result"]["research"] == original
+
+
+@pytest.mark.parametrize("kind", ["rolling", "battery"])
+def test_version_change_after_preview_prevents_saving_another_sample(api, kind):
+    overview = ok(api.get("/api/research/overview"))
+    book = next(b for b in overview["books"] if b["kind"] == kind)
+    payload = dict(
+        book=book["key"],
+        expected_digest=overview["version_digest"],
+        expected_supplement=overview["digest"],
+    )
+    path = "/api/research/" + kind
+    preview = ok(api.post(path, json=payload))
+    assert preview["version_digest"] == overview["version_digest"]
+    stale = api.post(path, json={**payload, "save": True}, headers={"X-NEV-Version": "baseline"})
+    assert stale.status_code == 409 and "已变化" in stale.json()["detail"]
+    stale = api.post(path, json={**payload, "save": True, "expected_supplement": "a" * 64})
+    assert stale.status_code == 409
+    assert not ok(api.get("/api/forecast-runs"))["items"]
+
+
+def test_scenario_dates_gate_capacity_independently_and_replay(api):
+    book = next(b for b in books(api) if b["kind"] == "battery")
+    october = next(m for m in book["months"] if m["month"] == "2025-10")
+    assert october["available"] == "2025-11-12"
+    assert october["scenario_available"] == "2025-11-30"
+    before = post_book(api, book, information_date="2025-11-12", save=True)
+    after = post_book(api, book, information_date="2025-11-30")
+    assert before["as_of"] == after["as_of"] == "2025-10"
+    assert before["parameters"]["capacity_basis"] == "2025-09"
+    assert after["parameters"]["capacity_basis"] == "2025-10"
+    assert before["series"][-7]["basis"] is None and before["series"][-7]["passenger_gwh"] is None
+    assert after["series"][-7]["basis"] == "2025-10"
+    assert all(p["basis"] == "2025-09" for p in before["series"][-6:])
+    assert [p["forecast"] for p in before["series"]] == [p["forecast"] for p in after["series"]]
+    assert before["scores"] == after["scores"]
+    run = ok(api.post(f"/api/forecast-runs/{before['id']}/rerun"))
+    child = ok(api.get(f"/api/forecast-runs/{run['id']}"))["result"]["research"]
+    assert child["parameters"] == before["parameters"] and child["series"] == before["series"]
+
+
+def test_late_passenger_release_delays_entire_scenario_even_after_capacity_is_available():
+    from backend.domain.research import usable_scenario
+    from backend.services.research_assets import battery_months
+
+    month = "2026-01"
+    book = dict(
+        rows=[
+            dict(
+                month=month,
+                battery=dict(values=dict(total=7)),
+                capacity=dict(values=dict(bev_kwh=40, phev_kwh=20, erev_kwh=30)),
+            )
+        ]
+    )
+    split = dict(
+        month=month, domain="structure", published="2026-03-08", values=dict(bev=2, phev=3, erev=1)
+    )
+    (row,) = battery_months(book, [split])
+    assert row["available"] == "2026-02-28" and row["scenario_available"] == "2026-03-08"
+    assert not usable_scenario(row, "2026-03-07")
+    assert usable_scenario(row, "2026-03-08")
+    # 旧输入没有分项日期，回放保留已归档的计算口径。
+    row.pop("scenario_available")
+    assert usable_scenario(row, "2026-03-07")

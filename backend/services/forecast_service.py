@@ -11,6 +11,7 @@ from ..domain.forecasting import (
     compute_time_scope,
     extract_last_contiguous_series,
 )
+from ..domain.forecasting.algorithms import checked_forecast
 from ..domain.forecasting.registry import PRESETS
 from .market_service import (
     MarketSnapshot,
@@ -77,8 +78,13 @@ def named_metrics(values: np.ndarray, name: str, minimum: int) -> Optional[dict]
     if size - test_size < minimum:
         return None
     try:
-        pred = forecasting._predict_named(values[:-test_size], test_size, name)
-    except ValueError:
+        issues = []
+        pred = checked_forecast(
+            forecasting._predict_named(values[:-test_size], test_size, name, issues), test_size
+        )
+        if issues:
+            return None
+    except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError, ImportError, OSError):
         return None
     return {
         **forecasting._metrics(values[-test_size:], pred),
@@ -128,12 +134,38 @@ def estimate(values: np.ndarray, horizon: int, algorithm: str | None):
                 400, f"{selected} 至少需要 {minimum} 个月连续销量，当前只有 {len(values)} 个月"
             )
         try:
-            forecast_values = forecasting._predict_named(values, horizon, selected)
+            issues = []
+            forecast_values = checked_forecast(
+                forecasting._predict_named(values, horizon, selected, issues), horizon
+            )
+            if issues:
+                raise HTTPException(
+                    409,
+                    f"{selected} 使用完整历史拟合未收敛，未生成预测。请更换算法或使用自动选择。",
+                )
             metrics = named_metrics(values, selected, minimum)
-        except ValueError as exc:
-            raise HTTPException(400, f"{selected} 无法完成预测：{exc}") from exc
+        except (
+            ValueError,
+            RuntimeError,
+            ArithmeticError,
+            np.linalg.LinAlgError,
+            ImportError,
+            OSError,
+        ) as exc:
+            if selected == "XGBoost" and "xgboost" in str(exc).lower():
+                raise HTTPException(
+                    400, "当前环境无法加载 XGBoost，请核对可选依赖或更换算法。"
+                ) from exc
+            raise HTTPException(
+                400, f"{selected} 未能产生完整有效的预测，请核对样本或更换算法。"
+            ) from exc
         model_name = selected
-    return [int(round(max(0, x))) for x in forecast_values], model_name, metrics, selected
+    return (
+        [int(round(x)) for x in checked_forecast(forecast_values, horizon)],
+        model_name,
+        metrics,
+        selected,
+    )
 
 
 def get_forecast(

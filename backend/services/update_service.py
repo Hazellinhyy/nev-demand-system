@@ -15,7 +15,6 @@ from ..db.migrator import DEFAULT_BACKUP_ROOT, get_migration_status
 from ..domain.history_clean import EVIDENCE as HISTORY_CHECK
 from ..domain.may_reconcile import EVIDENCE
 from ..repositories.snapshot_repository import (
-    get_snapshot_body,
     get_verification_pair,
     list_snapshot_records,
     snapshot_record,
@@ -59,7 +58,7 @@ def get_update_center_summary() -> Dict[str, Any]:
     oct_info = (
         {
             "month": oct_snap.get("month"),
-            "pass": bool(oct_snap.get("complete")) and len(oct_snap.get("rows", [])) == 629,
+            "pass": verify_snapshot(oct_snap, "2026-10")["status"] == "verified",
             "rows": len(oct_snap.get("rows", [])),
             "pages": len(oct_snap.get("pages", [])),
         }
@@ -87,6 +86,7 @@ def get_update_center_summary() -> Dict[str, Any]:
     snapshots_alias = [
         {
             **it,
+            "observed_at": it.get("last"),
             "rows": it.get("count", 0),
             "check": {"reason": it.get("note")},
         }
@@ -308,36 +308,42 @@ def comparison_file(mode: str) -> tuple[bytes, str]:
     return comparison_csv(compare(may["rows"])), "may_by_rank.csv"
 
 
-def snapshot_export(idx: int, fmt: str) -> dict | tuple[bytes, str]:
-    with db_conn() as c:
-        data = get_snapshot_body(c, idx)
-    if data is None:
-        raise HTTPException(404, "快照不存在")
-    if fmt == "json":
-        return data
-    if fmt == "package":
-        from ..collection.sales_package import PACKAGE_SUFFIX, pack_snapshot
-
-        if verify_sales_snapshot(idx)["status"] != "verified":
-            raise HTTPException(409, "快照未通过复核，不能生成离线包")
-        try:
-            return pack_snapshot(data), data["month"] + PACKAGE_SUFFIX
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
-    return csv_data([FIELDS] + data["rows"]), data["month"] + ".csv"
-
-
-def verify_sales_snapshot(idx: int) -> dict:
-    # 目标月份来自库中独立列，不能仅靠快照自身声明。重放不访问外站也不改发布状态。
+def _snapshot_for_replay(idx: int) -> tuple[dict, str]:
+    # 目标月份来自独立列。复核与导出读取同一条记录，避免重新查询时内容已变。
     with db_conn() as c:
         row = snapshot_record(c, idx)
     if not row:
         raise HTTPException(404, "快照不存在")
     try:
-        snap = json.loads(row["body"] or "{}")
+        data = json.loads(row["body"] or "{}")
     except (ValueError, TypeError):
-        snap = {}
-    return verify_snapshot(snap if isinstance(snap, dict) else {}, row["month"] or "")
+        data = {}
+    return data if isinstance(data, dict) else {}, row["month"] or ""
+
+
+def snapshot_export(idx: int, fmt: str) -> dict | tuple[bytes, str]:
+    data, month = _snapshot_for_replay(idx)
+    if fmt not in ("json", "csv", "package"):
+        raise HTTPException(400, "快照只支持 CSV、JSON 或离线包")
+    if fmt == "json":
+        if not data:
+            raise HTTPException(409, "快照原文缺失或无法解析")
+        return data
+    if verify_snapshot(data, month)["status"] != "verified":
+        raise HTTPException(409, "缺少经过核验的整月销量，请下载 JSON 检查原始凭据")
+    if fmt == "package":
+        from ..collection.sales_package import PACKAGE_SUFFIX, pack_snapshot
+
+        try:
+            return pack_snapshot(data), month + PACKAGE_SUFFIX
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    return csv_data([FIELDS] + data["rows"]), month + ".csv"
+
+
+def verify_sales_snapshot(idx: int) -> dict:
+    data, month = _snapshot_for_replay(idx)
+    return verify_snapshot(data, month)
 
 
 def history_csv(nev_only: bool = False) -> bytes:

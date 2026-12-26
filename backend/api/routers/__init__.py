@@ -9,6 +9,7 @@ from .market import router as market_router
 from .recommendation import router as recommendation_router
 from .reports import router as reports_router
 from .research import router as research_router
+from .research_comparison import router as research_comparison_router
 from .update_center import router as update_center_router
 from .users import router as users_router
 
@@ -20,6 +21,7 @@ ROUTERS = (
     experiments_router,
     reports_router,
     research_router,
+    research_comparison_router,
     auth_router,
     users_router,
     datasets_router,

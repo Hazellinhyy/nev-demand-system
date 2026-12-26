@@ -6,13 +6,15 @@ import { fmt } from '../api/view'
 import { useSession } from '../stores/session'
 import MonthlyEvidence from '../components/MonthlyEvidence.vue'
 import LineChart from '../components/LineChart.vue'
+import ResearchComparison from '../components/ResearchComparison.vue'
+import ResearchMetrics from '../components/ResearchMetrics.vue'
 import ScoreTable from '../components/ScoreTable.vue'
 import { versionTitle, monthLabel } from '../api/terms'
 import { researchLabel, type Overview, type Release, type Result } from '../api/research'
 
 defineOptions({ name: 'ResearchView' })
 
-type Mode = 'rolling' | 'battery'
+type Mode = 'rolling' | 'battery' | 'multi' | 'scenario' | 'metrics'
 const session = useSession()
 const mode = ref<Mode>('rolling')
 const battery = computed(() => mode.value === 'battery')
@@ -140,6 +142,7 @@ function calculate(save: boolean) {
     if (id !== seq) return
     group.value = 0
     result.value = response
+    if (save && !response.id) throw new Error('服务器未确认保存，请在报告中心核对。')
     if (save) session.notify('已保存实验 #' + response.id, 'success')
   })
 }
@@ -166,12 +169,20 @@ function reloadBundled() {
     <div class="section-head">
       <div class="toolbar">
         <button
-          :aria-pressed="!battery"
-          :class="{ primary: !battery }"
+          :aria-pressed="mode === 'rolling'"
+          :class="{ primary: mode === 'rolling' }"
           :disabled="busy"
           @click="switchTab('rolling')"
         >
-          <ChartLine :size="16" />四车滚动回测
+          <ChartLine :size="16" />车型两阶段预测
+        </button>
+        <button
+          :aria-pressed="mode === 'multi'"
+          :class="{ primary: mode === 'multi' }"
+          :disabled="busy"
+          @click="switchTab('multi')"
+        >
+          多车型预测对比
         </button>
         <button
           :aria-pressed="battery"
@@ -179,10 +190,26 @@ function reloadBundled() {
           :disabled="busy"
           @click="switchTab('battery')"
         >
-          <BatteryCharging :size="17" />电池需求
+          <BatteryCharging :size="17" />动力电池需求预测
+        </button>
+        <button
+          :aria-pressed="mode === 'scenario'"
+          :class="{ primary: mode === 'scenario' }"
+          :disabled="busy"
+          @click="switchTab('scenario')"
+        >
+          电池需求情景
+        </button>
+        <button
+          :aria-pressed="mode === 'metrics'"
+          :class="{ primary: mode === 'metrics' }"
+          :disabled="busy"
+          @click="switchTab('metrics')"
+        >
+          实验指标对比
         </button>
       </div>
-      <label
+      <label v-if="mode !== 'metrics'"
         >补充资料<select v-model="release" :disabled="busy" @change="reload">
           <option :value="null">基准补充资料</option>
           <option v-for="r in archive?.releases" :key="r.id" :value="r.id">
@@ -196,7 +223,16 @@ function reloadBundled() {
       <button v-if="!archive" @click="reloadBundled">重新加载基准资料</button>
     </div>
     <p v-if="busy" aria-live="polite" class="muted">正在核对资料和计算结果…</p>
-    <template v-if="archive && book">
+    <ResearchMetrics v-if="mode === 'metrics'" />
+    <ResearchComparison
+      v-else-if="archive && (mode === 'multi' || mode === 'scenario')"
+      :key="mode"
+      :archive="archive"
+      :release-id="release"
+      :mode="mode"
+    />
+    <template v-else-if="archive && book">
+      <h2 v-if="!battery">四车滚动回测<small>销量回归与特征修正</small></h2>
       <form class="panel stack" @submit.prevent="calculate(false)">
         <div class="toolbar">
           <label

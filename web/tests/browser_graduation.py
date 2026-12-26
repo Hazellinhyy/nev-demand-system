@@ -79,6 +79,47 @@ def recommendation(tab, shots):
     print("PASS 四周期滚动回测、推荐与单车预测", data["algorithm"])
 
 
+def research(tab, shots):
+    visit(tab, "research", "form.panel")
+    for i in range(2):
+        tab.get_by_label("研究档案").select_option(index=i)
+        response(tab, "/api/research/rolling", btn(tab, "运行预览").click, auth=True)
+        value = response(tab, "/api/research/rolling", btn(tab, "保存实验").click, auth=True).json()
+        assert value["id"]
+        expect(tab.get_by_text("查看报告 #", exact=False)).to_be_visible()
+    btn(tab, "实验指标对比").click()
+    checks = tab.locator("#metricRuns input")
+    expect(checks).to_have_count(2)
+    checks.first.check()
+    checks.last.check()
+    expect(tab.locator("#metricComparison tr")).to_have_count(2)
+    check_widths(tab, "metrics", shots)
+    for title, area in [("多车型预测对比", "multi"), ("电池需求情景", "scenario")]:
+        btn(tab, title).click()
+        value = response(
+            tab, "/api/research/comparison", tab.locator("#runResearchComparison").click, auth=True
+        ).json()
+        assert len(value["vehicles"]) == 4 and len(value["months"]) == 6
+        expect(tab.locator("#" + area + "Chart .plot")).to_be_visible()
+        if area == "multi":
+            expect(tab.locator("#multiScores tr")).to_have_count(8)
+            expect(tab.locator("#multiPoints tr")).to_have_count(24)
+        else:
+            expect(tab.locator("#scenarioTotals tr")).to_have_count(3)
+            expect(tab.locator("#scenarioPoints tr")).to_have_count(24)
+            tab.locator("#scenarioChoice").select_option("optimistic")
+            for item in value["scenarios"]:
+                assert item["gwh"] is not None
+                assert (
+                    abs(item["gwh"] - sum(p["sales"] * p["kwh"] / 1e6 for p in item["points"]))
+                    < 1e-7
+                )
+        check_widths(tab, area, shots)
+    tab.locator("#scenarioChange").fill("15")
+    expect(tab.locator("#scenarioTotals")).to_have_count(0)
+    print("PASS 实验归档指标对照、四车型预测、三情景电量复算")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", default="chromium")
@@ -108,6 +149,7 @@ def main():
             account(tab, "grad_admin", secret, register=False)
             vehicle_and_brand(tab, args.shots)
             recommendation(tab, args.shots)
+            research(tab, args.shots)
             assert not errors, errors
         except Exception:
             if args.shots:

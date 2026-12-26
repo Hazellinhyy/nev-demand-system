@@ -43,7 +43,7 @@ def run(tab, url, shots, admin):
     for kind in ("rolling", "battery"):
         if kind == "battery":
             tab.goto(url + "/web/#/research")
-            btn("电池需求").click()
+            btn("动力电池需求预测").click()
             tab.get_by_label("信息日（选填）").fill("2026-12-14")
             expect(tab.get_by_label("训练截止")).to_have_value("2026-10")
             tab.get_by_label("训练截止").select_option("2026-05")

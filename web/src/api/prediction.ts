@@ -8,7 +8,14 @@ interface Metrics {
   train_months?: number
   validation_model: string
 }
+interface Calibration {
+  origin: string
+  peers: number
+  factors: number[]
+  sample_digest: string
+}
 export interface Prediction extends Omit<VehicleHistory, 'history_months'> {
+  peer_inputs?: { fit: Calibration; validation: Calibration | null } | null
   model: string
   algorithm: string | null
   observations: Record<string, string | number | null>[]

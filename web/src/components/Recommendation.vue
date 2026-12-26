@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ChartNoAxesCombined, Check } from '@lucide/vue'
 import { api, query } from '../api'
-import { methods, type Holdout } from '../api/validation'
+import { holdoutMethods, peerName, type Holdout } from '../api/validation'
 import ValidationTable from './ValidationTable.vue'
 import { fmt, pct, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
@@ -42,6 +42,7 @@ interface Period {
 }
 interface Advice {
   vehicle: string
+  stale: boolean
   horizon: number
   version_digest: string
   history_months: number
@@ -92,6 +93,9 @@ const chart = computed(() => ({
   ],
 }))
 const holdout = computed(() => selectedPeriod.value?.holdout)
+const availableMethods = computed(() =>
+  holdoutMethods.filter(([key]) => holdout.value?.predictions[key]?.length),
+)
 const picked = ref('')
 watch(
   () => props.model,
@@ -304,6 +308,35 @@ function choose(name: string) {
             {{ holdout.months.at(-1) }} 的实绩。此处的选择与使用完整历史的当前推荐可能不同。
           </p>
           <ValidationTable id="holdoutScores" :values="holdout.metrics" />
+          <p v-if="holdout.algorithm === '季节修正加权均值' && holdout.metrics.weighted" class="note">
+            该起点滚动选模恰好选中加权对照，两行结果相同。
+          </p>
+          <p v-if="holdout.weighted_note" class="note">{{ holdout.weighted_note }}</p>
+          <div v-if="holdout.peer_count" class="toolbar">
+            <p class="note">
+              实验模型「{{ peerName }}」使用截至 {{ holdout.train_end }} 的
+              {{ holdout.peer_count }}
+              个车系估计季节变化。该方法在已知实绩后设计，仅作历史回放，不参与上方滚动选模。
+            </p>
+            <RouterLink
+              v-if="!data.stale && !disabled"
+              id="tryPeer"
+              class="button"
+              :to="{
+                path: '/forecast',
+                query: {
+                  vehicle: data.vehicle,
+                  algorithm: peerName,
+                  horizon: 3,
+                  energy: session.energy,
+                  digest: data.version_digest,
+                  from: 'peer',
+                },
+              }"
+              >试用车群模型预测 3 个月</RouterLink
+            >
+          </div>
+          <p class="note" v-else-if="holdout.peer_note">{{ holdout.peer_note }}</p>
           <p class="note">
             MAE 柱越短，平均绝对误差越小。仅检验一个历史起点，不能推断长期表现。MAPE 跳过实绩为零的月份。
           </p>
@@ -315,14 +348,14 @@ function choose(name: string) {
                   <tr>
                     <th>月份</th>
                     <th class="num">实绩</th>
-                    <th v-for="[k, label] in methods" :key="k" class="num">{{ label }}</th>
+                    <th v-for="[k, label] in availableMethods" :key="k" class="num">{{ label }}</th>
                   </tr>
                 </thead>
                 <tbody id="holdoutMonths">
                   <tr v-for="(month, i) in holdout.months" :key="month">
                     <td>{{ month }}</td>
                     <td class="num">{{ fmt(holdout.actual[i]) }}</td>
-                    <td v-for="[k] in methods" :key="k" class="num">
+                    <td v-for="[k] in availableMethods" :key="k" class="num">
                       {{ fmt(holdout.predictions[k]?.[i]) }}
                     </td>
                   </tr>

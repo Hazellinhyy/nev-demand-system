@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, CarFront, ChartNoAxesCombined, FileDown, FileText, Info } from '@lucide/vue'
 import { api, download, post, query } from '../api'
+import { peerName } from '../api/validation'
 import { horizons, useForecastVehicle } from '../composables/useForecastVehicle'
 import ForecastEvidence from '../components/ForecastEvidence.vue'
 import { fmt, pct, useAction, useLoad } from '../api/view'
@@ -62,6 +63,7 @@ watch(
   { flush: 'sync' },
 )
 const resultPanel = ref<HTMLElement>()
+const algorithmSelect = ref<HTMLSelectElement>()
 const reached = ref(1)
 const { data, loading, error, load, reset } = useLoad<Prediction>()
 const catalog = useLoad<{ items: CatalogItem[] }>()
@@ -80,14 +82,19 @@ const params = computed(() => ({
   algorithm: algorithm.value,
 }))
 const algorithms = computed(() =>
-  (catalog.data.value?.items ?? []).filter((item) => item.kind === 'compare'),
+  (catalog.data.value?.items ?? []).filter((item) => ['compare', 'single'].includes(item.kind)),
 )
+const peerAllowed = computed(() => horizon.value === 3 && session.energy === '新能源汽车')
 const chosen = computed(() => algorithms.value.find((item) => item.name === algorithm.value))
 const compareLink = computed(() => ({
   path: '/compare',
   query: { vehicle: vehicle.value.trim(), horizon: horizon.value },
 }))
 const display = computed(() => data.value && predictionSeries(data.value))
+const calibrations = computed(() => {
+  const info = data.value?.peer_inputs
+  return info ? [info.fit, ...(info.validation ? [info.validation] : [])] : []
+})
 const stage = computed(() => {
   if (loading.value) return 5
   if (data.value) return 6
@@ -102,6 +109,8 @@ const unavailable = computed(() => {
       ? '该车型在数据截止月没有销量记录，可前往模型评估与比较查看历史回测。'
       : '该车型在数据截止月没有销量记录，连续样本也不足 22 个月，暂不能进行模型比较。'
   if (h.history_months < 8) return '单车预测至少需要 8 个月连续销量，请选择其他车型。'
+  if (algorithm.value === peerName && !peerAllowed.value)
+    return '车群季节修正仅用于新能源汽车范围的 3 个月预测。请调整周期和能源范围或选择其他算法。'
   if (algorithm.value !== 'auto' && !chosen.value && catalog.data.value)
     return '算法目录中没有此模型，请重新选择。'
   if (chosen.value && !chosen.value.available) return chosen.value.reason || '所选算法在当前环境不可用'
@@ -130,6 +139,7 @@ watch(
     if (route.path === '/forecast') {
       algorithm.value = routeAlgorithm()
       recommendationPeriod.value = linkedPeriod()
+      if (route.query.from === 'peer') void nextTick(() => algorithmSelect.value?.focus())
     }
   },
 )
@@ -324,6 +334,7 @@ function exportFile(ext: 'xlsx' | 'md') {
           >预测算法
           <select
             id="algorithmSelect"
+            ref="algorithmSelect"
             v-model="algorithm"
             :disabled="busy"
             @change="recommendationPeriod = undefined"
@@ -333,9 +344,9 @@ function exportFile(ext: 'xlsx' | 'md') {
               v-for="item in algorithms"
               :key="item.name"
               :value="item.name"
-              :disabled="!item.available"
+              :disabled="!item.available || (item.name === peerName && !peerAllowed)"
             >
-              {{ item.name }} ·
+              {{ item.name }}{{ item.name === peerName ? '（新能源 3 个月）' : '' }} ·
               {{
                 item.available
                   ? '至少 ' + Math.max(8, item.min_train_months || 0) + ' 个月'
@@ -348,6 +359,11 @@ function exportFile(ext: 'xlsx' | 'md') {
         <p v-if="catalog.loading.value" role="status" class="note">正在读取算法目录…</p>
         <p v-else-if="algorithm === 'auto'" class="note">
           至少需要 8 个月连续销量。按样本长度与拟合情况选用 SARIMA、Holt-Winters、季节性朴素或均值基线。
+        </p>
+        <p v-else-if="algorithm === peerName" class="note" id="peerMethod">
+          实验模型。按至少 17
+          个月连续记录筛选新能源车系，以去年同期车群变动的中位数修正本车最近三月加权销量。 需至少 10
+          个合格车系，满 20 个月时可留出最近三个月检验。点击“执行预测”后生成结果。
         </p>
         <p v-else-if="chosen" class="note">{{ chosen.family }}模型，使用模型比较中的同一组参数。</p>
         <p v-if="recommendationPeriod && recommendationPeriod !== horizon" class="notice" id="oldPeriod">
@@ -413,6 +429,41 @@ function exportFile(ext: 'xlsx' | 'md') {
         </header>
         <LineChart id="forecastChart" :labels="display.labels" :series="display.series" />
         <p class="notice">{{ data.note }}</p>
+        <details v-if="data.peer_inputs" class="panel" id="peerEvidence">
+          <summary>车群依据与三个月修正系数</summary>
+          <p class="note">
+            每个车系以去年同期三个月分别除以前三月均值，比例限制在 0 到 2。 各月取车群中位数后向 1
+            收缩一半。下表展示四位小数，计算使用未取整值。
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>用途</th>
+                  <th>截止月</th>
+                  <th>车系数</th>
+                  <th>第 1 月</th>
+                  <th>第 2 月</th>
+                  <th>第 3 月</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in calibrations" :key="row.origin">
+                  <td>{{ row === data.peer_inputs.fit ? '预测' : '留出验证' }}</td>
+                  <td>{{ row.origin }}</td>
+                  <td>{{ row.peers }}</td>
+                  <td v-for="(m, i) in row.factors" :key="i">{{ m.toFixed(4) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">
+            预测车群输入 SHA256
+            <span class="mono" style="overflow-wrap: anywhere">{{
+              data.peer_inputs.fit.sample_digest
+            }}</span>
+          </p>
+        </details>
       </section>
       <section class="panel stack">
         <header class="section-head">

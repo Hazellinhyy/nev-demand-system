@@ -15,6 +15,7 @@ const defaults = { start: '', end: '', q: '' }
 const filters = ref({ ...defaults })
 const applied = ref({ ...defaults })
 const kind = ref<ReviewFilter>('all')
+const gap = ref('')
 const sort = ref('sales')
 const order = ref<'asc' | 'desc'>('desc')
 const size = ref(10)
@@ -22,6 +23,9 @@ const fingerprint = ref('')
 const { data, loading, error, load } = useLoad<EnergyReview>()
 const { perform, busy, problem } = useAction()
 const summary = computed(() => data.value?.summary)
+const pendingSales = computed(() =>
+  data.value?.gaps.reduce((sum, g) => sum + (!gap.value || gap.value === g.key ? g.sales : 0), 0),
+)
 const sourceList = computed(() => {
   if (!data.value) return ''
   const { version_key, version_digest, review_digest, sources } = data.value
@@ -43,6 +47,7 @@ function url(page: number, fmt = 'json') {
     query({
       ...applied.value,
       kind: kind.value,
+      gap: gap.value,
       sort: sort.value,
       order: order.value,
       version_digest: props.digest,
@@ -80,6 +85,10 @@ function toggle(e: Event) {
 function search() {
   if (invalid.value) return
   applied.value = { ...filters.value }
+  changeKind()
+}
+function changeKind() {
+  gap.value = ''
   void refresh()
 }
 function reset() {
@@ -207,7 +216,7 @@ function exportCSV(monthly: boolean) {
           {{ pct(summary.direction_rate) }}，仍有
           {{ fmt(summary.pending) }} 行待核验。多动力车系不拆分单一动力销量。
         </p>
-        <details>
+        <details id="reviewMonths">
           <summary>逐月影响 · {{ data.monthly.length }} 个月</summary>
           <div class="table-wrap">
             <table aria-label="逐月补证影响">
@@ -264,10 +273,24 @@ function exportCSV(monthly: boolean) {
         <div class="toolbar">
           <label
             >证据明细 · {{ fmt(data.total) }} 行
-            <select id="energyReviewKind" v-model="kind" :disabled="busy || loading" @change="refresh()">
+            <select
+              id="energyReviewKind"
+              v-model="kind"
+              :disabled="busy || loading"
+              @change="changeKind"
+            >
               <option v-for="(title, k) in reviewKinds" :key="k" :value="k">{{ title }}</option>
             </select></label
           >
+          <label v-if="kind === 'pending' && data.gaps.length">
+            待核验原因
+            <select id="energyReviewGap" v-model="gap" :disabled="busy || loading" @change="refresh()">
+              <option value="">全部原因 · {{ fmt(summary.pending) }} 行</option>
+              <option v-for="g in data.gaps" :key="g.key" :value="g.key">
+                {{ g.label }} · {{ fmt(g.rows) }} 行
+              </option>
+            </select>
+          </label>
           <span class="muted">仅筛选原未识别记录，汇总不变</span>
           <button
             id="reviewRecords"
@@ -278,6 +301,10 @@ function exportCSV(monthly: boolean) {
             导出全部明细 CSV
           </button>
         </div>
+        <p v-if="kind === 'pending' && data.total && !loading" id="reviewPending" class="notice">
+          所选原因涉及 {{ fmt(data.total) }} 条记录，共 {{ fmt(pendingSales) }} 辆，能源归属尚未确定。
+          原因按涉及销量排序。晚于销量月的依据仅供追查，不计入补证。
+        </p>
         <div v-if="data.items.length" class="table-wrap">
           <table aria-label="待核验记录逐行证据">
             <thead>
@@ -319,7 +346,13 @@ function exportCSV(monthly: boolean) {
                 <td>{{ r.energy_type }}</td>
                 <td>{{ reviewKinds[r.kind] }}</td>
                 <td>{{ r.proposed || '—' }}</td>
-                <td class="basis">{{ r.evidence }}</td>
+                <td class="basis">
+                  {{ r.evidence }}
+                  <details v-if="r.trace">
+                    <summary>查看来源定位</summary>
+                    <small>{{ r.trace }}</small>
+                  </details>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -361,6 +394,14 @@ summary {
 }
 .basis {
   min-width: 230px;
+  max-width: 420px;
   white-space: normal;
+}
+.basis details {
+  margin-top: 6px;
+}
+.basis small {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 </style>

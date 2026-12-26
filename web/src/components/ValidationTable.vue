@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { methods, type Scores } from '../api/validation'
+import { holdoutMethods, type HoldoutScores } from '../api/validation'
 import { fmt, pct } from '../api/view'
 
-const props = defineProps<{ values: Partial<Scores>; pooled?: boolean }>()
+const props = defineProps<{ values: HoldoutScores; pooled?: boolean }>()
 const rows = computed(() =>
-  methods.flatMap(([k, label]) => {
+  holdoutMethods.flatMap(([k, label]) => {
     const metrics = props.values[k]
     return metrics ? [{ label, ...metrics }] : []
   }),
 )
+const min = computed(() => Math.min(...rows.value.map((r) => r.mae)))
 const max = computed(() => Math.max(1, ...rows.value.map((r) => r.mae)))
 </script>
 <template>
@@ -26,10 +27,10 @@ const max = computed(() => Math.max(1, ...rows.value.map((r) => r.mae)))
         </tr>
       </thead>
       <tbody>
-        <tr v-for="(r, i) in rows" :key="r.label">
+        <tr v-for="r in rows" :key="r.label">
           <td>{{ r.label }}</td>
           <td class="num">
-            <span class="magnitude" :class="{ chosen: i === 0 }"
+            <span class="magnitude" :class="{ chosen: r.mae === min }"
               ><i :style="{ width: (r.mae / max) * 100 + '%' }" /></span
             >{{ fmt(r.mae) }}
           </td>

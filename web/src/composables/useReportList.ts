@@ -1,4 +1,4 @@
-import { computed, reactive, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { query } from '../api'
 import { versionTitle } from '../api/terms'
 import { useLoad } from '../api/view'
@@ -15,6 +15,7 @@ const blank = {
 }
 const versions = ['baseline', 'extended']
 const pageSize = 12
+export type ReportFilters = typeof blank
 
 export function useReportList<Item>(path: string) {
   const {
@@ -28,10 +29,13 @@ export function useReportList<Item>(path: string) {
     page: number
     page_size: number
   }>()
-  const filters = reactive({ ...blank })
+  const filters = ref({ ...blank })
   const applied = shallowRef({ ...blank })
+  const appliedCount = computed(() => Object.values(applied.value).filter(Boolean).length)
   const changed = computed(() =>
-    (Object.keys(blank) as (keyof typeof blank)[]).some((key) => filters[key] !== applied.value[key]),
+    (Object.keys(blank) as (keyof ReportFilters)[]).some(
+      (key) => filters.value[key] !== applied.value[key],
+    ),
   )
   const requested = ref(1)
   const page = computed(() => index.value?.page ?? requested.value)
@@ -53,15 +57,16 @@ export function useReportList<Item>(path: string) {
     )
   }
   function search() {
-    applied.value = { ...filters }
+    applied.value = { ...filters.value }
     return loadPage(1)
   }
   function resetFilters() {
-    Object.assign(filters, blank)
+    filters.value = { ...blank }
     return search()
   }
   return {
     filters,
+    appliedCount,
     versions,
     changed,
     index,

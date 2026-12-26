@@ -56,7 +56,7 @@ def review(tab, shots):
     expect(panel).to_contain_text("67.57%")
     expect(panel).to_contain_text("68.18%")
     expect(panel).to_contain_text("77.33%")
-    panel.locator("details summary").click()
+    panel.locator("#reviewMonths summary").click()
     months = panel.get_by_role("table", name="逐月补证影响").locator("tbody tr")
     expect(months).to_have_count(len(initial["monthly"]))
     expect(months.last).to_contain_text("2026-10")
@@ -82,17 +82,36 @@ def review(tab, shots):
     q = tab.locator("#energyReviewQuery")
     kind = tab.locator("#energyReviewKind")
     records = panel.get_by_role("table", name="待核验记录逐行证据").locator("tbody tr")
+    response(tab, URL, lambda: kind.select_option("pending"), auth=True)
+    gap = panel.locator("#energyReviewGap")
+    early = response(tab, URL, lambda: gap.select_option("early"), auth=True).json()
+    assert early["summary"] == initial["summary"] and early["total"] == 8005
+    expect(panel.locator("#reviewPending")).to_contain_text("45,237,378 辆")
+    expect(records.first).to_contain_text("不倒填")
+    records.first.locator("summary").click()
+    expect(records.first.locator(".basis small")).to_contain_text("能源证据.csv 第1201行")
+    check_widths(tab, "待核验原因和历史定位")
+    missing = response(tab, URL, lambda: gap.select_option("missing"), auth=True).json()
+    assert missing["total"] == 3356
+    gaps = read_csv(tab, "#reviewRecords")
+    assert len(gaps) == missing["total"]
+    assert {r["待核验原因"] for r in gaps} == {"缺少有效时间依据"}
+    assert sum(int(r["销量（辆）"]) for r in gaps) == 4192701
     q.fill("深蓝S07")
     expect(tab.locator("#reviewRecords")).to_be_disabled()
     expect(tab.locator("#reviewMonthly")).to_be_disabled()
     result = response(tab, URL, lambda: q.press("Enter"), auth=True).json()
     assert result["summary"]["direct"] == 13
+    expect(gap).to_have_value("")
     direct = response(tab, URL, lambda: kind.select_option("direct"), auth=True).json()
     assert direct["summary"] == result["summary"] and direct["total"] == 13
     expect(records).to_have_count(10)
     expect(records.first).to_contain_text("#63178")
     expect(records.first).to_contain_text("#63417")
     expect(records.first).to_contain_text("新能源（多种动力）")
+    records.first.locator("summary").click()
+    expect(records.first.locator(".basis small")).to_contain_text("实采来源索引.csv 第22448行")
+    check_widths(tab, "实采来源定位")
     response(tab, URL, panel.get_by_role("button", name="下一页").click, auth=True)
     expect(records).to_have_count(3)
     sort = panel.get_by_role("button", name="月份", exact=True)
@@ -106,6 +125,7 @@ def review(tab, shots):
     assert {r["车系"] for r in detail} == {"深蓝S07"}
     assert {r["补证试算摘要"] for r in detail} == {initial["review_digest"]}
     assert sum(int(r["销量（辆）"]) for r in detail) == 89182
+    assert {r["来源定位"] for r in detail} == {direct["items"][0]["trace"]}
     monthly = read_csv(tab, "#reviewMonthly")
     assert len(monthly) == len(direct["monthly"])
     assert sum(int(m["同名同厂新增新能源（辆）"]) for m in monthly) == 89182

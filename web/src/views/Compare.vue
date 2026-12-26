@@ -8,6 +8,7 @@ import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
 import { versionTitle } from '../api/terms'
 import { useSession } from '../stores/session'
 import RollingStudy from '../components/RollingStudy.vue'
+import PeerStudy from '../components/PeerStudy.vue'
 import RecommendationStudy from '../components/RecommendationStudy.vue'
 import Recommendation from '../components/Recommendation.vue'
 import Feedback from '../components/Feedback.vue'
@@ -276,6 +277,7 @@ function exportFile(ext: 'xlsx' | 'md') {
       </p>
     </section>
     <RollingStudy />
+    <PeerStudy />
     <RecommendationStudy />
     <Recommendation
       v-if="historyData"

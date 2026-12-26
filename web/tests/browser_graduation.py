@@ -68,7 +68,8 @@ def recommendation(tab, shots):
     expect(tab.locator("#recommendation .periods button").last).to_have_attribute(
         "aria-pressed", "true"
     )
-    expect(tab.locator("#holdoutScores tbody tr")).to_have_count(3)
+    expect(tab.locator("#holdoutScores tbody tr")).to_have_count(4)
+    expect(tab.locator("#holdoutScores")).to_contain_text("季节修正加权均值")
     tab.locator("#independentCheck details summary").click()
     expect(tab.locator("#holdoutMonths tr")).to_have_count(12)
     assert data["periods"][3]["holdout"]["train_end"] < data["periods"][3]["holdout"]["months"][0]
@@ -288,6 +289,66 @@ def study(tab, shots):
     print("PASS 多车检验完整档案、未配对记录、逐月数据与四屏展示")
 
 
+def peer_trial(tab, shots):
+    visit(tab, "compare", "#compareBtn")
+    archive = response(
+        tab,
+        "/api/forecast/recommendation/windows",
+        tab.locator("#peerStudy > summary").click,
+        auth=True,
+    )
+    frozen = archive.json()["pending"]
+    expect(tab.locator("#peerFinding")).to_contain_text("9 期中的 4 期")
+    expect(tab.locator("#peerExclusions tr")).to_have_count(4)
+    omitted = tab.locator("#peerExclusions tr").filter(has_text="11 月")
+    for text in ("853", "1,151.373", "1,105.867"):
+        expect(omitted).to_contain_text(text)
+    expect(tab.locator("#peerScores tr")).to_have_count(4)
+    expect(tab.locator("#peerAdditional tr")).to_have_count(4)
+    expect(tab.locator("#peerChart .plot")).to_be_visible()
+    expect(tab.locator("#peerWindows tr")).to_have_count(9)
+    for method, count in (("stable", 5), ("average", 6), ("weighted", 4)):
+        tab.locator("#peerComparator").select_option(method)
+        expect(tab.locator("#peerWindows .tag.good")).to_have_count(count)
+    with tab.expect_download() as file:
+        tab.locator("#peerDownload").click()
+    assert file.value.path().read_bytes() == archive.body()
+    expect(tab.locator("#peerRecords tr")).to_have_count(10)
+    tab.locator("#peerQuery").fill("model y")
+    expect(tab.locator("#peerRecords tr")).to_have_count(1)
+    target = next(r for r in frozen["records"] if r["vehicle"] == "Model Y")
+    for value in target["peer"]:
+        expect(tab.locator("#peerRecords")).to_contain_text(f"{value:,.3f}".rstrip("0").rstrip("."))
+    tab.locator("#peerStudy").scroll_into_view_if_needed()
+    check_widths(tab, "peer", shots)
+    tab.locator("#peerTrial").click()
+    expect(tab.locator("#historyChart .plot")).to_be_visible()
+    expect(tab.locator("#horizonSelect")).to_have_value("3")
+    expect(tab.locator("#algorithmSelect")).to_have_value("车群季节修正")
+    tab.locator("#horizonSelect").select_option("6")
+    expect(tab.locator("#forecastBtn")).to_be_disabled()
+    tab.locator("#horizonSelect").select_option("3")
+    result = response(tab, "/api/forecast", tab.locator("#forecastBtn").click, auth=True).json()
+    assert result["peer_inputs"]["fit"] == frozen["calibration"]
+    assert result["forecast_values"] == [round(v) for v in target["peer"]]
+    tab.locator("#peerEvidence summary").click()
+    expect(tab.locator("#peerEvidence tbody tr")).to_have_count(2)
+    check_widths(tab, "peer-forecast", shots)
+    comparison = response(
+        tab, "/api/forecast/recommendation", tab.locator("#recommendBtn").click, auth=True
+    ).json()
+    test = next(p["holdout"] for p in comparison["periods"] if p["horizon"] == 3)
+    for key, value in test["metrics"]["peer"].items():
+        assert result["metrics"][key] == value
+    expect(tab.locator("#holdoutScores tbody tr")).to_have_count(5)
+    expect(tab.locator("#holdoutScores")).to_contain_text("车群季节修正")
+    tab.locator("#algorithmSelect").select_option("移动平均")
+    tab.locator("#tryPeer").click()
+    expect(tab.locator("#algorithmSelect")).to_have_value("车群季节修正")
+    expect(tab.locator("#algorithmSelect")).to_be_focused()
+    print("PASS 车群实验九期、对照切换、归档下载、封存值试算与单车留出评分一致")
+
+
 def research(tab, shots):
     visit(tab, "research", "form.panel")
     for i in range(2):
@@ -392,6 +453,7 @@ def main():
             research(tab, args.shots)
             paired_report(tab, url, args.shots)
             offline(tab, args.shots)
+            peer_trial(tab, args.shots)
             assert not errors, errors
         except Exception:
             if args.shots:

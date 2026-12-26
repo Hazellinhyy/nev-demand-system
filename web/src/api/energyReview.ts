@@ -30,6 +30,7 @@ export type EnergyReview = {
   review_digest: string
   sources: Record<string, string>
   summary: ReviewTotals
+  gaps: { key: string; label: string; rows: number; sales: number }[]
   monthly: (ReviewTotals & { month: string })[]
   total: number
   page: number
@@ -45,5 +46,7 @@ export type EnergyReview = {
     kind: Exclude<ReviewFilter, 'all'>
     proposed: string | null
     evidence: string
+    gap: string
+    trace: string
   }[]
 }

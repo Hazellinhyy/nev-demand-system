@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, Download, FileStack, RotateCcw, Search } from '@lucide/vue'
+import { BookOpen, Download, FileStack, RotateCcw } from '@lucide/vue'
 import { download, patch, post } from '../api'
 import { useReportList } from '../composables/useReportList'
 import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
@@ -9,6 +9,7 @@ import { predictionSeries, type Prediction } from '../api/prediction'
 import { researchLabel } from '../api/research'
 import { versionTitle } from '../api/terms'
 import { useSession } from '../stores/session'
+import ReportFilterPanel from '../components/ReportFilterPanel.vue'
 import Feedback from '../components/Feedback.vue'
 import ForecastOutcomes from '../components/ForecastOutcomes.vue'
 import Modal from '../components/Modal.vue'
@@ -111,6 +112,7 @@ const base = '/api/forecast-runs'
 const catalog = ref(false)
 const {
   filters,
+  appliedCount,
   versions,
   changed,
   index,
@@ -135,6 +137,15 @@ const unit = (item: RecordItem) => (item.kind === 'battery' ? 'GWh' : '辆')
 const range = (start?: string, end?: string) => (start && end ? start + ' 至 ' + end : '未记录')
 const scope = computed(() => (session.admin ? '全部实验' : session.analyst ? '我的实验' : '已发布实验'))
 const version = (r: RecordItem) => versionTitle(r.config.version_key || '')
+const resultsHeading = ref<HTMLElement>()
+async function turnPage(n: number) {
+  await loadPage(n)
+  if (!resultsHeading.value || loading.value || reportId.value) return
+  await nextTick()
+  resultsHeading.value?.focus({ preventScroll: true })
+  if (window.matchMedia('(max-width: 829px)').matches)
+    resultsHeading.value?.scrollIntoView({ block: 'start' })
+}
 const refreshAlgorithms = () => getAlgorithms('/api/algorithms')
 function readDetail() {
   clear()
@@ -417,60 +428,21 @@ const metrics = computed(() =>
     </section>
 
     <template v-else>
-      <section class="panel">
-        <form class="filters" @submit.prevent="search()">
-          <label
-            >实验类型<select v-model="filters.kind">
-              <option value="">全部类型</option>
-              <option v-for="(label, key) in types" :key="key" :value="key">{{ label }}</option>
-            </select></label
-          >
-          <label>车型<input v-model.trim="filters.vehicle" placeholder="车型关键字" /></label>
-          <label
-            >能源类型<select v-model="filters.energy_type">
-              <option value="">全部筛选范围</option>
-              <option v-for="entry in session.filters" :key="entry">{{ entry }}</option>
-            </select></label
-          >
-          <label
-            >记录算法<input
-              v-model.trim="filters.algorithm"
-              list="report-choices"
-              placeholder="全部算法" /><datalist id="report-choices">
-              <option v-for="a in algorithms?.items" :key="a.name" :value="a.name" /></datalist
-          ></label>
-          <label>执行人<input v-model.trim="filters.username" placeholder="用户名" /></label>
-          <label
-            >保存日期起<input
-              type="date"
-              v-model="filters.date_from"
-              :max="filters.date_to || undefined"
-          /></label>
-          <label
-            >保存日期止<input
-              type="date"
-              v-model="filters.date_to"
-              :min="filters.date_from || undefined"
-          /></label>
-          <label
-            >数据版本<input
-              v-model.trim="filters.version"
-              list="report-versions"
-              placeholder="选择或输入数据版本" /><datalist id="report-versions">
-              <option v-for="key in versions" :key="key" :value="versionTitle(key)" /></datalist
-          ></label>
-          <div class="toolbar">
-            <button class="primary" :disabled="loading"><Search :size="15" />筛选</button
-            ><button type="button" @click="resetFilters">重置</button>
-          </div>
-        </form>
-        <p v-if="changed" class="note" role="status">
-          筛选条件尚未应用。翻页和刷新沿用上次查询，点击“筛选”查看新结果。
-        </p>
-      </section>
+      <ReportFilterPanel
+        v-model="filters"
+        :types="types"
+        :versions="versions"
+        :algorithms="algorithms?.items"
+        :energies="session.filters"
+        :loading="loading"
+        :applied-count="appliedCount"
+        :changed="changed"
+        @apply="search"
+        @reset="resetFilters"
+      />
       <section class="panel stack">
         <header class="section-head">
-          <h2>
+          <h2 ref="resultsHeading" class="results-heading" tabindex="-1" aria-live="polite">
             实验记录 <span class="tag" v-if="index">{{ index.total }} 条</span>
           </h2>
           <small>时间按北京时间显示 · 下载保留原结果</small>
@@ -481,7 +453,7 @@ const metrics = computed(() =>
           :empty="!index?.items.length"
           :on-retry="() => loadPage()"
         />
-        <div v-if="index?.items.length" class="table-wrap">
+        <div v-if="index?.items.length" class="table-wrap report-list">
           <table>
             <thead>
               <tr>
@@ -496,8 +468,8 @@ const metrics = computed(() =>
             </thead>
             <tbody>
               <tr v-for="r in index.items" :key="r.id">
-                <td>#{{ r.id }}</td>
-                <td class="wrap">
+                <td class="report-id">#{{ r.id }}</td>
+                <td class="wrap report-name">
                   <template v-if="r.integrity_error"
                     >{{ r.title }} <span class="tag warn">快照校验失败</span></template
                   >
@@ -507,21 +479,22 @@ const metrics = computed(() =>
                     <span v-if="r.summary_only" class="tag warn">仅摘要</span>
                   </template>
                 </td>
-                <td>
+                <td class="report-model">
                   {{ r.algorithm || '—' }}<br /><small>{{ version(r) }}</small>
                 </td>
-                <td class="num">
+                <td class="num report-metric">
+                  <small aria-hidden="true">RMSE</small>
                   {{ fmt(number(r.metrics.rmse)) }} <small>{{ unit(r) }}</small>
                 </td>
-                <td>
+                <td class="report-author">
                   {{ r.username }}<br /><small>{{ dateTime(r.created_at) }}</small>
                 </td>
-                <td>
+                <td class="report-status">
                   <span class="tag" :class="{ good: r.status === 'published' }">{{
                     r.status === 'published' ? '已发布' : '私有'
                   }}</span>
                 </td>
-                <td>
+                <td class="report-actions">
                   <div v-if="!r.integrity_error" class="toolbar">
                     <button @click="open(r.id)">详情</button
                     ><button :disabled="busy" @click="saveFile(r, 'xlsx')">
@@ -546,10 +519,10 @@ const metrics = computed(() =>
           <RouterLink to="/compare">模型评估与比较</RouterLink> 或
           <RouterLink to="/research">专题研究</RouterLink> 中运行实验并保存报告。
         </p>
-        <nav v-if="pages > 1" aria-label="实验记录分页" class="toolbar compact-controls">
-          <button :disabled="page <= 1 || loading" @click="loadPage(page - 1)">上一页</button>
+        <nav v-if="pages > 1" aria-label="实验记录分页" class="toolbar compact-controls report-pages">
+          <button :disabled="page <= 1 || loading" @click="turnPage(page - 1)">上一页</button>
           <span aria-live="polite">第 {{ page }} / {{ pages }} 页</span>
-          <button :disabled="page >= pages || loading" @click="loadPage(page + 1)">下一页</button>
+          <button :disabled="page >= pages || loading" @click="turnPage(page + 1)">下一页</button>
         </nav>
       </section>
     </template>
@@ -651,7 +624,7 @@ const metrics = computed(() =>
             <p>{{ single.selection_note }}</p>
             <h3>历史销量与预测趋势 <small>实线为实际销量，虚线为预测销量</small></h3>
             <LineChart id="singleForecastChart" v-bind="singleChart" unit="辆" />
-            <p class="muted">{{ single.note }}</p>
+            <p class="muted">{{ single.note.replace(single.selection_note, '') }}</p>
             <div class="table-wrap">
               <table id="singleForecastTable">
                 <thead>
@@ -820,15 +793,114 @@ const metrics = computed(() =>
 </template>
 
 <style scoped>
-.filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr));
-  gap: 14px;
-  align-items: end;
+.report-metric small:first-child {
+  display: none;
 }
-@media (min-width: 1230px) {
-  .filters {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+.results-heading {
+  scroll-margin-top: 85px;
+}
+@media (min-width: 830px) and (max-width: 1150px) {
+  .report-list :is(th, td) {
+    padding-inline: 6px;
+  }
+  .report-name {
+    min-width: 156px;
+  }
+}
+@media (max-width: 829px) {
+  .report-list {
+    max-height: none;
+    overflow: visible;
+    border: none;
+  }
+  .report-list table,
+  .report-list tbody {
+    display: block;
+  }
+  /* 表头保留给辅助技术。窄屏将每条记录的指标、来源和操作排入同一行宽。 */
+  .report-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .report-list tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
+    grid-template-areas:
+      'id name status'
+      'model model metric'
+      'author author actions';
+    gap: 8px;
+    align-items: center;
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+  }
+  .report-list td {
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: none;
+  }
+  .report-list .report-id {
+    grid-area: id;
+    color: var(--muted);
+    align-self: start;
+    margin-top: 3px;
+    max-width: 5em;
+  }
+  .report-name {
+    grid-area: name;
+  }
+  .report-name .title {
+    font-size: 14px;
+    min-height: 24px;
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+  .report-status {
+    grid-area: status;
+    justify-self: end;
+    align-self: start;
+  }
+  .report-model {
+    grid-area: model;
+  }
+  .report-metric {
+    grid-area: metric;
+  }
+  .report-metric small:first-child {
+    display: block;
+  }
+  .report-author {
+    grid-area: author;
+    color: var(--muted);
+  }
+  .report-actions {
+    grid-area: actions;
+    justify-self: end;
+  }
+  .report-pages {
+    justify-content: space-between;
+  }
+  .report-actions button,
+  .report-pages button {
+    min-height: 38px;
+    font-size: 13px;
+  }
+}
+@media (min-width: 620px) and (max-width: 829px) {
+  .report-list tbody tr {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas:
+      'id name model status'
+      '. author metric actions';
+  }
+  .report-metric {
+    text-align: left;
   }
 }
 @media (min-width: 830px) {
@@ -836,9 +908,6 @@ const metrics = computed(() =>
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-}
-.filters :is(input, select) {
-  width: 100% !important;
 }
 .title {
   white-space: normal;

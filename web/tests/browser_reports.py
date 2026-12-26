@@ -10,6 +10,70 @@ from playwright.sync_api import expect, sync_playwright
 RUNS = "/api/forecast-runs"
 
 
+def mobile_list(tab, ids):
+    form = tab.get_by_role("form", name="报告筛选")
+    toggle = tab.locator("#reportFilterToggle")
+    rows = tab.locator("main table tbody tr")
+    status = tab.get_by_role("status").filter(has_text="筛选条件尚未应用")
+    algorithm = tab.get_by_placeholder("全部算法")
+    for width in (1440, 1024, 768, 390):
+        tab.set_viewport_size({"width": width, "height": 844})
+        if width >= 1024:
+            expect(form).to_be_visible()
+            expect(toggle).to_have_count(0)
+        else:
+            expect(toggle).to_have_attribute("aria-expanded", "false")
+            expect(toggle).to_contain_text("已应用 0 项")
+            expect(form).to_be_hidden()
+        expect(rows.first).to_be_in_viewport(ratio=0.98)
+        expect(rows.first.get_by_role("button", name="Excel")).to_be_in_viewport(ratio=1)
+        expect(rows.first.get_by_role("button", name="详情")).to_be_in_viewport(ratio=1)
+        assert tab.locator(".report-list").evaluate("el => el.scrollWidth <= el.clientWidth + 1"), (
+            width
+        )
+    toggle.press("Enter")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(form).to_be_visible()
+    assert form.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    toggle.press("Tab")
+    kind = form.get_by_role("combobox", name="实验类型", exact=True)
+    expect(kind).to_be_focused()
+    kind.select_option("single")
+    algorithm.fill("季节性朴素")
+    tab.get_by_placeholder("用户名").press("Escape")
+    expect(toggle).to_be_focused()
+    expect(toggle).to_contain_text("已应用 0 项")
+    expect(status).to_be_visible()
+    second = response(tab, RUNS, btn(tab, "下一页").click, auth=True).json()
+    assert second["page"] == 2 and second["total"] == len(ids)
+    expect(tab.locator(".results-heading")).to_be_focused()
+    expect(rows).to_have_count(1)
+    toggle.press("Space")
+    expect(kind).to_have_value("single")
+    expect(algorithm).to_have_value("季节性朴素")
+    applied = response(tab, RUNS, lambda: btn(tab, "筛选").press("Enter"), auth=True).json()
+    assert applied["page"] == 1 and applied["total"] == 1
+    assert applied["items"][0]["id"] == ids[0]
+    expect(toggle).to_be_focused()
+    expect(toggle).to_contain_text("已应用 2 项")
+    expect(form).to_be_hidden()
+    expect(status).to_have_count(0)
+    toggle.click()
+    algorithm.fill("移动平均")
+    toggle.click()
+    expect(form).to_be_hidden()
+    expect(status).to_be_visible()
+    unchanged = response(tab, RUNS, btn(tab, "重置").click, auth=True).json()
+    assert unchanged["page"] == 1 and unchanged["total"] == len(ids)
+    expect(toggle).to_contain_text("已应用 0 项")
+    expect(status).to_have_count(0)
+    expect(rows).to_have_count(12)
+    tab.set_viewport_size({"width": 1440, "height": 900})
+    expect(form).to_be_visible()
+    expect(algorithm).to_have_value("")
+    expect(kind).to_have_value("")
+
+
 def run(tab, url, password):
     api = tab.request
     auth = api.post(
@@ -52,6 +116,7 @@ def run(tab, url, password):
     visit(tab, "reports", "main table tbody tr")
     rows = tab.locator("main table tbody tr")
     expect(rows).to_have_count(12)
+    mobile_list(tab, ids)
     algorithm = tab.get_by_placeholder("全部算法")
     algorithm.fill("季节性朴素")
     status = tab.get_by_role("status").filter(has_text="筛选条件尚未应用")
@@ -110,7 +175,7 @@ def main():
         try:
             run(tab, url, password)
             assert not errors, errors
-            print("PASS 真实预测报告筛选草稿、翻页、四屏与跨账号撤回后的页码收缩")
+            print("PASS 真实预测报告四屏首条可见、键盘筛选、草稿、翻页与跨账号撤回后的页码收缩")
         finally:
             browser.close()
 

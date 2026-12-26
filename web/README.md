@@ -46,6 +46,12 @@ ESLint 检查 Vue、TypeScript 和构建配置。Prettier 检查手写源码及�
 - 「生成预测报告」按所选车辆、算法和周期归档到报告中心，支持 PDF、Excel 和 Markdown。重跑从原始快照读取样本。
 - 比较页先「保存实验」再导出 Excel 或 Markdown，可保留本次实验快照。未保存时直接导出会重新计算。单车自动预测页提供的「多模型比较报告」也会重新运行比较，内容可能与单车预测不同。
 
+## 筛选与并发操作
+
+- 市场总览、分析与车型详情共用 `useMarketPeriod`。只有明确选择 `range=12` 或 `range=36` 才跟随截止月倒推。自定义时间保留选定的起止月。详情页临时改区间不会覆盖来源榜单。
+- 报告中心由 `useReportList` 分别保存正在填写和已经提交的筛选。翻页、重试、发布和重跑刷新沿用已提交条件。页码以服务端在授权范围内返回的结果为准。公开子报告的来源按钮还需 `can_open_parent` 授权。
+- 档案详情读取登记摘要和 `verified` 两项信息。文件复核失败时停止展示质量分数并禁用通过按钮。审核和删除都携带打开时的审核时间，遇到并发变更需要重新核对。删除后若仍需清理文件，页面单独提示管理员。
+
 ## 隔离浏览器验收
 
 在仓库根目录，使用已安装后端依赖的 Python 环境，浏览器测试另需 Python Playwright 和本机 Chrome。脚本不会被 pytest 默认收集。
@@ -57,6 +63,7 @@ python web/tests/browser_research.py
 python web/tests/browser_concurrency.py
 python web/tests/browser_workspace.py --channel chromium
 python web/tests/browser_market.py --channel chromium
+python web/tests/browser_reports.py --channel chromium
 python web/tests/browser_graduation.py --channel chromium
 python web/tests/browser_energy.py --channel chromium
 python web/tests/browser_desktop.py --channel chromium

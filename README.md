@@ -2,7 +2,7 @@
 
 以车系月销量近似市场需求，结合汽车之家配置按月识别动力类型。系统提供市场分析、销量预测与多模型对比、四车滚动回测、电池需求情景、数据核验及实验报告。FastAPI 与 SQLite 单机运行，随包提供 Vue 3 构建，日常使用无需 Node.js。
 
-[工程复审与回归](docs/系统工程复审与回归.md) · [整改报告与三平台验收](docs/毕业设计整改与三平台验收.md) · [原评审记录](docs/毕业设计评审与专项复核.md) · [需求与系统设计](docs/毕业设计需求与系统设计.md) · [答辩演示流程](docs/答辩演示流程.md)
+[架构复审与性能验收](docs/架构复审与性能验收.md) · [工程复审与回归](docs/系统工程复审与回归.md) · [整改报告与三平台验收](docs/毕业设计整改与三平台验收.md) · [原评审记录](docs/毕业设计评审与专项复核.md) · [需求与系统设计](docs/毕业设计需求与系统设计.md) · [答辩演示流程](docs/答辩演示流程.md)
 
 分析员和管理员可以在「模型评估与比较 → 九期滚动检验」逐期比较五种方法，或在「多车外部检验」复核原八模型规则。在「报告中心」打开单车报告，选择「实绩复核版本」并点击「核对后续实绩」，可直接对照两版的后到销量。离线交付请保留完整的 `docs/验收样例/` 目录。
 
@@ -80,6 +80,7 @@ python web/tests/browser_research.py --channel chromium
 python web/tests/browser_concurrency.py --channel chromium
 python web/tests/browser_workspace.py --channel chromium
 python web/tests/browser_market.py --channel chromium
+python web/tests/browser_reports.py --channel chromium
 python web/tests/browser_graduation.py --channel chromium
 python web/tests/browser_energy.py --channel chromium
 python web/tests/browser_desktop.py --channel chromium

@@ -14,7 +14,7 @@
 - 游客表示未登录，不建立账号。下表的登录、分析、管理权限适用于已完成首次改密的用户。管理员创建的账号在首次改密前只能访问公开接口、查看本人身份和修改本人密码。
 - 受保护请求携带 `Authorization: Bearer <token>`，登录会话有效期 12 小时。文件下载也要带凭据。令牌缺失、过期或已失效通常返回 `401`。角色不足、尚未完成强制改密时访问业务接口、停用账号登录均返回 `403`。
 - 涉及当前市场数据的请求可带 `X-NEV-Version: extended` 选择最新发布版本，缺省或其他值使用 `baseline`。截止月份取 `/api/versions` 当前响应。研究补证版本用独立的 `release_id`。历史实验按保存时的数据读取。
-- 报告列表、详情和下载共用可见范围。普通用户仅能访问已发布记录，下载内容为报告正文与业务结果。分析员和管理员在授权范围可导出含复现信息的完整快照，分析员仅能访问自己的记录，管理员可访问全部。列表在权限过滤后统计和分页。撤回后普通用户不能再获取该记录。数据集的分析员可见范围为本人上传或已审核通过的档案。
+- 报告列表、详情和下载共用可见范围。普通用户仅能访问已发布记录，下载内容为报告正文与业务结果。分析员和管理员在授权范围可导出含复现信息的完整快照，分析员仅能访问自己的记录，管理员可访问全部。列表在同一读事务中按权限过滤、计数和分页。请求页超出末页时返回最后一页，空列表的页码为 1。带有效父编号的详情另有 `can_open_parent`，表示当前账号能否打开来源实验。撤回后普通用户不能再获取该记录。数据集的分析员可见范围为本人上传或已审核通过的档案。
 - 表中 `{...}` 为路径变量，其余输入默认为查询参数，标明 JSON 时为请求体。默认响应为 JSON。错误原因通常在 `detail` 中。常见状态含业务参数错误 `400`、记录不存在或报告不可见 `404`、数据变化或运行冲突 `409`、参数校验失败 `422`。
 
 ## 页面及静态入口
@@ -125,10 +125,10 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | 方法 | 路径 | 权限 | 输入 | 主要输出 | 主要调用页面 |
 |---|---|---|---|---|---|
 | `GET` | `/api/datasets` | 分析 | 无 | `items, system_assets, active_sources, source_categories, note` | 数据资产 |
-| `GET` | `/api/datasets/{dataset_id}` | 分析 | 归档编号 | `source_type, version, time_range, columns, sha256, quality_report, usage_scope` 等 | 数据资产 |
+| `GET` | `/api/datasets/{dataset_id}` | 分析 | 归档编号 | `source_type, version, time_range, columns, sha256, verified, row_count, quality_report, usage_scope, reviewed_at` 等。`sha256` 为登记值，`verified` 表示原件复核结果 | 数据资产 |
 | `POST` | `/api/datasets/upload` | 分析 | multipart 字段 `file`，CSV 或 XLSX，不超过 50 MiB | `id, filename, rows, sha256, source_type, status, usage_note`。同一上传人重复提交相同教师模板时复用已归档记录 | 数据资产 |
-| `PATCH` | `/api/admin/datasets/{dataset_id}/review` | 管理 | JSON `decision`，兼容 `action`，取 `approve` 或 `reject` | `id, status, source_type, note` | 数据资产 |
-| `DELETE` | `/api/datasets/{dataset_id}` | 管理 | 归档编号 | `deleted` 对应被删除的归档编号 | 数据资产 |
+| `PATCH` | `/api/admin/datasets/{dataset_id}/review` | 管理 | JSON `decision`，兼容 `action`，取 `approve` 或 `reject`。可传 `expected_reviewed_at`，首次审核填 `null` | `id, status, source_type, note`。审核状态过期或通过前原件校验失败返回 `409` | 数据资产 |
+| `DELETE` | `/api/datasets/{dataset_id}` | 管理 | 归档编号，可选 `expected_reviewed_at`，尚未审核时传空串 | `deleted` 为已删除的编号，`cleanup_pending=true` 表示待清理文件仍在磁盘上，审核状态过期返回 `409` | 数据资产 |
 | `GET` | `/api/research/overview` | 分析 | 可选正整数 `release_id`，缺省使用内置补证包 | `books, version, version_digest, release_id, releases, supplement_count, digest, checked, methods`，含车系核对或电池月份 | 专题研究 |
 | `POST` | `/api/research/comparison` | 分析 | `books` 选 2–4 个档案，`horizon` 支持 1、3、6，可选 `gate, change_pct, release_id` | `vehicles, months, scenarios`，销量、容量和需求量分列，`vehicles[].ablation` 对照基线、回归、特征修正 | 专题研究 |
 | `POST` | `/api/research/rolling` | 分析 | JSON `book, release_id, save, gate`，可选 `expected_digest, expected_supplement` 防止保存时样本变化，`gate=0.25`，范围 0–1 | `id, series, metrics, scores, details, later, reference, events, checks, protocol` | 专题研究 |

@@ -591,7 +591,8 @@ def check_predictions(tab, url):
     prior = response(tab, "/api/compare", tab.locator("#compareBtn").click, auth=True).json()
     assert latest["history_labels"] == labels and latest["history_values"] == values
     assert latest["forecast_labels"] == future and latest["test_months"] == 12
-    assert latest["train_months"] == len(values) - 12 and len(latest["results"]) == 8
+    assert latest["train_months"] == len(values) - 12 and len(latest["results"]) == 9
+    assert "季节修正加权均值" in {r["algorithm"] for r in latest["results"]}
     assert latest["source_digest"] == before["source_digest"]
     assert latest["version_digest"] == before["version_digest"]
     conflict = tab.request.post(

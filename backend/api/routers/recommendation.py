@@ -4,10 +4,20 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from ...schemas.recommendation import ModelRecommendation
 from ...services.model_recommendation import get_recommendation
-from ...services.recommendation_study import read_study
+from ...services.recommendation_study import read_rolling_study, read_study
 from ..dependencies import require_analyst
 
 router = APIRouter(tags=["forecast"])
+
+
+@router.get("/api/forecast/recommendation/windows")
+def rolling_study(user=Depends(require_analyst)):
+    """按九个三个月检验窗口展示新旧推荐规则、固定候选与两条朴素基线。"""
+    return Response(
+        content=read_rolling_study(),
+        media_type="application/json",
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.get("/api/forecast/recommendation/study")

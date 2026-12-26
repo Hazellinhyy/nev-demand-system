@@ -56,6 +56,8 @@ class RollingPeriod(BaseModel):
     volatility_pct: float | None
     seasonality: float | None
     best_algorithm: str | None
+    recommended_algorithm: str | None
+    recommendation_note: str
     reason: str
     results: list[RollingResult]
 

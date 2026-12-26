@@ -8,7 +8,7 @@ import numpy as np
 from fastapi import HTTPException
 
 from ..domain import forecasting
-from ..domain.forecasting.registry import PRESETS
+from ..domain.forecasting.registry import LEGACY_NAMES, PRESETS, WEIGHTED
 from .forecast_service import capture_history
 from .market_service import current_snapshot
 
@@ -24,6 +24,7 @@ _PROTOCOL = (
     "波动系数为总体标准差除以均值，季节性为相隔 12 个月的销量相关系数，至少需要 24 个月。"
     "整段历史指标仅供描述。选模规则仅参考首折训练数据，波动系数达到 50% 时优先降低 MAE，"
     "否则优先降低 RMSE。同分且相关系数达到 0.5 时优先季节模型，否则优先非季节模型。"
+    "逐折比较最低误差模型和季节修正加权均值，仅在每折均更好且合并误差至少低 10% 时采用前者。"
     "阈值为经验规则。滚动误差用于辅助选模，不代表未来准确率。"
 )
 
@@ -135,9 +136,47 @@ def _evaluate(
     result.update(**scores, points=points, status="成功")
     if incomplete:
         result.update(status="未收敛", reason=f"第 {'、'.join(incomplete)} 折未收敛，仅供核对。")
+    elif name == "SARIMA" and origins[0] < 50:
+        result["reason"] = (
+            "部分训练折不足 50 个月，季节差分后可能不足以估计起始参数，需结合基线核对。"
+        )
+    elif name == WEIGHTED and origins[0] < 15:
+        result["reason"] = "不足 15 个月时只用近期加权均值。"
     elif name == "季节性朴素" and origins[0] < 12:
         result["reason"] = "不足 12 个月的训练折按原算法使用历史均值。"
     return result
+
+
+def stable_choice(
+    results: list[dict], winner: dict | None, metric: str, folds: int
+) -> tuple[str | None, str]:
+    """对照同一折的误差，避免某个异常月份主导选择。阈值不使用外层实绩。"""
+    if not winner:
+        return None, ""
+    anchor = next(
+        (r for r in results if r["algorithm"] == WEIGHTED and r["status"] == "成功"), None
+    )
+    name = winner["algorithm"]
+    if not anchor:
+        return name, "修正加权均值不可用，按滚动误差选择。"
+    if name == WEIGHTED:
+        return name, "季节修正加权均值的滚动误差最低。"
+
+    def losses(row):
+        errors = np.array([v["error"] for v in row["points"]]).reshape(folds, -1)
+        return np.mean(errors**2 if metric == "rmse" else np.abs(errors), axis=1)
+
+    wins = int(np.sum(losses(winner) < losses(anchor)))
+    reduction = 100 * (1 - winner[metric] / anchor[metric]) if anchor[metric] else 0
+    reliable = wins == folds and anchor[metric] > 0 and winner[metric] <= 0.9 * anchor[metric]
+    return (name if reliable else WEIGHTED), (
+        f"与{WEIGHTED}相比，{name} 在 {wins}/{folds} 折误差更低，合并 {metric.upper()} 降低 {reduction:.1f}%。"
+        + (
+            "满足逐折胜出且降幅达到 10% 的条件。"
+            if reliable
+            else "未满足每折均胜出且合并降幅达到 10% 的条件，保留加权均值。"
+        )
+    )
 
 
 def _period(
@@ -147,6 +186,8 @@ def _period(
     labels: list[str],
     max_steps: dict[int, int],
     digest: str,
+    *,
+    legacy: bool = False,
 ) -> dict:
     # 先按首折训练样本确定比较准则，再计算所有候选的留出误差。
     profile = (
@@ -158,7 +199,7 @@ def _period(
     seasonal = (profile["seasonality"] or 0) >= 0.5
     results = [
         _evaluate(name, series, labels, horizon, origins, max_steps, digest)
-        for name in forecasting.ALGORITHM_NAMES
+        for name in (LEGACY_NAMES if legacy else forecasting.ALGORITHM_NAMES)
     ]
     winner = min(
         (r for r in results if r["status"] == "成功"),
@@ -176,7 +217,14 @@ def _period(
             f"{horizon} 个月周期共 {len(origins)} 折，{winner['algorithm']} 的滚动 "
             f"{metric.upper()} 最低（{winner[metric]:,.3f} 辆）。"
         )
+    recommended, explanation = (
+        stable_choice(results, winner, metric, len(origins))
+        if not legacy
+        else (winner["algorithm"] if winner else None, "")
+    )
     return {
+        "recommended_algorithm": recommended,
+        "recommendation_note": explanation,
         "horizon": horizon,
         "folds": len(origins),
         **profile,
@@ -187,20 +235,24 @@ def _period(
     }
 
 
-def select_period(series: tuple[float, ...], labels: list[str], horizon: int, digest: str) -> dict:
+def select_period(
+    series: tuple[float, ...], labels: list[str], horizon: int, digest: str, *, legacy: bool = False
+) -> dict:
     """单一周期的选模，只传入截止当时可用的销量。供外层检验和批量审计共用。"""
     origins = _origins(len(series), horizon)
-    return _period(horizon, origins, series, labels, dict.fromkeys(origins, horizon), digest)
+    return _period(
+        horizon, origins, series, labels, dict.fromkeys(origins, horizon), digest, legacy=legacy
+    )
 
 
 def forecast_at_origin(
-    series: tuple[float, ...], labels: list[str], horizon: int, digest: str
+    series: tuple[float, ...], labels: list[str], horizon: int, digest: str, *, legacy: bool = False
 ) -> dict:
     """在不知道检验期实绩的条件下，先封存推荐规则和两条固定基线的预测。"""
     if horizon not in HORIZONS or len(labels) != len(series) or len(series) < _MIN_TRAIN:
         raise ValueError("周期或输入序列不符合回测要求")
-    period = select_period(series, labels, horizon, digest)
-    name = period["best_algorithm"]
+    period = select_period(series, labels, horizon, digest, legacy=legacy)
+    name = period["recommended_algorithm"]
     detail = {
         "train_start": labels[0],
         "train_end": labels[-1],
@@ -208,7 +260,7 @@ def forecast_at_origin(
         "folds": period["folds"],
         "metric": period["metric"],
         "algorithm": name,
-        "reason": period["reason"],
+        "reason": period["reason"] + period["recommendation_note"],
         "predictions": {},
     }
     if name:
@@ -276,7 +328,10 @@ def get_recommendation(vehicle: str, horizon: int = 6, energy_type: str | None =
         _period(h, origins[h], series, labels, max_steps, snapshot.version_digest) for h in HORIZONS
     ]
     selected = next(p for p in periods if p["horizon"] == horizon)
-    algorithm, reason = selected["best_algorithm"], selected["reason"]
+    algorithm, reason = (
+        selected["recommended_algorithm"],
+        selected["reason"] + selected["recommendation_note"],
+    )
     if scope["stale"]:
         algorithm = None
         reason = "该车系的末次观测早于数据截止月，仅可查看历史回测。"

@@ -302,3 +302,18 @@ def test_unavailable_model_does_not_publish_runtime_errors(accounts, monkeypatch
     assert not comp["best_by_rmse"]
     assert all(r["status"] == "计算失败，未参与评选" and r["rmse"] is None for r in comp["results"])
     assert "/private/tmp" not in json.dumps(comp)
+
+
+def test_replay_comparison_preserves_original_candidates(accounts, monkeypatch):
+    from backend.domain.forecasting.registry import LEGACY_NAMES, WEIGHTED
+
+    h = accounts["analyst"]
+    with monkeypatch.context() as previous:
+        previous.setattr(experiments, "ALGORITHM_NAMES", LEGACY_NAMES)
+        parent = save(h, compare(h))
+    assert WEIGHTED in {r["algorithm"] for r in compare(h)["results"]}
+    child = client.post(f"{runs}/{parent}/rerun", headers=h).json()["id"]
+    detail = client.get(f"{runs}/{child}", headers=h).json()
+    assert detail["parent_id"] == parent
+    assert tuple(r["algorithm"] for r in detail["result"]["comparison"]["results"]) == LEGACY_NAMES
+    assert set(detail["config"]["parameters"]) == set(LEGACY_NAMES)

@@ -106,7 +106,7 @@ def _failure_reason(exc: Exception) -> str:
     return f"模型拟合失败（{type(exc).__name__}），未参与评选"
 
 
-def _evaluate(inputs: dict) -> dict:
+def _evaluate(inputs: dict, names=None) -> dict:
     """仅用冻结输入和切分，不查当前市场版本。"""
     values = np.asarray(inputs["history_values"], dtype=float)
     test_size = inputs["test_months"]
@@ -116,7 +116,7 @@ def _evaluate(inputs: dict) -> dict:
         )
     train, actual = values[:-test_size], values[-test_size:]
     results = []
-    for name in ALGORITHM_NAMES:
+    for name in ALGORITHM_NAMES if names is None else names:
         try:
             issues = []
             pred = checked_forecast(
@@ -292,7 +292,11 @@ def _store_single(user: dict, forecast: dict, parent_id: int | None = None) -> d
             if k in data
         },
         "added_months": added,
-        "parameters": {"algorithm": data["algorithm"] or "auto", "horizon": horizon},
+        "parameters": {
+            "algorithm": data["algorithm"] or "auto",
+            "horizon": horizon,
+            "preset": compare_parameters().get(data["algorithm"]),
+        },
         "input_digest": snapshot_digest(
             {"labels": labels, "sales": actual, "observations": data["observations"]}
         ),
@@ -338,7 +342,11 @@ def _store_comparison(user: dict, comp: dict, parent_id: Optional[int] = None) -
         "data_version": comp["version"],
         **{k: comp[k] for k in _SOURCE_FIELDS if k in comp},
         "input_digest": comp["input_digest"],
-        "parameters": compare_parameters(),
+        "parameters": {
+            k: v
+            for k, v in compare_parameters().items()
+            if k in {r["algorithm"] for r in comp["results"]}
+        },
         "libraries": library_versions(),
     }
     return _store(user, config, metrics, {"comparison": comp, **scope})
@@ -526,7 +534,9 @@ def rerun_experiment(run_id: int, user: dict) -> dict:
                 "snapshot_token",
             }
         }
-        rid = _store_comparison(user, _evaluate(inputs), run_id)
+        # 旧报告保留当时实际比较的候选集合和顺序，新增模型只用于新实验。
+        names = [row["algorithm"] for row in source["results"]]
+        rid = _store_comparison(user, _evaluate(inputs, names), run_id)
     else:
         inputs = source.get("inputs")
         if not inputs or inputs.get("schema") != 1:

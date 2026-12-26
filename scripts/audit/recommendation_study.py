@@ -57,7 +57,9 @@ def fit_one(record):
     from backend.services.model_recommendation import forecast_at_origin
 
     digest = snapshot_digest(record)
-    result = forecast_at_origin(tuple(record["values"]), record["months"], len(MONTHS), digest)
+    result = forecast_at_origin(
+        tuple(record["values"]), record["months"], len(MONTHS), digest, legacy=True
+    )
     return {
         "vehicle": record["vehicle"],
         "maker": record["maker"],
@@ -185,7 +187,7 @@ def verify_archive():
 
 
 def run(out: Path, workers: int):
-    from backend.domain.forecasting.registry import compare_parameters
+    from backend.domain.forecasting.registry import LEGACY_NAMES, compare_parameters
     from backend.repositories.experiment_repository import snapshot_digest
     from backend.services.algorithm_catalog import library_versions
 
@@ -204,7 +206,7 @@ def run(out: Path, workers: int):
         "version": metadata,
         "rejected": rejected,
         "libraries": library_versions(),
-        "parameters": compare_parameters(),
+        "parameters": {k: v for k, v in compare_parameters().items() if k in LEGACY_NAMES},
         "forecasts": records,
     }
     write(out / "frozen.json", frozen)

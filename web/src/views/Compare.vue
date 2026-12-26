@@ -7,6 +7,7 @@ import ForecastEvidence from '../components/ForecastEvidence.vue'
 import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
 import { versionTitle } from '../api/terms'
 import { useSession } from '../stores/session'
+import RollingStudy from '../components/RollingStudy.vue'
 import RecommendationStudy from '../components/RecommendationStudy.vue'
 import Recommendation from '../components/Recommendation.vue'
 import Feedback from '../components/Feedback.vue'
@@ -270,6 +271,7 @@ function exportFile(ext: 'xlsx' | 'md') {
         个月连续销量。各算法使用相同的训练集和测试集，按时间顺序留出最近月份验证。预测周期只影响外推时长，缺少截止月销量的车型仅做历史回测。
       </p>
     </section>
+    <RollingStudy />
     <RecommendationStudy />
     <Recommendation
       v-if="historyData"

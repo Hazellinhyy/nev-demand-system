@@ -56,6 +56,14 @@ PRESETS = {
         {},
     ),
 }
+# 旧八模型实验按原目录重建。新增候选只进入新版比较和推荐。
+LEGACY_NAMES = tuple(PRESETS)
+WEIGHTED = "季节修正加权均值"
+PRESETS[WEIGHTED] = (
+    3,
+    {"weights": (1, 2, 3), "seasonal_weight": 0.33, "ratio_cap": 2, "period": 12},
+    {},
+)
 TREE_NAMES = {"随机森林", "梯度提升树", "XGBoost"}
 
 

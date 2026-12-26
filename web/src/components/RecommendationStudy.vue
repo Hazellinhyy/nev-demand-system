@@ -67,7 +67,7 @@ function save() {
 </script>
 <template>
   <details class="panel" id="modelStudy" @toggle="toggle">
-    <summary>多车外部检验 · 推荐方法与简单基线</summary>
+    <summary>多车外部检验 · 原八模型规则与简单基线</summary>
     <Feedback :loading="loading" :error="error" :on-retry="fetchStudy" />
     <div v-if="data" class="stack study">
       <header class="section-head">

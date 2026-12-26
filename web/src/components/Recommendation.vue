@@ -35,6 +35,8 @@ interface Period {
   volatility_pct: number | null
   seasonality: number | null
   best_algorithm: string | null
+  recommended_algorithm: string | null
+  recommendation_note: string
   reason: string
   results: Result[]
 }
@@ -111,7 +113,7 @@ watch(
 watch(selectedPeriod, (p) => {
   metric.value = p?.metric || 'rmse'
   order.value = 'asc'
-  selected.value = p?.best_algorithm || p?.results.find((r) => r.points.length)?.algorithm || ''
+  selected.value = p?.recommended_algorithm || p?.results.find((r) => r.points.length)?.algorithm || ''
 })
 async function run() {
   if (loading.value) return
@@ -202,11 +204,13 @@ function choose(name: string) {
           @click="period = p.horizon"
         >
           <small>{{ p.horizon }} 个月 · {{ p.folds }} 折</small
-          ><b>{{ p.best_algorithm || '暂无可比模型' }}</b>
+          ><b>{{ p.recommended_algorithm || '暂无可比模型' }}</b>
         </button>
       </div>
       <p class="note">
-        下表展示 {{ period }} 个月滚动验证。{{ selectedPeriod.reason }}
+        下表展示 {{ period }} 个月滚动验证。<template v-if="period !== data.horizon"
+          >{{ selectedPeriod.reason }}{{ selectedPeriod.recommendation_note }}</template
+        >
         选择上方周期卡片只切换回测明细，推荐仍按预测设置中的周期计算。
       </p>
       <div class="table-wrap">
@@ -232,9 +236,10 @@ function choose(name: string) {
             <tr v-for="r in rows" :key="r.algorithm">
               <td>
                 {{ r.algorithm }}
-                <span v-if="r.algorithm === selectedPeriod.best_algorithm" class="tag good"
-                  >本期优选</span
+                <span v-if="r.algorithm === selectedPeriod.recommended_algorithm" class="tag good"
+                  >稳健推荐</span
                 >
+                <span v-if="r.algorithm === selectedPeriod.best_algorithm" class="tag">误差最低</span>
               </td>
               <td class="wrap">
                 {{ r.status }} <small v-if="r.reason">{{ r.reason }}</small>
@@ -331,6 +336,11 @@ function choose(name: string) {
       <details>
         <summary>回测规则与推荐依据</summary>
         <p class="note">{{ data.protocol }}</p>
+        <p class="note">
+          季节修正加权均值对最近三个月从远到近赋予 1、2、3
+          的权重。按去年同期相对当时前三月均值的比例修正，比例限 0 到 2，仅采用变化的 33%。不足 15
+          个月或去年基数为零时只用近期加权均值。
+        </p>
       </details>
     </template>
   </section>

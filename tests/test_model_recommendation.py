@@ -112,7 +112,9 @@ def test_real_rolling_windows_metrics_and_reusable_model(api):
         assert winner["status"] == "成功"
         assert winner[metric] == min(r[metric] for r in results.values() if r["status"] == "成功")
         if h == body["horizon"]:
-            assert winner["algorithm"] == body["algorithm"]
+            assert period["recommended_algorithm"] == body["algorithm"]
+            assert period["recommendation_note"]
+            assert results[body["algorithm"]]["status"] == "成功"
         for name, row in results.items():
             if row["status"] != "成功":
                 assert row["reason"]

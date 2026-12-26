@@ -204,6 +204,31 @@ def paired_report(tab, url, shots):
 
 def study(tab, shots):
     visit(tab, "compare", "#compareBtn")
+    window_panel = tab.locator("#rollingStudy")
+    windows = response(
+        tab,
+        "/api/forecast/recommendation/windows",
+        window_panel.locator("summary").first.click,
+        auth=True,
+    )
+    assert len(windows.json()["windows"]) == 9
+    expect(tab.locator("#windowScores tr")).to_have_count(5)
+    expect(tab.locator("#windowSample")).to_contain_text("3,366")
+    expect(tab.locator("#windowChart .plot")).to_be_visible()
+    tab.locator("#windowComparator").select_option("legacy")
+    expect(window_panel).to_contain_text("9 期的 MAE 低于原八模型选优")
+    tab.locator("#windowPeriod").select_option("2026-02")
+    expect(tab.locator("#windowSample")).to_contain_text("486")
+    with tab.expect_download() as package:
+        window_panel.get_by_role("button", name="下载逐车预测与实绩").click()
+    assert package.value.path().read_bytes() == windows.body()
+    tab.locator("#windowPeriod").select_option("")
+    if shots:
+        expect(tab.locator(".toast")).to_have_count(0, timeout=12000)
+        window_panel.screenshot(path=shots / "windows-check.png")
+    check_widths(tab, "windows", shots)
+    window_panel.locator("summary").first.click()
+    print("PASS 九个非重叠窗口、五种方法、切换统计与原始预测下载")
     result = response(
         tab,
         "/api/forecast/recommendation/study",

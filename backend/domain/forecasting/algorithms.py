@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from .metrics import single_forecast_metrics
-from .registry import LAGS, PRESETS, TREE_NAMES, WINDOWS
+from .registry import LAGS, PRESETS, TREE_NAMES, WEIGHTED, WINDOWS
 
 ALGORITHM_NAMES = list(PRESETS)
 
@@ -83,6 +83,19 @@ def _predict_named(
     if name == "移动平均":
         window = min(params["window"], len(values))
         return np.repeat(float(np.mean(values[-window:])), steps)
+    if name == WEIGHTED:
+        # 初始水平按从远到近的三个月加权。只读取训练期内的上年同期，
+        # 不使用任何目标月销量。去年基数为零或历史不足时仅用近期水平。
+        weights = np.asarray(params["weights"], dtype=float)
+        level = float(np.average(values[-len(weights) :], weights=weights))
+        p = params["period"]
+        if len(values) < p + len(weights):
+            return np.full(steps, level)
+        reference = float(np.mean(values[-p - len(weights) : -p]))
+        if reference <= 0:
+            return np.full(steps, level)
+        ratios = np.clip(np.resize(values[-p:], steps) / reference, 0, params["ratio_cap"])
+        return checked_forecast(level * (1 + params["seasonal_weight"] * (ratios - 1)), steps)
     if name in TREE_NAMES:
         return _recursive_ml(values, steps, name)
     if name == "Holt-Winters":
@@ -92,8 +105,15 @@ def _predict_named(
     else:
         from statsmodels.tsa.statespace.sarimax import SARIMAX as estimator
 
+    # 直接读取本次优化状态，每折明确标记或拒绝未收敛结果，避免依赖进程级警告过滤。
+    if name == "ARIMA":
+        fit_params = {**fit_params, "method_kwargs": {"warn_convergence": False}}
+    elif name == "SARIMA":
+        fit_params = {**fit_params, "warn_convergence": False}
     fit = estimator(values, **params).fit(**fit_params)
-    if issues is not None and not _converged(fit):
+    if not _converged(fit):
+        if issues is None:
+            raise ValueError("拟合未收敛")
         issues.append("拟合未收敛")
     return checked_forecast(fit.forecast(steps), steps)
 
@@ -113,7 +133,7 @@ def fit_forecast(values: np.ndarray, horizon: int):
                     enforce_stationarity=False,
                     enforce_invertibility=False,
                 )
-                fit = model.fit(disp=False, maxiter=100)
+                fit = model.fit(disp=False, maxiter=100, warn_convergence=False)
                 if not _converged(fit):
                     raise ValueError("拟合未收敛，使用备选模型")
                 return checked_forecast(fit.forecast(steps=steps), steps), "SARIMA(1,1,1)(1,1,1,12)"

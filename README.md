@@ -2,17 +2,17 @@
 
 以车系月销量近似市场需求，结合汽车之家配置按月识别动力类型。系统提供市场分析、销量预测与多模型对比、四车滚动回测、电池需求情景、数据核验及实验报告。FastAPI 与 SQLite 单机运行，随包提供 Vue 3 构建，日常使用无需 Node.js。
 
-[整改报告与三平台验收](docs/毕业设计整改与三平台验收.md) · [原评审记录](docs/毕业设计评审与专项复核.md) · [需求与系统设计](docs/毕业设计需求与系统设计.md) · [答辩演示流程](docs/答辩演示流程.md)
+[工程复审与回归](docs/系统工程复审与回归.md) · [整改报告与三平台验收](docs/毕业设计整改与三平台验收.md) · [原评审记录](docs/毕业设计评审与专项复核.md) · [需求与系统设计](docs/毕业设计需求与系统设计.md) · [答辩演示流程](docs/答辩演示流程.md)
 
-分析员和管理员可以在「模型评估与比较 → 九期滚动检验」逐期比较五种方法，或在「多车外部检验」复核原八模型规则。进入「报告中心 → 单车预测 → 核对后续实绩」按原编号核对已发布销量。离线交付请保留完整的 `docs/验收样例/` 目录。
+分析员和管理员可以在「模型评估与比较 → 九期滚动检验」逐期比较五种方法，或在「多车外部检验」复核原八模型规则。在「报告中心」打开单车报告，选择「实绩复核版本」并点击「核对后续实绩」，可直接对照两版的后到销量。离线交付请保留完整的 `docs/验收样例/` 目录。
 
 ## 获取完整数据
 
-安装 Git 和 Git LFS。首次取得项目时运行以下命令。已有仓库直接在项目根目录执行最后两条。
+安装 Git 和 Git LFS。以下命令取得本轮验收分支。已有仓库可用 `git branch --show-current` 核对分支后，在项目根目录执行最后两条。
 
 ```sh
 git lfs install
-git clone https://github.com/Hazellinhyy/nev-demand-system.git
+git clone --branch verification/nev-graduation-20261226 https://github.com/Hazellinhyy/nev-demand-system.git
 cd nev-demand-system
 git lfs pull
 git lfs fsck
@@ -78,6 +78,8 @@ cd ..
 python web/tests/browser_vue.py --channel chromium
 python web/tests/browser_research.py --channel chromium
 python web/tests/browser_concurrency.py --channel chromium
+python web/tests/browser_workspace.py --channel chromium
+python web/tests/browser_market.py --channel chromium
 python web/tests/browser_graduation.py --channel chromium
 python web/tests/browser_energy.py --channel chromium
 python web/tests/browser_desktop.py --channel chromium

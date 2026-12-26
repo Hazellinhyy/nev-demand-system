@@ -29,6 +29,7 @@ from ..repositories.dataset_repository import (
     get_dataset,
     insert_dataset,
     list_datasets_rows,
+    other_attachment_names,
     set_review_status,
 )
 from ..repositories.user_repository import record_audit_log
@@ -417,7 +418,8 @@ def delete_dataset_item(
     with ExitStack() as files, db_conn() as conn:
         row = _for_update(conn, dataset_id, user, expected_reviewed_at)
         try:
-            removal = files.enter_context(staged_delete(row["stored_name"]))
+            names = other_attachment_names(conn, dataset_id)
+            removal = files.enter_context(staged_delete(row["stored_name"], names))
         except (ArchiveError, OSError) as exc:
             raise HTTPException(409, "归档路径异常或文件被占用，未删除。请核对后重试。") from exc
         delete_dataset(conn, dataset_id)
@@ -428,7 +430,8 @@ def delete_dataset_item(
             target_type="dataset",
             target_id=str(dataset_id),
             result="deleted",
-            detail=f"删除数据集 #{dataset_id} ({row['original_name']})",
+            detail=f"删除数据集 #{dataset_id} ({row['original_name']})"
+            + ("，其他档案仍在引用，保留共用附件" if removal.shared else ""),
             conn=conn,
         )
     return {"deleted": dataset_id, "cleanup_pending": removal.cleanup_pending}

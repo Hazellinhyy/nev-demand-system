@@ -11,10 +11,11 @@ from backend.collection.sales_package import (
     PACKAGE_SUFFIX,
     pack_snapshot,
     read_package,
+    read_snapshot,
     receive_package,
     unpack_snapshot,
 )
-from backend.verification.audit import csv_data, load_json, verify_snapshot
+from backend.verification.audit import csv_data, verify_snapshot
 from scripts.paths import RECHECKS
 
 
@@ -71,8 +72,8 @@ def main(argv=None):
                 args.output and not args.output.name.endswith(PACKAGE_SUFFIX)
             ):
                 parser.error("打包时需要 --output 目标文件.nev-sales.json 或 --deliver-to 目录")
-            snap = load_json(args.pack)
-            if not isinstance(snap, dict) or snap.get("month") != args.month:
+            snap = read_snapshot(args.pack)
+            if snap.get("month") != args.month:
                 raise ValueError("快照月份与目标月份不符")
             data = pack_snapshot(snap)
             if args.output:
@@ -86,10 +87,8 @@ def main(argv=None):
             snap = (
                 unpack_snapshot(read_package(args.replay))
                 if args.replay.name.endswith(PACKAGE_SUFFIX)
-                else load_json(args.replay)
+                else read_snapshot(args.replay)
             )
-            if not isinstance(snap, dict):
-                raise ValueError("需要销量快照 JSON 对象")
             result = verify_snapshot(snap, args.month)
         if args.deliver_to and result["status"] == "verified":
             if args.live:

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 import stat
 from contextlib import contextmanager
@@ -9,7 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 
-from ..verification.audit import BUNDLE, load_json, verify_snapshot
+from ..verification.audit import BUNDLE, verify_snapshot
 
 PACKAGE_FORMAT = "nev-sales-v1"
 PACKAGE_SUFFIX = ".nev-sales.json"
@@ -26,6 +27,7 @@ def _json(value) -> bytes:
 def _validate(snapshot, expected_month):
     if not isinstance(snapshot, dict) or not isinstance(expected_month, str):
         raise ValueError("缺少月度销量快照")
+    _check_depth(snapshot)
     result = verify_snapshot(snapshot, expected_month)
     if result["status"] != "verified":
         raise ValueError("无法作为离线更新包：" + result["message"])
@@ -34,7 +36,7 @@ def _validate(snapshot, expected_month):
     if result["evidence"] == "row_hashes":
         # 旧快照没有可重算的原始网页文本。仅兼容随仓库分发、可独立对照的原件。
         original = BUNDLE / (expected_month + ".json")
-        if not original.is_file() or _json(load_json(original)) != _json(snapshot):
+        if not original.is_file() or _json(read_snapshot(original)) != _json(snapshot):
             raise ValueError("旧快照必须与原件一致，否则请用新版采集器重新抓取逐页可见文本")
 
 
@@ -57,8 +59,48 @@ def pack_snapshot(snap: dict) -> bytes:
 def _unique_keys(pairs):
     result = dict(pairs)
     if len(result) != len(pairs):
-        raise ValueError("离线包中存在重复字段")
+        raise ValueError("销量 JSON 中存在重复字段，无法确认原始记录")
     return result
+
+
+def _finite_number(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("销量 JSON 中存在非有限数值")
+    return number
+
+
+def _check_depth(container: dict | list, depth: int = 1) -> None:
+    # 正常月包从根对象到分页单元格只有几层。跨平台统一上限，避免依赖解释器的递归阈值。
+    if depth > 32:
+        raise ValueError("销量 JSON 嵌套过深")
+    children = container.values() if isinstance(container, dict) else container
+    for child in children:
+        if isinstance(child, (dict, list)):
+            _check_depth(child, depth + 1)
+
+
+def _decode_json(data: bytes) -> dict:
+    """原始快照、离线包及旧版对照原件统一解析，禁止后一个同名字段覆盖前一个。"""
+    try:
+        document = json.loads(
+            data.decode("utf-8"),
+            object_pairs_hook=_unique_keys,
+            parse_float=_finite_number,
+            parse_constant=_finite_number,
+        )
+    except (json.JSONDecodeError, UnicodeError, RecursionError) as exc:
+        raise ValueError("无法解析销量 JSON，请检查 UTF-8 编码、文件完整性和嵌套深度") from exc
+    if not isinstance(document, dict):
+        raise ValueError("需要销量快照或离线包 JSON 对象")
+    return document
+
+
+def read_snapshot(path: Path) -> dict:
+    """以快照本身为深度起点，打包时增加的外层元数据不占用快照的嵌套限额。"""
+    document = _decode_json(path.read_bytes())
+    _check_depth(document)
+    return document
 
 
 def unpack_snapshot(data: bytes) -> dict:
@@ -66,10 +108,9 @@ def unpack_snapshot(data: bytes) -> dict:
     if not data or len(data) > MAX_PACKAGE_BYTES:
         raise ValueError("离线包为空或超过 8 MiB")
     try:
-        package = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_keys)
+        package = _decode_json(data)
         if (
-            not isinstance(package, dict)
-            or set(package) != {"format", "month", "snapshot_sha256", "snapshot"}
+            set(package) != {"format", "month", "snapshot_sha256", "snapshot"}
             or package["format"] != PACKAGE_FORMAT
         ):
             raise ValueError("需要 nev-sales-v1 离线包，不能直接使用普通快照或 CSV")
@@ -78,7 +119,7 @@ def unpack_snapshot(data: bytes) -> dict:
             raise ValueError("离线包快照 SHA256 校验不通过")
         _validate(snap, package["month"])
         return snap
-    except (json.JSONDecodeError, UnicodeError, RecursionError) as exc:
+    except (UnicodeError, RecursionError) as exc:
         raise ValueError("无法解析离线包，请检查 UTF-8 JSON 是否完整") from exc
 
 

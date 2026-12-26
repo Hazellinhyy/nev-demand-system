@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
@@ -65,14 +66,35 @@ def new_file(content: bytes, suffix: str):
 @dataclass
 class Removal:
     cleanup_pending: bool = False
+    shared: bool = False
+
+
+def _shared_attachment(target: Path, other_names: list[str]) -> bool:
+    def normalized(name: str) -> str:
+        return unicodedata.normalize("NFC", name.casefold())
+
+    # 大小写和 Unicode 归一化只用于筛选。最终以所在卷实际解析的文件为准。
+    key = normalized(target.name)
+    for name in other_names:
+        if name == target.name:
+            return True
+        if normalized(name) == key:
+            other = _target(name)
+            if other.exists() and target.samefile(other):
+                return True
+    return False
 
 
 @contextmanager
-def staged_delete(name: str):
+def staged_delete(name: str, other_names: list[str]):
     """先在同目录内改名，事务回滚还原原件，提交后才清除内容。"""
     target = _target(name)
     state = Removal()
     if not target.exists():
+        yield state
+        return
+    if _shared_attachment(target, other_names):
+        state.shared = True
         yield state
         return
     pending = target.with_name(f".{target.name}.{secrets.token_hex(8)}.pending-delete")

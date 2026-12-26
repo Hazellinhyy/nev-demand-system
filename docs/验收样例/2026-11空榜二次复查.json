@@ -1,0 +1,38 @@
+{
+  "month": "2026-11",
+  "source": "https://www.oweidata.com/carall",
+  "started": "2026-12-26T16:33:16+08:00",
+  "expected": null,
+  "total": 0,
+  "pages": [],
+  "requests": [
+    {
+      "page": 1,
+      "status": 200,
+      "time": "2026-12-26T16:33:20+08:00"
+    }
+  ],
+  "rows": [],
+  "complete": false,
+  "unpublished": true,
+  "step": "该月暂无数据",
+  "error": null,
+  "chromium": "161.0.8219.4",
+  "http": 200,
+  "capture_format": "visible-cells-v1",
+  "columns": [
+    "排名",
+    "车型名称",
+    "销售量(辆)",
+    "厂商",
+    "售价(万元)",
+    "时间"
+  ],
+  "empty_notice": {
+    "year": "2026",
+    "month": "11月",
+    "text": "暂无符合条件的记录"
+  },
+  "finished": "2026-12-26T16:33:20+08:00",
+  "retries": []
+}

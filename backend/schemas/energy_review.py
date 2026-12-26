@@ -38,6 +38,15 @@ class ReviewRow(BaseModel):
     kind: ReviewKind
     proposed: str | None
     evidence: str
+    gap: str
+    trace: str
+
+
+class ReviewGap(BaseModel):
+    key: str
+    label: str
+    rows: int
+    sales: int
 
 
 class EnergyReview(BaseModel):
@@ -46,6 +55,7 @@ class EnergyReview(BaseModel):
     review_digest: str
     sources: dict[str, str]
     summary: ReviewTotals
+    gaps: list[ReviewGap]
     monthly: list[ReviewMonth]
     total: int
     page: int

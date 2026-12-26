@@ -96,6 +96,45 @@ def test_invalid_package_never_staged(job):
     assert not offline.inventory()["file_count"]
 
 
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        ('"month":"2026-11"', "重复字段"),
+        ('"extra":{"page":2,"page":1}', "重复字段"),
+        ('"extra":NaN', "非有限"),
+        ('"extra":1e999', "非有限"),
+        ('"extra":' + "[" * 64 + "]" * 64, "嵌套过深"),
+    ],
+    ids=["month-conflict", "nested-conflict", "nan", "overflow", "deep"],
+)
+def test_ambiguous_source_cannot_be_replayed_packed_or_delivered(
+    tmp_path, capsys, no_external_network, field, message
+):
+    raw = (BUNDLE / "2026-10.json").read_text(encoding="utf-8")
+    source = tmp_path / "snapshot.json"
+    source.write_text(raw.replace("{", "{" + field + ",", 1), encoding="utf-8")
+    delivery = tmp_path / "delivery"
+    delivery.mkdir()
+    package_path = tmp_path / ("2026-10" + PACKAGE_SUFFIX)
+    for args in (
+        ["--replay", str(source)],
+        ["--pack", str(source), "--output", str(package_path), "--deliver-to", str(delivery)],
+    ):
+        with pytest.raises(SystemExit) as error:
+            main(["2026-10", *args])
+        assert error.value.code == 1
+        assert message in capsys.readouterr().err
+    assert not package_path.exists() and not list(delivery.iterdir())
+
+
+def test_november_empty_result_retains_no_sales(no_external_network, capsys):
+    source = config.ROOT / "docs" / "验收样例" / "2026-11空榜二次复查.json"
+    assert main(["2026-11", "--replay", str(source)]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "unpublished" and result["evidence"] == "empty_notice"
+    assert result["sales"] is result["sha256"] is None
+
+
 def test_conflicting_packages_refused_even_with_valid_hashes(job):
     from backend.collection.oweidata import CAPTURE_FORMAT, COLUMNS, digest
 

@@ -115,6 +115,41 @@ def test_delete_failure_does_not_commit_audit_or_remove_record(archive, monkeypa
     assert client.get(f"{DATA}/{did}", headers=headers).status_code == 200
 
 
+@pytest.mark.parametrize("case_variant", [False, True], ids=["same-name", "case-variant"])
+def test_delete_keeps_shared_attachment_until_last_reference(archive, client, case_variant):
+    _, headers, did, path, save = archive
+    other = save(name="second.csv").json()["id"]
+    alias = path.with_name(path.name.upper()) if case_variant else path
+    # 尊重上传目录所在卷的大小写规则，大小写敏感时两个文件的内容也可能相同。
+    shared = alias.exists() and alias.samefile(path)
+    if not shared:
+        alias.write_bytes(CSV)
+    with db_conn() as conn:
+        old = conn.execute("SELECT stored_name FROM datasets WHERE id=?", (other,)).fetchone()[0]
+        (path.parent / old).unlink()
+        conn.execute("UPDATE datasets SET stored_name=? WHERE id=?", (alias.name, other))
+
+    assert client.delete(f"{DATA}/{did}", headers=headers).json() == {
+        "deleted": did,
+        "cleanup_pending": False,
+    }
+    assert alias.read_bytes() == CSV and path.exists() == shared
+    assert client.get(f"{DATA}/{other}", headers=headers).json()["verified"]
+    with db_conn() as conn:
+        row = conn.execute(
+            "SELECT result,detail FROM audit_logs WHERE action='dataset.delete' AND target_id=?",
+            (str(did),),
+        ).fetchone()
+        assert row["result"] == "deleted"
+        assert ("保留共用附件" in row["detail"]) == shared
+
+    assert client.delete(f"{DATA}/{other}", headers=headers).json() == {
+        "deleted": other,
+        "cleanup_pending": False,
+    }
+    assert not list(path.parent.iterdir())
+
+
 def test_file_path_must_not_reference_a_different_directory(archive, client):
     _, headers, did, path, _ = archive
     other = path.parent.parent / "outside.csv"

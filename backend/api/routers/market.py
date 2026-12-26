@@ -223,13 +223,14 @@ def review_energy(
     end: str | None = Query(None, pattern=r"^\d{4}-(?:0[1-9]|1[0-2])$"),
     q: str = Query("", max_length=120),
     kind: ReviewFilter = "all",
+    gap: str = Query("", max_length=32),
     sort: Literal["sales", "month", "vehicle"] = "sales",
     order: Literal["asc", "desc"] = "desc",
     page: int = Query(1, ge=1, le=1_000_000),
     page_size: int = Query(10, ge=1, le=100),
     fmt: Literal["json", "records.csv", "monthly.csv"] = "json",
 ):
-    """只读试算。车系和时间限制全表，补证类别与排序仅作用于证据明细。"""
+    """只读试算。车系和时间限制全表，补证类别、待核验原因与排序仅作用于证据明细。"""
     result = energy_review(
         version_digest=version_digest,
         review_digest=review_digest,
@@ -237,6 +238,7 @@ def review_energy(
         end=end,
         q=q,
         kind=kind,
+        gap=gap,
         sort=sort,
         order=order,
         page=page,
@@ -245,7 +247,9 @@ def review_energy(
     )
     if fmt == "json":
         return result
-    return _csv_response("能源补证试算_" + fmt[:-4], export_rows(result, fmt, q, start, end, kind))
+    return _csv_response(
+        "能源补证试算_" + fmt[:-4], export_rows(result, fmt, q, start, end, kind, gap)
+    )
 
 
 @router.get("/api/data-quality", response_model=DataQualityResponse)

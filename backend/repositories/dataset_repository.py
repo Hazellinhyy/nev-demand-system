@@ -48,6 +48,16 @@ def delete_dataset(conn: sqlite3.Connection, dataset_id: int) -> None:
     conn.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
 
 
+def other_attachment_names(conn: sqlite3.Connection, dataset_id: int) -> list[str]:
+    """在删除登记的同一写事务内核对所有上传者的引用，旧库不保证存储名唯一。"""
+    return [
+        row[0]
+        for row in conn.execute(
+            "SELECT DISTINCT stored_name FROM datasets WHERE id<>?", (dataset_id,)
+        )
+    ]
+
+
 def insert_dataset(
     original_name: str,
     stored_name: str,

@@ -19,6 +19,7 @@ PY = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 MODULES = {
     "python-multipart": "multipart",
     "scikit-learn": "sklearn",
+    "xgboost-cpu": "xgboost",
 }
 
 
@@ -147,6 +148,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # Windows 重定向到文件或管道时可能使用旧代码页，中文路径和错误信息不能丢失。
+    for stream in (sys.stdout, sys.stderr):
+        if stream and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
     try:
         main()
     except KeyboardInterrupt:

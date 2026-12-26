@@ -70,6 +70,7 @@ jobs:
           python web/tests/browser_research.py --channel chromium
           python web/tests/browser_concurrency.py --channel chromium
           python web/tests/browser_graduation.py --channel chromium
+          python web/tests/browser_energy.py --channel chromium
           python web/tests/browser_offline.py --channel chromium
 
   desktop-smoke:
@@ -79,7 +80,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        include:
+          - os: windows-latest
+            python: ./.venv/Scripts/python.exe
+          - os: macos-latest
+            python: ./.venv/bin/python
+          - os: ubuntu-latest
+            python: ./.venv/bin/python
     env:
       PYTHONUTF8: "1"
       OMP_NUM_THREADS: "1"
@@ -94,6 +101,23 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements*.txt
-      - run: python -m pip install -r requirements-dev.txt
-      - run: python start.py check --profile demo
-      - run: python -m pytest -q tests/test_application.py tests/test_offline_schedule.py tests/api/test_single_report.py
+      - run: python -m venv .venv
+      - name: Install desktop dependencies without optional models
+        run: ${{ matrix.python }} -m pip install -r requirements-dev.txt
+      - run: ${{ matrix.python }} -m pip check
+      - name: Verify the archived study offline
+        run: ${{ matrix.python }} -m scripts.audit.recommendation_study --verify
+      - name: Recompute rolling-window scores from the frozen forecasts
+        run: ${{ matrix.python }} -m scripts.audit.rolling_study --verify
+      - name: Test deployment, permissions, offline update and reports
+        run: >-
+          ${{ matrix.python }} -m pytest -q tests/test_desktop.py tests/test_deployment.py
+          tests/test_application.py tests/test_offline_schedule.py tests/test_offline_feed.py tests/api/test_single_report.py
+          tests/api/test_forecast_outcomes.py
+      - run: ${{ matrix.python }} -m playwright install --with-deps chromium
+      - name: Launch through the native entry point and drill a backup
+        run: ${{ matrix.python }} web/tests/browser_desktop.py --channel chromium
+      - name: Publish a real month from the offline inbox in Chromium
+        run: ${{ matrix.python }} web/tests/browser_offline.py --channel chromium
+      - name: Receive a verified month from a read-only feed in Chromium
+        run: ${{ matrix.python }} web/tests/browser_offline.py --channel chromium --feed

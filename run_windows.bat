@@ -1,6 +1,7 @@
 @echo off
-setlocal
-cd /d "%~dp0"
+setlocal DisableDelayedExpansion
+pushd "%~dp0" || exit /b 1
+set "PYTHONUTF8=1"
 if exist .venv\Scripts\python.exe (
   .venv\Scripts\python.exe start.py %*
 ) else (
@@ -12,5 +13,6 @@ if exist .venv\Scripts\python.exe (
   )
 )
 set "result=%errorlevel%"
+popd
 if not "%result%"=="0" if "%~1"=="" pause
 exit /b %result%

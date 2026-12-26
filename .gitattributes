@@ -1,4 +1,16 @@
+# 历史证据和研究清单按原始字节校验，检出时不能转换换行。
+data/raw/** -text
+data/research/** -text
+evidence/** -text
+结果数据/** -text
+reports/** -text
 evidence/full/历史存档_教师列.csv filter=lfs diff=lfs merge=lfs -text
 docs/验收样例/*.pdf binary
 docs/验收样例/*.xlsx binary
 docs/验收样例/*.json text eol=lf
+
+web/** text=auto eol=lf
+backend/db/migrations/*.sql text eol=lf
+*.sh text eol=lf
+*.command text eol=lf
+*.bat text eol=crlf

@@ -436,7 +436,11 @@ def test_upgrade_0005_rollback_and_restore(tmp_path, monkeypatch):
             assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone() == (5,)
     restored = tmp_path / "restored/system.db"
     migrator.restore_backup_bundle(bundle, restored)
-    assert migrator.run_migrations(restored) == ["0006_task_provenance.sql", "0007_user_access.sql"]
+    assert migrator.run_migrations(restored) == [
+        "0006_task_provenance.sql",
+        "0007_user_access.sql",
+        "0008_update_mode.sql",
+    ]
     assert migrator.run_migrations(restored) == []
     with closing(sqlite3.connect(restored)) as conn:
         assert conn.execute("SELECT kind,params_json FROM ev_runs").fetchall() == [("specs", None)]
@@ -503,7 +507,7 @@ def test_upgrade_0006_preserves_accounts_and_ownership(tmp_path, monkeypatch):
         restored = tmp_path / phase / "system.db"
         migrator.restore_backup_bundle(bundle, restored)
         assert migrator.run_migrations(restored) == (
-            ["0007_user_access.sql"] if phase == "old" else []
+            ["0007_user_access.sql", "0008_update_mode.sql"] if phase == "old" else []
         )
         assert migrator.run_migrations(restored) == []
         with closing(sqlite3.connect(restored)) as conn:
@@ -517,11 +521,74 @@ def test_upgrade_0006_preserves_accounts_and_ownership(tmp_path, monkeypatch):
             assert conn.execute("SELECT user_id FROM forecast_runs").fetchall() == [(10,)]
             assert conn.execute("SELECT uploaded_by FROM datasets").fetchall() == [(10,)]
         if phase == "old":
-            assert migrator.run_migrations(db) == ["0007_user_access.sql"]
+            assert migrator.run_migrations(db) == ["0007_user_access.sql", "0008_update_mode.sql"]
 
 
 def test_account_backup_requires_login_schema(source):
     with closing(sqlite3.connect(source["db_path"])) as conn, conn:
         conn.execute("ALTER TABLE users RENAME COLUMN last_login_at TO broken_login_at")
     with pytest.raises(ValueError, match="账号管理"):
+        migrator.create_backup_bundle(**source)
+
+
+@pytest.mark.parametrize("enabled,mode", [(0, "offline"), (1, "online")])
+def test_upgrade_0007_preserves_schedule_and_restores_update_mode(
+    tmp_path, monkeypatch, enabled, mode
+):
+    old_scripts = tmp_path / "migrations"
+    old_scripts.mkdir()
+    db = tmp_path / "prior.db"
+    for sql in migrator.MIGRATIONS_DIR.glob("000[1-7]_*.sql"):
+        shutil.copyfile(sql, old_scripts / sql.name)
+    with monkeypatch.context() as old:
+        old.setattr(migrator, "MIGRATIONS_DIR", old_scripts)
+        assert len(migrator.run_migrations(db)) == 7
+    schedule = (enabled, 96, 1800000000.5, 17)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(
+            "UPDATE ev_config SET enabled=?,hours=?,next_run=?,schedule_version=? WHERE id=1",
+            schedule,
+        )
+    source = dict(
+        db_path=db,
+        upload_dir=tmp_path / "uploads",
+        updates_dir=tmp_path / "updates",
+        backup_root=tmp_path / "backups",
+        research_dir=operations.cfg.RESEARCH_DIR,
+    )
+    # 在独立目录恢复升级前备份，升级副本时不会修改原库或备份。
+    old_bundle = migrator.create_backup_bundle(**source)["bundle_dir"]
+    upgraded = tmp_path / "upgraded" / "system.db"
+    migrator.restore_backup_bundle(old_bundle, upgraded)
+    assert migrator.run_migrations(upgraded) == ["0008_update_mode.sql"]
+    assert migrator.run_migrations(upgraded) == []
+    assert migrator.get_migration_status(db)["current_version"] == "0007"
+    query = "SELECT enabled,hours,next_run,schedule_version,update_mode FROM ev_config WHERE id=1"
+    with closing(sqlite3.connect(upgraded)) as conn, conn:
+        assert conn.execute(query).fetchone() == (*schedule, "auto")
+        for invalid in (None, "invalid", "OFFLINE"):
+            with pytest.raises(sqlite3.IntegrityError):
+                conn.execute("UPDATE ev_config SET update_mode=? WHERE id=1", (invalid,))
+        conn.execute("UPDATE ev_config SET update_mode=? WHERE id=1", (mode,))
+
+    source["db_path"] = upgraded
+    bundle = migrator.create_backup_bundle(**source)["bundle_dir"]
+    restored = tmp_path / "restored" / "system.db"
+    migrator.restore_backup_bundle(bundle, restored)
+    assert migrator.run_migrations(restored) == []
+    with closing(sqlite3.connect(restored)) as conn:
+        assert conn.execute(query).fetchone() == (*schedule, mode)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "ALTER TABLE ev_config RENAME COLUMN update_mode TO broken_mode",
+        "DELETE FROM ev_config WHERE id=1",
+    ],
+)
+def test_backup_rejects_incomplete_update_mode_schema(source, sql):
+    with closing(sqlite3.connect(source["db_path"])) as conn, conn:
+        conn.execute(sql)
+    with pytest.raises(ValueError, match="更新计划"):
         migrator.create_backup_bundle(**source)

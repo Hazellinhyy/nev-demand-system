@@ -42,19 +42,23 @@ def test_app_factory_and_lifecycle(isolated_local_db, monkeypatch):
     for app in (first, second):
         paths = app.openapi()["paths"]
         actual = list(_operations(app.routes))
-        assert len(paths) == 68
-        assert len(actual) == len(set(actual)) == 71
+        assert len(paths) == 72
+        assert len(actual) == len(set(actual)) == 75
         assert {
             ("/api/market/overview", "get"),
             ("/api/market/vehicle", "get"),
             ("/api/market/ranking", "get"),
             ("/api/market/export.csv", "get"),
             ("/api/forecast/history", "get"),
+            ("/api/forecast/reports", "post"),
+            ("/api/forecast-runs/{run_id}/report.pdf", "get"),
             ("/api/forecast/recommendation", "get"),
             ("/api/research/comparison", "post"),
             ("/api/data-quality/issues", "get"),
             ("/api/admin/data-versions", "get"),
             ("/api/admin/users", "post"),
+            ("/api/update-center/offline-packages", "post"),
+            ("/api/update-center/snapshots/{idx}/verify", "get"),
             ("/api/auth/change-password", "post"),
         } <= set(actual)
         assert set(actual) == {(path, method) for path, item in paths.items() for method in item}
@@ -135,11 +139,12 @@ def test_upgrade_0004_copy_to_research_schema(tmp_path, monkeypatch):
         "0005_research.sql",
         "0006_task_provenance.sql",
         "0007_user_access.sql",
+        "0008_update_mode.sql",
     ]
     assert migrator.run_migrations(target) == []
     with closing(sqlite3.connect(target)) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
-        assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone() == (7,)
+        assert conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone() == (8,)
         assert conn.execute("SELECT COUNT(*) FROM research_releases").fetchone() == (0,)
         assert conn.execute(
             "SELECT username,role,vehicle,horizon,result_json FROM users u "

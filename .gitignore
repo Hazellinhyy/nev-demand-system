@@ -9,6 +9,10 @@ data/backups/
 data/rechecks/
 .ruff_cache/
 data/updates/
+# 离线销量包也可能保存在自定义更新目录或命令行当前目录
+sales-inbox/
+*.nev-sales.json
+*.nev-sales.json.part
 
 data/logs/
 data/runtime/

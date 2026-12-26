@@ -18,6 +18,7 @@ from ..repositories.snapshot_repository import (
     get_snapshot_body,
     get_verification_pair,
     list_snapshot_records,
+    snapshot_record,
     snapshots_for_task,
 )
 from ..repositories.spec_repository import pages_for_task
@@ -29,7 +30,14 @@ from ..repositories.task_repository import (
     list_recent_task_runs,
 )
 from ..repositories.user_repository import record_audit_log
-from ..verification.audit import compare, comparison_csv, csv_data, match_models, stats
+from ..verification.audit import (
+    compare,
+    comparison_csv,
+    csv_data,
+    match_models,
+    stats,
+    verify_snapshot,
+)
 from . import market_service as market
 from . import spec_service as sc
 from . import update_worker as uc
@@ -84,7 +92,14 @@ def get_update_center_summary() -> Dict[str, Any]:
         }
         for it in items
     ]
+    from .offline_sales import inventory
+
+    try:
+        offline = inventory()
+    except (ValueError, OSError):
+        offline = {"error": "无法读取本机离线包目录，请检查路径和访问权限。"}
     return dict(
+        offline=offline,
         config=cfg,
         parameters=params_summary,
         autohome=autohome_info,
@@ -300,7 +315,29 @@ def snapshot_export(idx: int, fmt: str) -> dict | tuple[bytes, str]:
         raise HTTPException(404, "快照不存在")
     if fmt == "json":
         return data
+    if fmt == "package":
+        from ..collection.sales_package import PACKAGE_SUFFIX, pack_snapshot
+
+        if verify_sales_snapshot(idx)["status"] != "verified":
+            raise HTTPException(409, "快照未通过复核，不能生成离线包")
+        try:
+            return pack_snapshot(data), data["month"] + PACKAGE_SUFFIX
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
     return csv_data([FIELDS] + data["rows"]), data["month"] + ".csv"
+
+
+def verify_sales_snapshot(idx: int) -> dict:
+    # 目标月份来自库中独立列，不能仅靠快照自身声明。重放不访问外站也不改发布状态。
+    with db_conn() as c:
+        row = snapshot_record(c, idx)
+    if not row:
+        raise HTTPException(404, "快照不存在")
+    try:
+        snap = json.loads(row["body"] or "{}")
+    except (ValueError, TypeError):
+        snap = {}
+    return verify_snapshot(snap if isinstance(snap, dict) else {}, row["month"] or "")
 
 
 def history_csv(nev_only: bool = False) -> bytes:

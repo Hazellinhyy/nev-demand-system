@@ -1,0 +1,70 @@
+{
+  "source": "https://www.oweidata.com/carall",
+  "format": "visible-cells-v1",
+  "observations": [
+    {
+      "month": "2026-10",
+      "source": "https://www.oweidata.com/carall",
+      "observed_at": "2026-12-26T13:05:22+08:00",
+      "row_count": 629,
+      "page_count": 32,
+      "sha256": "063889c9a2da99a416cf27aad0f477198a718440139cc2e5a5beafa3f7225020",
+      "sales": 1647263,
+      "evidence": "visible_cells",
+      "status": "verified",
+      "message": "逐页可见文本复算、排名及整月摘要一致。"
+    },
+    {
+      "month": "2026-11",
+      "source": "https://www.oweidata.com/carall",
+      "observed_at": "2026-12-26T13:04:01+08:00",
+      "row_count": 0,
+      "page_count": 0,
+      "sha256": null,
+      "sales": null,
+      "evidence": "empty_notice",
+      "status": "unpublished",
+      "message": "该月网页明确显示暂无记录，未计入销量。"
+    }
+  ],
+  "verification": {
+    "month": "2026-10",
+    "same_rows_as": "evidence/live/2026-10.json",
+    "rows_equal": true,
+    "package_file_sha256": "361def33af610a4cd0a85aed00b4eb46d58b62673afb1f40eef7308942c2a6d6",
+    "page_cells_sha256": [
+      "9f7586f6de307c045093a0ab85358015f5df60f858c8ab578f7b089ab13a0ac5",
+      "15c116bc8740a59c38e9244008274cd6d4fae03105437fbd2cdd19c76f4b3a53",
+      "4c43dc64db88b2c617aad1fa6bca7ff159f70c0614dd91a1655c2d062b662a24",
+      "c474d2704698e4a9f3bf0aaa7530cb0ef06db1d7eb73b5be0e1656667a7b8c15",
+      "d688370fad379030d0cd047d9a36e791bb345dba5c9da05d9d4bc387a6b40129",
+      "d6acd40b8bdc96ea2d89f1d5c8b74f60f1499bb7641a3f6b84a85f03b05c1748",
+      "94f6c808bc22ae16f99b0a1fa00e0bda5c8d80832fd7a5a55e2ff6dd8ed9144b",
+      "f963af60605d37c37aa0ed3cdd08e3d19d3e5e7f22a0baa583fbe8cd408be985",
+      "9132d3d5a21f7bfadbef9845eb66b7de8cdccf4fd591e2c65e3ece2fa53941d4",
+      "e2bb78e2ec734207c18cf5efde667f2234147dadc40e5c63792a5e17f1a3fa91",
+      "165056bba14b7cd7aaa4b8a899ee073b29a9f655738197b99ea229bc35ce6fe9",
+      "72146e395f32ffcbe9633473028ed062cc1ca54132a99f191595d16961108cd7",
+      "d9129361671462ed596ba09e1a8d4722fbfe592332320e3bdee843af9bede5dd",
+      "5b0325a80d338e12322fc2d1e14b16b43d210f1d00a1ad9d1ad76624674adc85",
+      "f3a5a8afe42aa34e93770c3d98ea910537f12bb37d1f4cbb24f18ca3a643e1d5",
+      "92d1a472eb827d5339e2bff8204939ea4082a80b87e3a2b51467932696160908",
+      "c0196c06ef1223c29f5a0eb881e54531530fed6b611374c0bacc9b5824740947",
+      "a3ca2bd233a5fa12677583192c3bba367a5af9a22f539c962f44c8b39106d52e",
+      "a834cc3c32598cb4a04bc8ebd61144aa12f7cc8259084fc52369dfb30579386f",
+      "b142a522a0a14a35293d86712562e5ad5288ae87c8d9e1d2f2b9131c0a7e4dca",
+      "27a777aa725f418b3fe876385efe7106cbfd442c70090b783475429ef58692a4",
+      "737a0cda2301967a02e13b612e9c33572dfe69f61db91536813ad1c063d109a6",
+      "be815fe086f18c3c80b9d6943eb6feec5ec415d13de39551a3c9f88d560284d7",
+      "3f8f0d7fbba8f96eeea52ea04628b91dbac8e37cd1237be06fad0900495050bc",
+      "a26eb6716034cee05f9fcf9d6def7ace55e88a51c5b6f879b89ab427e27b4446",
+      "5e2ac1b0d67d95cf5572be64d5f406fe74799354a7e15d0842e09d1ab611ea21",
+      "466eeddc2ad5cf7e051770e50e3700667fd334d7d15cdcd388d15aa58d269976",
+      "9776ba7442b35010428f9214fb2cf07648cbbfa588d316ff7d8f2ab2d4d37bae",
+      "0ced544398f5651c0d9b881fcef0def0616e60079df043b95205605265a8c14f",
+      "c1b23d08598f8d9839eca7088a24d4e10cb0c7fe2f3782e629c7accf1b236a42",
+      "39c47643f0b0b032b61dd93867d4a2658ccb82f6321bb176e26c1efd1ad692d3",
+      "53297b5303466599c70b4d6ff54f3786f9fd2e0d54944f8b603f3da2a0857a63"
+    ]
+  }
+}

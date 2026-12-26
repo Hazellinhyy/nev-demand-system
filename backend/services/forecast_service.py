@@ -108,17 +108,8 @@ def get_history(vehicle: str, energy_type: Optional[str] = None) -> dict:
     }
 
 
-def get_forecast(
-    vehicle: str,
-    horizon: int = 6,
-    energy_type: Optional[str] = None,
-    algorithm: Optional[str] = None,
-) -> dict:
-    snapshot = current_snapshot()
-    d, series, scope, obs = capture_history(vehicle, energy_type, snapshot)
-    if scope["stale"]:
-        raise HTTPException(409, scope["date_note"] + "请进入模型比较查看回测。")
-    values = series.astype(float).values
+def estimate(values: np.ndarray, horizon: int, algorithm: str | None):
+    """实时预测与归档重跑共用的纯序列计算，不查询当前市场。"""
     if len(values) < 8:
         raise HTTPException(400, "该车型历史月份少于8个月，暂不适合进行可靠预测")
     selected = (algorithm or AUTO_ALGORITHM).strip()
@@ -142,6 +133,21 @@ def get_forecast(
         except ValueError as exc:
             raise HTTPException(400, f"{selected} 无法完成预测：{exc}") from exc
         model_name = selected
+    return [int(round(max(0, x))) for x in forecast_values], model_name, metrics, selected
+
+
+def get_forecast(
+    vehicle: str,
+    horizon: int = 6,
+    energy_type: Optional[str] = None,
+    algorithm: Optional[str] = None,
+) -> dict:
+    snapshot = current_snapshot()
+    d, series, scope, obs = capture_history(vehicle, energy_type, snapshot)
+    if scope["stale"]:
+        raise HTTPException(409, scope["date_note"] + "请进入模型比较查看回测。")
+    values = series.astype(float).values
+    forecast_values, model_name, metrics, selected = estimate(values, horizon, algorithm)
     future_idx = pd.date_range(
         series.index.max() + pd.offsets.MonthBegin(1),
         periods=horizon,
@@ -164,7 +170,7 @@ def get_forecast(
         "observations": obs,
         "basis_rows": obs,
         "forecast_labels": month_text(pd.Series(future_idx)),
-        "forecast_values": [int(round(max(0, x))) for x in forecast_values],
+        "forecast_values": forecast_values,
         "metrics": metrics,
         "series_note": scope["date_note"],
         "note": scope["date_note"]

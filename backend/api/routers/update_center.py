@@ -1,9 +1,9 @@
 """管理员更新任务、调度及销量快照下载。"""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import Response
 
-from ...schemas.tasks import SystemStatusResponse, TaskDetailResponse
+from ...schemas.tasks import SalesVerificationResponse, SystemStatusResponse, TaskDetailResponse
 from ...services import update_service as service
 from ...services.scheduler_service import update_schedule
 from ..dependencies import require_admin
@@ -50,9 +50,36 @@ def schedule(payload: dict, user=ADMIN):
 def _download(body: bytes, name: str) -> Response:
     return Response(
         body,
-        media_type="text/csv",
+        media_type="application/json" if name.endswith(".json") else "text/csv",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
+
+
+@router.post("/offline-packages")
+def stage_sales_package(file: UploadFile, user=ADMIN):
+    from ...collection.sales_package import MAX_PACKAGE_BYTES
+    from ...repositories.user_repository import record_audit_log
+    from ...services.offline_sales import stage_package
+
+    data = file.file.read(MAX_PACKAGE_BYTES + 1)
+    if len(data) > MAX_PACKAGE_BYTES:
+        raise HTTPException(413, "单个离线包不能超过 8 MiB")
+    try:
+        result = stage_package(data)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, "写入离线包失败，请检查目录权限与可用空间") from exc
+    record_audit_log(
+        actor_id=user["id"],
+        actor_username=user["username"],
+        action="update_center.stage_package",
+        target_type="sales_package",
+        target_id=result["month"],
+        result="staged" if result["created"] else "duplicate",
+        detail=result["name"],
+    )
+    return result
 
 
 @router.get("/compare.csv")
@@ -66,6 +93,12 @@ def export(idx: int, fmt: str = "csv", user=ADMIN):
     if fmt == "json":
         return data
     return _download(*data)
+
+
+@router.get("/snapshots/{idx}/verify", response_model=SalesVerificationResponse)
+def verify_snapshot(idx: int, user=ADMIN):
+    """只读复核已有销量快照的来源与逐页证据，校验通过不代表已入库。"""
+    return service.verify_sales_snapshot(idx)
 
 
 @router.get("/history.csv")

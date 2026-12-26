@@ -1,10 +1,19 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from .market import MarketProvenance
+
+
+class SingleReportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    vehicle: str = Field(min_length=1, max_length=120)
+    energy_type: str | None = Field(None, max_length=50)
+    algorithm: str | None = Field("auto", max_length=40)
+    horizon: Literal[1, 3, 6, 12]
+    expected_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class SingleForecastMetrics(BaseModel):

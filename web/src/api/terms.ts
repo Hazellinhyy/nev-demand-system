@@ -11,6 +11,7 @@ export function monthLabel(value?: string | null) {
 const tasks: Record<string, string> = {
   research: '研究资料核验',
   research_fetch: '行业月报采集',
+  offline: '本机离线销量更新',
   both: '销量与配置更新',
   next: '销量采集',
   verify: '销量来源核验',

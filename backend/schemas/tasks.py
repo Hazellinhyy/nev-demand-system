@@ -14,7 +14,17 @@ def task_parameters(kind: str, sid: str | None, limit: int) -> dict[str, Any]:
         raise ValueError("请指定有效车系编号")
     if type(limit) is not int or not 1 <= limit <= 50:
         raise ValueError("每批限 1 到 50 个车系")
-    if kind not in ("verify", "next", "both", "specs", "catalog", "sweep", "full", "transfer"):
+    if kind not in (
+        "verify",
+        "offline",
+        "next",
+        "both",
+        "specs",
+        "catalog",
+        "sweep",
+        "full",
+        "transfer",
+    ):
         raise ValueError("任务类型错误")
     return {"kind": kind, "sid": sid, "limit": limit}
 
@@ -76,3 +86,16 @@ class ScheduleUpdateResponse(BaseModel):
     enabled: bool
     hours: int
     next_run_iso: Optional[str] = None
+
+
+class SalesVerificationResponse(BaseModel):
+    month: str
+    status: Literal["verified", "unpublished", "failed"]
+    message: str
+    row_count: int
+    page_count: int
+    sales: int | None
+    sha256: str | None
+    source: str
+    observed_at: str | None
+    evidence: Literal["visible_cells", "row_hashes", "empty_notice", "none"]

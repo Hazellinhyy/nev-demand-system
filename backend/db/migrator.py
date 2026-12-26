@@ -248,6 +248,15 @@ def _verify_database(path: Path, manifest: dict) -> dict:
                 raise ValueError("账号管理表或字段缺失")
             if conn.execute("PRAGMA foreign_key_check(sessions)").fetchone():
                 raise ValueError("会话关联账号无效")
+        if (
+            "schema_migrations" in counts
+            and conn.execute("SELECT 1 FROM schema_migrations WHERE version='0008'").fetchone()
+        ):
+            if "update_mode" not in _table_columns(conn, "ev_config"):
+                raise ValueError("更新计划缺少更新模式字段")
+            config = conn.execute("SELECT update_mode FROM ev_config WHERE id=1").fetchone()
+            if not config or config[0] not in {"auto", "offline", "online"}:
+                raise ValueError("更新计划缺失或更新模式无效")
         _verify_archived_inputs(conn, counts)
         cols = _table_columns(conn, "datasets")
         if "stored_name" in cols:

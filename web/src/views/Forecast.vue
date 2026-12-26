@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { ArrowRight, CarFront, ChartNoAxesCombined, FileDown, Info } from '@lucide/vue'
-import { api, download, query } from '../api'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowRight, CarFront, ChartNoAxesCombined, FileDown, FileText, Info } from '@lucide/vue'
+import { api, download, post, query } from '../api'
 import { horizons, useForecastVehicle } from '../composables/useForecastVehicle'
 import ForecastEvidence from '../components/ForecastEvidence.vue'
 import { fmt, pct, useAction, useLoad } from '../api/view'
@@ -26,6 +26,7 @@ interface CatalogItem {
 
 const session = useSession()
 const route = useRoute()
+const router = useRouter()
 const {
   vehicle,
   horizon,
@@ -50,17 +51,17 @@ const catalog = useLoad<{ items: CatalogItem[] }>()
 function loadCatalog() {
   return catalog.load('/api/algorithms')
 }
-const { busy, problem, perform } = useAction()
+const { busy: exporting, problem, perform } = useAction()
+const { busy: generating, problem: reportError, perform: generate } = useAction()
+const busy = computed(() => exporting.value || generating.value)
 
 const steps = ['选择车型', '查看历史销量', '选择预测周期', '选择预测算法', '执行预测', '查看预测结果']
-const params = computed(() =>
-  query({
-    vehicle: vehicle.value.trim(),
-    horizon: horizon.value,
-    energy_type: session.energy,
-    algorithm: algorithm.value,
-  }),
-)
+const params = computed(() => ({
+  vehicle: vehicle.value.trim(),
+  horizon: horizon.value,
+  energy_type: session.energy,
+  algorithm: algorithm.value,
+}))
 const algorithms = computed(() =>
   (catalog.data.value?.items ?? []).filter((item) => item.kind === 'compare'),
 )
@@ -115,24 +116,50 @@ watch(
 watch([vehicle, horizon, algorithm], () => {
   reset()
   problem.value = ''
+  reportError.value = ''
 })
 watch(vehicle, () => (reached.value = 1))
 watch(horizon, () => (reached.value = Math.max(reached.value, 3)))
 watch(algorithm, () => (reached.value = 4))
 void loadCatalog()
 
-async function run() {
-  if (blocked.value) return
-  problem.value = ''
+function checkedDigest() {
   const expected = historyData.value?.version_digest
+  if (!expected) throw new Error('缺少数据版本，请刷新历史销量。')
   const fromComparison =
     route.query.digest &&
     route.query.vehicle === vehicle.value &&
     route.query.algorithm === algorithm.value
+  if (fromComparison && route.query.digest !== expected)
+    throw new Error('比较时的数据版本已改变，请按当前版本重新比较或选择其他算法。')
+  return expected
+}
+function generateReport() {
+  if (blocked.value || !session.analyst) return
+  return generate(async (signal) => {
+    const input = params.value
+    const report = await post<{ id: number }>('/api/forecast/reports', {
+      ...input,
+      expected_digest: checkedDigest(),
+    })
+    if (signal.aborted || params.value !== input) return
+    if (!Number.isSafeInteger(report?.id) || report.id <= 0)
+      throw new Error('未收到有效报告编号，请先到报告中心核对生成记录。')
+    await router.push({ path: '/reports', query: { id: report.id } })
+  })
+}
+function refreshHistory() {
+  reset()
+  reportError.value = ''
+  return loadHistory()
+}
+async function run() {
+  if (blocked.value) return
+  problem.value = ''
+  reportError.value = ''
   await load(async (signal) => {
-    if (fromComparison && route.query.digest !== expected)
-      throw new Error('比较时的数据版本已改变，请按当前版本重新比较或选择其他算法。')
-    const result = await api<Prediction>('/api/forecast' + params.value, { signal })
+    const expected = checkedDigest()
+    const result = await api<Prediction>('/api/forecast' + query(params.value), { signal })
     if (result.version_digest !== expected) throw new Error('数据已更新，请刷新历史销量后重新预测。')
     return result
   })
@@ -293,6 +320,16 @@ function exportFile(ext: 'xlsx' | 'md') {
         <button class="primary" id="forecastBtn" :disabled="blocked" type="submit">
           <ChartNoAxesCombined :size="16" />{{ loading ? '正在预测…' : '执行预测' }}
         </button>
+        <template v-if="session.analyst">
+          <button id="generateForecastReport" type="button" :disabled="blocked" @click="generateReport">
+            <FileText :size="16" />{{ generating ? '正在生成报告…' : '生成预测报告' }}
+          </button>
+          <small>直接按当前设置预测并保存至报告中心，可下载 PDF、Excel 和 Markdown。</small>
+          <p v-if="reportError" class="error" role="alert">{{ reportError }}</p>
+          <button v-if="reportError" type="button" :disabled="busy || loading" @click="refreshHistory">
+            刷新历史销量
+          </button>
+        </template>
         <p v-if="unavailable" class="notice">{{ unavailable }}</p>
       </form>
     </div>

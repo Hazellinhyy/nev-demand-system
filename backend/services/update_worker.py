@@ -104,8 +104,10 @@ def next_month(c):
     return month
 
 
-def ingest_months(c):
+def ingest_months(c, *, snapshot_id: int | None = None):
     rows = snapshots.list_pending_snapshots(c)
+    if snapshot_id is not None:
+        rows = [row for row in rows if row["id"] == snapshot_id]
     if not rows:
         return 0
     valid = verdict(c)["sales_pass"]
@@ -243,9 +245,10 @@ def sales_job(idx, kind, actor):
                     }
                     ids[month] = add_snapshot(c, s, actor, task_id=idx)
                 if kind != "verify" and s.get("complete"):
-                    n = ingest_months(c)
-                    if not n:
-                        reason = snapshots.snapshot_note(c, ids[month])
+                    ingest_months(c, snapshot_id=ids[month])
+                    current = snapshots.snapshot_record(c, ids[month])
+                    if not current or current["state"] != "已入库":
+                        reason = current["note"] if current else "缺少当前快照"
                         return "异常隔离", f"{month} 未入库，{reason}"
             if kind != "verify" and s.get("complete"):
                 reload_view()
@@ -299,6 +302,16 @@ def execute(idx, kind, actor, sid=None, limit=8):
             update_task_progress(db, idx, full_msg, msg)
 
     try:
+        if kind in ("offline", "both"):
+            from .offline_sales import publish_pending
+
+            with db_conn() as c:
+                context = get_task_run_by_id(c, idx)["context"]
+            if kind == "offline" or context.get("update_mode") == "auto":
+                progress("检查本机离线销量包")
+                offline = publish_pending(idx, actor, cutoff=context.get("sales_cutoff"))
+                if kind == "offline" or offline[0] != "无变化":
+                    outcomes.append(offline)
         if kind in ("both", "next", "verify"):
             outcomes.append(sales_job(idx, "next" if kind == "both" else kind, actor))
         if kind in ("full", "transfer"):
@@ -377,7 +390,7 @@ def _register(c, kind, actor, sid, limit, parent_task_id, schedule):
                 sid,
                 datetime.now(CST) - timedelta(days=1) if sweep else None,
             )
-        if kind in ("next", "both"):
+        if kind in ("next", "both", "offline"):
             context["sales_cutoff"] = datetime.now(CST).strftime("%Y-%m")
         if kind == "transfer":
             from .history_service import current
@@ -385,7 +398,11 @@ def _register(c, kind, actor, sid, limit, parent_task_id, schedule):
             context["release"] = current().name
         if schedule is not None:
             context["schedule_version"] = schedule["schedule_version"]
-            context["scheduled_for"] = schedule["next_run"]
+            context["update_mode"] = schedule.get("update_mode", "auto")
+            if schedule.get("inbox_changed"):
+                context["inbox_changed"] = True
+            else:
+                context["scheduled_for"] = schedule["next_run"]
 
     idx = create_task_run(
         c,
@@ -433,7 +450,7 @@ def start(kind, actor, sid=None, limit=8, *, parent_task_id=None, schedule=None)
                 sc.STOP_SWEEP.clear()
             try:
                 threading.Thread(target=worker, daemon=True).start()
-                if schedule is not None:
+                if schedule is not None and not schedule.get("inbox_changed"):
                     advance_started_schedule(c, schedule, time.time())
             except BaseException as exc:
                 failure = exc

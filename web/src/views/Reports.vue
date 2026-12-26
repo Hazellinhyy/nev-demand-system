@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { BookOpen, Download, FileStack, RotateCcw, Search } from '@lucide/vue'
 import { download, patch, post, query } from '../api'
 import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
+import { predictionSeries, type Prediction } from '../api/prediction'
 import { researchLabel } from '../api/research'
 import { versionTitle } from '../api/terms'
 import { useSession } from '../stores/session'
@@ -13,7 +14,7 @@ import LineChart from '../components/LineChart.vue'
 
 defineOptions({ name: 'ReportsView' })
 
-const types = { compare: '销量对比', rolling: '滚动回测', battery: '电池需求' }
+const types = { single: '单车预测', compare: '销量对比', rolling: '滚动回测', battery: '电池需求' }
 type Kind = keyof typeof types
 type Row = Record<string, unknown>
 interface Algorithm {
@@ -90,8 +91,14 @@ interface Research {
   reference?: Row[]
   inputs?: { book?: { name: string; sha256: string }; supplement_hash?: string; release_id?: number }
 }
+interface SingleReport extends Prediction {
+  created_at: string
+  source_note: string
+  selection_note: string
+  conclusion: string
+}
 interface Detail extends RecordItem {
-  result: { comparison?: Comparison; research?: Research }
+  result: { comparison?: Comparison; research?: Research; single?: SingleReport }
 }
 
 const session = useSession()
@@ -164,8 +171,8 @@ onMounted(() => {
 watch(reportId, readDetail)
 const open = (id?: number) => router.replace({ path: '/reports', query: id ? { id } : {} })
 
-function saveFile(item: RecordItem, format: 'xlsx' | 'md') {
-  const name = format === 'xlsx' ? 'export.xlsx' : 'report.md'
+function saveFile(item: RecordItem, format: 'xlsx' | 'md' | 'pdf') {
+  const name = format === 'xlsx' ? 'export.xlsx' : 'report.' + format
   void perform((signal) =>
     download(base + '/' + item.id + '/' + name, 'nev_run_' + item.id + '.' + format, signal),
   )
@@ -188,6 +195,8 @@ function rerun(item: RecordItem) {
   void perform(async (signal) => {
     const { id } = await post<{ id: number }>(base + '/' + item.id + '/rerun')
     if (signal.aborted) return
+    if (!Number.isSafeInteger(id) || id <= 0 || id === item.id)
+      throw new Error('未收到有效的新实验编号，请到报告中心核对重跑记录。')
     if (selected.value?.id === item.id) await open(id)
     await search(page.value)
     if (signal.aborted) return
@@ -201,6 +210,15 @@ const compare = computed(
 const research = computed(
   () => (!selected.value?.summary_only && selected.value?.result.research) || undefined,
 )
+const single = computed(
+  () => (!selected.value?.summary_only && selected.value?.result.single) || undefined,
+)
+const singleChart = computed(() => single.value && predictionSeries(single.value))
+const validationRange = computed(() => {
+  const s = single.value
+  if (!s?.metrics?.test_months) return '暂无留出验证'
+  return range(s.history_labels.at(-s.metrics.test_months), s.history_labels.at(-1))
+})
 const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 function text(value: unknown): string {
   if (value == null || value === '') return '—'
@@ -538,7 +556,8 @@ const metrics = computed(() =>
           </table>
         </div>
         <p v-if="session.analyst && index?.total === 0" class="muted">
-          可在 <RouterLink to="/compare">模型评估与比较</RouterLink> 或
+          可在 <RouterLink to="/forecast">需求预测</RouterLink>、
+          <RouterLink to="/compare">模型评估与比较</RouterLink> 或
           <RouterLink to="/research">专题研究</RouterLink> 中运行实验并保存报告。
         </p>
         <div v-if="pages > 1" class="toolbar compact-controls">
@@ -575,6 +594,14 @@ const metrics = computed(() =>
             <button class="push" :disabled="busy" @click="saveFile(selected, 'md')">
               <Download :size="15" />Markdown
             </button>
+            <button
+              v-if="single"
+              id="downloadSinglePdf"
+              :disabled="busy"
+              @click="saveFile(selected, 'pdf')"
+            >
+              <Download :size="15" />PDF
+            </button>
             <button class="primary" :disabled="busy" @click="saveFile(selected, 'xlsx')">
               <Download :size="15" />Excel
             </button>
@@ -606,15 +633,19 @@ const metrics = computed(() =>
             </div>
             <div>
               <dt>市场数据版本</dt>
-              <dd>{{ version(selected) }}</dd>
+              <dd>{{ single?.version || version(selected) }}</dd>
             </div>
             <div>
-              <dt>{{ research ? '初始训练期' : '训练期' }}</dt>
+              <dt>{{ single ? '最终模型训练期' : research ? '初始训练期' : '训练期' }}</dt>
               <dd>{{ range(selected.config.train_start, selected.config.train_end) }}</dd>
             </div>
             <div>
-              <dt>测试期</dt>
-              <dd>{{ range(selected.config.test_start, selected.config.test_end) }}</dd>
+              <dt>{{ single ? '留出验证期' : '测试期' }}</dt>
+              <dd>
+                {{
+                  single ? validationRange : range(selected.config.test_start, selected.config.test_end)
+                }}
+              </dd>
             </div>
             <div>
               <dt>外推期数 · 实验截止月</dt>
@@ -624,14 +655,92 @@ const metrics = computed(() =>
               </dd>
             </div>
           </dl>
-          <div class="section-head">
+          <section v-if="single && singleChart" id="singleReport" class="stack">
+            <header class="section-head">
+              <h3>单车预测 · {{ single.model }}</h3>
+              <small>{{ single.maker }} · {{ single.vehicle }} · {{ single.mode }}</small>
+            </header>
+            <p class="notice">{{ single.conclusion }}</p>
+            <p>{{ single.selection_note }}</p>
+            <h3>历史销量与预测趋势 <small>实线为实际销量，虚线为预测销量</small></h3>
+            <LineChart id="singleForecastChart" v-bind="singleChart" unit="辆" />
+            <p class="muted">{{ single.note }}</p>
+            <div class="table-wrap">
+              <table id="singleForecastTable">
+                <thead>
+                  <tr>
+                    <th>月份</th>
+                    <th class="num">预测销量（辆）</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(month, i) in single.forecast_labels" :key="month">
+                    <td>{{ month }}</td>
+                    <td class="num">{{ fmt(single.forecast_values[i]) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <details>
+              <summary>历史实际销量 · {{ single.history_labels.length }} 个月</summary>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>月份</th>
+                      <th class="num">实际销量（辆）</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(month, i) in single.history_labels" :key="month">
+                      <td>{{ month }}</td>
+                      <td class="num">{{ fmt(single.history_values[i]) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+            <h3>留出验证指标</h3>
+            <template v-if="single.metrics">
+              <p>
+                使用 {{ single.metrics.validation_model }} 验证最近
+                {{ single.metrics.test_months }} 个月。
+                <template v-if="single.metrics.validation_model !== single.model"
+                  >验证与最终外推使用不同模型，误差仅反映验证模型的历史表现。</template
+                >
+              </p>
+              <dl class="facts">
+                <div>
+                  <dt>MAE（辆）</dt>
+                  <dd>{{ fmt(single.metrics.mae) }}</dd>
+                </div>
+                <div>
+                  <dt>RMSE（辆）</dt>
+                  <dd>{{ fmt(single.metrics.rmse) }}</dd>
+                </div>
+                <div>
+                  <dt>MAPE</dt>
+                  <dd>{{ pct(single.metrics.mape) }}</dd>
+                </div>
+                <div>
+                  <dt>sMAPE</dt>
+                  <dd>{{ pct(single.metrics.smape) }}</dd>
+                </div>
+              </dl>
+            </template>
+            <p v-else class="muted">本次没有取得留出验证结果，暂无可用误差指标。</p>
+            <h3>数据来源与统计口径</h3>
+            <p>{{ single.source_note }}</p>
+            <p class="muted">{{ single.date_note }}</p>
+          </section>
+          <div v-else class="section-head">
             <h3>
               {{ compare ? '本次测试区间 RMSE 最低算法' : '记录算法' }} ·
               {{ selected.algorithm || '无' }}
             </h3>
             <small>MAE 和 RMSE 单位为 {{ unit(selected) }}</small>
           </div>
-          <div class="toolbar" v-if="metrics.length">
+          <div class="toolbar" v-if="!single && metrics.length">
             <span class="tag" v-for="key in metrics" :key="key"
               >{{ labels[key] || key }} {{ display(selected.metrics, key) }}</span
             >

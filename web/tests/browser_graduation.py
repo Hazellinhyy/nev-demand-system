@@ -5,6 +5,7 @@ import csv
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import openpyxl
 from browser_vue import account, btn, check_widths, response, server, visit
 from playwright.sync_api import expect, sync_playwright
 
@@ -77,6 +78,46 @@ def recommendation(tab, shots):
     tab.locator("#horizonSelect").select_option("3")
     expect(tab.locator("#rollingResults")).to_have_count(0)
     print("PASS 四周期滚动回测、推荐与单车预测", data["algorithm"])
+    return data["algorithm"]
+
+
+def single_report(tab, shots, algorithm):
+    expect(tab.locator("#algorithmSelect")).to_have_value(algorithm)
+    created = response(
+        tab, "/api/forecast/reports", tab.locator("#generateForecastReport").click, auth=True
+    ).json()
+    rid = created["id"]
+    dialog = tab.locator("dialog[open]")
+    expect(tab.locator("#singleReport")).to_be_visible()
+    expect(dialog).to_contain_text(algorithm)
+    expect(dialog.locator(".plot")).to_be_visible()
+    expect(dialog).to_contain_text("2027-01")
+    check_widths(tab, "single", shots)
+    for label, ext in (("PDF", "pdf"), ("Excel", "xlsx"), ("Markdown", "md")):
+        with tab.expect_download() as file:
+            dialog.get_by_role("button", name=label, exact=True).click()
+        assert file.value.suggested_filename == f"nev_run_{rid}." + ext
+        if shots:
+            file.value.save_as(shots / ("report." + ext))
+        if ext == "xlsx":
+            with file.value.path().open("rb") as f:
+                book = openpyxl.load_workbook(f)
+                assert book["预测报告"]._charts
+                values = list(book["月度销量"].values)[-3:]
+                assert all(r[1] is None and r[2] is not None for r in values)
+        elif ext == "pdf":
+            assert file.value.path().read_bytes().startswith(b"%PDF-")
+        else:
+            assert algorithm in file.value.path().read_text("utf-8-sig")
+    child = response(
+        tab, f"/api/forecast-runs/{rid}/rerun", btn(tab, "按原输入重跑").click, auth=True
+    ).json()
+    assert child["id"] != rid
+    expect(tab.locator("#singleReport")).to_be_visible()
+    expect(dialog).to_contain_text("重跑来源")
+    btn(tab, "关闭").click()
+    expect(dialog).to_have_count(0)
+    print("PASS 一键生成单车报告、PDF、Excel、Markdown 和原样本重跑")
 
 
 def research(tab, shots):
@@ -120,6 +161,34 @@ def research(tab, shots):
     print("PASS 实验归档指标对照、四车型预测、三情景电量复算")
 
 
+def offline(tab, shots):
+    visit(tab, "updates", "#carBtn")
+    row = tab.locator('tr[data-snapshot="2026-10"]').filter(has_text="下载离线包").first
+    row.get_by_role("button", name="复核快照").click()
+    expect(row).to_contain_text("1,647,263")
+    with tab.expect_download() as file:
+        row.get_by_role("button", name="下载离线包").click()
+    assert file.value.suggested_filename == "2026-10.nev-sales.json"
+    tab.locator("#offlineInbox summary").first.click()
+    for state in ("等待离线更新", "已经暂存"):
+        tab.locator("#packageFile").set_input_files(file.value.path())
+        response(
+            tab, "/api/update-center/offline-packages", btn(tab, "校验并暂存").click, auth=True
+        )
+        expect(tab.locator("#stagedResult")).to_contain_text(state)
+    tab.locator("#scheduleEnabled").check()
+    tab.locator("#updateMode").select_option("offline")
+    cfg = response(tab, "/api/update-center/schedule", btn(tab, "保存计划").click, auth=True).json()
+    assert cfg["enabled"] and cfg["update_mode"] == "offline"
+    response(tab, "/api/update-center/run/offline", btn(tab, "立即离线更新").click, auth=True)
+    expect(tab.locator("tr").filter(has_text="本机离线销量更新").first).to_contain_text(
+        "未重复入库"
+    )
+    tab.locator("#offlineInbox").scroll_into_view_if_needed()
+    check_widths(tab, "offline", shots)
+    print("PASS 快照复核、导入同一离线包、启用纯离线计划和任务终态")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", default="chromium")
@@ -148,8 +217,10 @@ def main():
             visit(tab, "", "#kpiTotal")
             account(tab, "grad_admin", secret, register=False)
             vehicle_and_brand(tab, args.shots)
-            recommendation(tab, args.shots)
+            algorithm = recommendation(tab, args.shots)
+            single_report(tab, args.shots, algorithm)
             research(tab, args.shots)
+            offline(tab, args.shots)
             assert not errors, errors
         except Exception:
             if args.shots:

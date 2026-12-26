@@ -14,6 +14,8 @@ SITE = "https://www.oweidata.com/carall"
 TARGETS = {"2026-10": 629, "2026-05": 609}
 FIELDS = ["年月", "排名", "车型", "销量", "厂商", "售价（万元）", "车型ID"]
 COLUMNS = ["排名", "车型名称", "销售量(辆)", "厂商", "售价(万元)", "时间"]
+EMPTY_NOTICE = "暂无符合条件的记录"
+CAPTURE_FORMAT = "visible-cells-v1"
 CST = timezone(timedelta(hours=8))
 
 
@@ -78,10 +80,21 @@ def parse_row(cells, month):
 
 
 def validate(rows, month, total):
-    if len(rows) != total or not 1 <= total <= 3000 or TARGETS.get(month, total) != total:
+    if (
+        type(total) is not int
+        or len(rows) != total
+        or not 1 <= total <= 3000
+        or TARGETS.get(month, total) != total
+    ):
         raise ValueError(f"{month} 整月记录数不符，获得 {len(rows)}，网页总数 {total}")
     for i, row in enumerate(rows, 1):
-        if len(row) != 7 or row[:2] != [month, i] or not isinstance(row[3], int) or row[3] < 0:
+        if (
+            len(row) != 7
+            or row[:2] != [month, i]
+            or type(row[1]) is not int
+            or type(row[3]) is not int
+            or not 0 <= row[3] <= (2**63 - 1) // total
+        ):
             raise ValueError(f"第 {i} 行年月、排名或销量异常")
         if i > 1 and rows[i - 2][3] < row[3]:
             raise ValueError(f"排名 {i} 销量逆序")
@@ -105,9 +118,32 @@ def read_month(page, out, report, pause=1.5):
     if page.url != SITE or not resp or not resp.ok:
         raise ValueError(f"未能打开指定榜单，HTTP {out['http']}")
     table = page.locator("#list_dt_table")
-    if [s.strip() for s in table.locator("thead th").all_inner_texts()] != COLUMNS:
+    columns = [s.strip() for s in table.locator("thead th").all_inner_texts()]
+    if columns != COLUMNS:
         raise ValueError("榜单表头已变化或页面要求登录，请人工确认")
-    page.locator("#goPageNum").wait_for(state="visible")
+    out.update(capture_format=CAPTURE_FORMAT, columns=columns)
+
+    def check_access():
+        if page.url != SITE or dialogs:
+            raise ValueError("页面重定向或弹出访问提示，已停止")
+        hint = page.locator("#yearHint")
+        if hint.count() and hint.is_visible() and hint.inner_text().strip():
+            raise ValueError("年份选择受限，已停止：" + hint.inner_text()[:100])
+
+    # 空榜可能没有翻页控件。等待可见结果而非 GO 按钮，并在默认月份也核对权限提示。
+    def wait_result(condition, **kwargs):
+        try:
+            page.wait_for_function(condition, **kwargs)
+        except Exception:
+            # 访问提示会令表格一直不出现，不能把此类超时当作传输错误重试。
+            check_access()
+            raise
+        check_access()
+
+    wait_result(
+        """() => document.querySelector('#list_dt_table tbody tr')
+        && (!window.jQuery || window.jQuery.active === 0)"""
+    )
 
     def navigate(action, number):
         out["step"] = f"请求第 {number} 页"
@@ -120,16 +156,12 @@ def read_month(page, out, report, pause=1.5):
         out["requests"].append({"page": number, "status": r.status, "time": now()})
         if not r.ok or r.status in (401, 403, 429):
             raise ValueError(f"页面筛选或跳页失败，HTTP {r.status}，已停止")
-        page.wait_for_function(
-            """n => document.querySelector('#crkCur')?.textContent.trim() === String(n)
-            && (!window.jQuery || window.jQuery.active === 0)""",
+        wait_result(
+            """n => (!window.jQuery || window.jQuery.active === 0)
+            && (document.querySelector('#crkCur')?.textContent.trim() === String(n)
+            || (n === 1 && document.querySelector('#list_dt_table tbody .crk-empty')))""",
             arg=number,
         )
-        if dialogs:
-            raise ValueError(dialogs[0])
-        hint = page.locator("#yearHint")
-        if hint.count() and hint.is_visible() and hint.inner_text().strip():
-            raise ValueError(hint.inner_text()[:100])
 
     def change(action, number):
         from .retry import transient
@@ -137,14 +169,15 @@ def read_month(page, out, report, pause=1.5):
         try:
             navigate(action, number)
         except Exception as exc:
+            if dialogs or page.url != SITE:
+                raise ValueError("页面重定向或弹出访问提示，已停止") from exc
             if (
                 number == 1
-                or dialogs
                 or not transient(exc)
                 or any(r["status"] in (401, 403, 429) for r in out["requests"])
             ):
                 raise
-            if page.url != SITE or re.search("验证|受限|频繁|登录", page.title()):
+            if re.search("验证|受限|频繁|登录", page.title()):
                 raise ValueError("访问受限")
             out.setdefault("page_retries", []).append(
                 dict(page=number, error=str(exc)[:160], at=now())
@@ -171,10 +204,17 @@ def read_month(page, out, report, pause=1.5):
             empty = table.locator("tbody .crk-empty")
             if (
                 empty.count() == 1
-                and "暂无符合条件的记录" in empty.inner_text()
+                and empty.is_visible()
+                and EMPTY_NOTICE in empty.inner_text()
+                and table.locator("tbody tr").count() == 1
                 and not table.locator("tbody .crk-time").count()
             ):
-                out.update(unpublished=True, step="该月暂无数据", error=None)
+                out.update(
+                    unpublished=True,
+                    step="该月暂无数据",
+                    empty_notice={"year": year, "month": mo, "text": EMPTY_NOTICE},
+                    error=None,
+                )
                 return
         if not 1 <= total <= 3000:
             raise ValueError(f"本月无记录或记录数异常，页面显示 {total}")
@@ -204,7 +244,18 @@ def read_month(page, out, report, pause=1.5):
         if [x[1] for x in chunk] != list(range(start, end + 1)):
             raise ValueError(f"第 {number} 页排名不连续或缺行，预期 {start} 到 {end}")
         out["rows"].extend(chunk)
-        out["pages"].append(dict(page=number, start=start, end=end, at=now(), sha256=digest(chunk)))
+        # 仅保留用户可见的六列文本。复核时重新解析，原始文本和标准化行分别计算摘要。
+        out["pages"].append(
+            dict(
+                page=number,
+                start=start,
+                end=end,
+                at=now(),
+                sha256=digest(chunk),
+                cells=cells,
+                cells_sha256=digest(cells),
+            )
+        )
         report(out)
         if total != TARGETS.get(month, total):
             raise ValueError(f"网页总数 {total} 与目标 {TARGETS[month]} 不符")

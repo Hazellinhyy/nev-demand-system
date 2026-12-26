@@ -9,7 +9,17 @@ from io import StringIO
 
 from openpyxl import load_workbook
 
-from ..collection.oweidata import FIELDS, SITE, TARGETS, digest, validate
+from ..collection.oweidata import (
+    CAPTURE_FORMAT,
+    COLUMNS,
+    EMPTY_NOTICE,
+    FIELDS,
+    SITE,
+    TARGETS,
+    digest,
+    parse_row,
+    validate,
+)
 from ..core.config import ROOT
 
 BUNDLE = ROOT / "evidence" / "live"
@@ -100,7 +110,7 @@ def comparison_csv(result):
 def check_source(snap, month):
     if (
         not snap
-        or not snap.get("complete")
+        or snap.get("complete") is not True
         or snap["source"] != SITE
         or snap["month"] != month
         or snap.get("error")
@@ -110,19 +120,128 @@ def check_source(snap, month):
     validate(rows, month, snap["total"])
     if snap["sha256"] != digest(rows) or snap["http"] != 200:
         raise ValueError("数据摘要或页面响应异常")
+    size = snap["page_size"]
+    if (
+        type(size) is not int
+        or not 1 <= size <= 100
+        or type(snap["page_count"]) is not int
+        or snap["page_count"] != (len(rows) + size - 1) // size
+        or snap.get("unpublished")
+    ):
+        raise ValueError("分页大小、数量或发布标记异常")
+    rendered = _check_capture(snap)
     end = 0
     for n, p in enumerate(snap["pages"], 1):
         if (
-            p["page"] != n
+            any(type(p[k]) is not int for k in ("page", "start", "end"))
+            or p["page"] != n
             or p["start"] != end + 1
             or p["end"] != min(n * snap["page_size"], len(rows))
         ):
             raise ValueError("页码或排名中断")
         if digest(rows[end : p["end"]]) != p["sha256"]:
             raise ValueError("分页数据摘要不一致")
+        if rendered:
+            cells = p.get("cells")
+            if (
+                not isinstance(cells, list)
+                or any(not isinstance(r, list) for r in cells)
+                or digest(cells) != p.get("cells_sha256")
+            ):
+                raise ValueError(f"第 {n} 页可见文本摘要不一致")
+            if [parse_row(row, month) for row in cells] != rows[end : p["end"]]:
+                raise ValueError(f"第 {n} 页可见文本与销量记录不一致")
         end = p["end"]
     if end != len(rows) or len(snap["pages"]) != snap["page_count"]:
         raise ValueError("缺少分页凭据")
+
+
+def _check_capture(snap):
+    """旧版快照只有行摘要，新版还需按可见表格复算。"""
+    if any(r.get("status") in (401, 403, 429) for r in snap.get("requests", [])):
+        raise ValueError("抓取过程收到访问限制，无法核验")
+    if not any(k in snap for k in ("capture_format", "columns", "empty_notice")) and not any(
+        "cells" in p or "cells_sha256" in p for p in snap["pages"]
+    ):
+        return False
+    if snap.get("capture_format") != CAPTURE_FORMAT or snap.get("columns") != COLUMNS:
+        raise ValueError("采集格式或可见表头不符")
+    # 首屏可能直接随网页展示。后续页必须都有成功请求，允许传输异常后的同页重试。
+    last_status = {}
+    pages = max(len(snap["pages"]), 1)
+    for request in snap["requests"]:
+        page, status = request["page"], request["status"]
+        if type(page) is not int or not 1 <= page <= pages or type(status) is not int:
+            raise ValueError("分页请求记录格式异常")
+        last_status[page] = status
+    if any(last_status.get(n, 200 if n == 1 else None) != 200 for n in range(1, pages + 1)):
+        raise ValueError("缺少成功的分页请求凭据")
+    return True
+
+
+def verify_snapshot(snap: dict, month: str) -> dict:
+    """按目标月离线核验来源、整月和分页证据。该操作不发布数据。"""
+    observed = snap.get("finished") or snap.get("started")
+    result = {
+        "month": month,
+        "source": SITE if snap.get("source") == SITE else "",
+        "observed_at": observed if isinstance(observed, str) else None,
+        "row_count": len(snap["rows"]) if isinstance(snap.get("rows"), list) else 0,
+        "page_count": len(snap["pages"]) if isinstance(snap.get("pages"), list) else 0,
+        "sha256": None,
+        "sales": None,
+        "evidence": "none",
+        "status": "failed",
+    }
+    try:
+        if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", month):
+            raise ValueError("快照月份无效")
+        if snap.get("month") != month or snap.get("source") != SITE:
+            raise ValueError("快照来源或月份不符")
+        if snap.get("unpublished"):
+            if (
+                snap.get("http") != 200
+                or snap.get("error")
+                or snap.get("complete") is not False
+                or snap.get("total") != 0
+                or snap.get("rows") != []
+                or snap.get("pages") != []
+                or snap.get("sha256")
+            ):
+                raise ValueError("空榜凭据不一致")
+            rendered = _check_capture(snap)
+            if rendered and snap.get("empty_notice") != {
+                "year": month[:4],
+                "month": str(int(month[5:])) + "月",
+                "text": EMPTY_NOTICE,
+            }:
+                raise ValueError("月份选择或空榜提示不一致")
+            return {
+                **result,
+                "status": "unpublished",
+                "evidence": "empty_notice" if rendered else "none",
+                "message": "该月网页明确显示暂无记录，未计入销量。"
+                if rendered
+                else "旧快照记录为空榜，未留存提示原文，未计入销量。",
+            }
+        check_source(snap, month)
+        rendered = bool(snap.get("capture_format"))
+        return {
+            **result,
+            "status": "verified",
+            "evidence": "visible_cells" if rendered else "row_hashes",
+            "sales": sum(row[3] for row in snap["rows"]),
+            "sha256": snap["sha256"],
+            "message": (
+                "逐页可见文本复算、排名及整月摘要一致。"
+                if rendered
+                else "旧快照的排名、分页及整月摘要一致，未留存可见文本。"
+            ),
+        }
+    except ValueError as exc:
+        return {**result, "message": str(exc)[:220]}
+    except (KeyError, TypeError, IndexError, AttributeError):
+        return {**result, "message": "快照缺少必要凭据或字段格式不正确。"}
 
 
 def acceptance(october, may):

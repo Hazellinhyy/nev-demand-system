@@ -63,7 +63,9 @@ export interface UpdateSummary {
   runs: Task[]
   snapshots: (Snapshot & { rows: number; created: string })[]
   versions: Versions
+  offline: { directory?: string; file_count?: number; files?: string[]; error?: string }
   config: {
+    update_mode: 'auto' | 'offline' | 'online'
     enabled: boolean
     hours: number
     next_run_iso: string | null

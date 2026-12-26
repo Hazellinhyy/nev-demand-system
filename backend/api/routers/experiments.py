@@ -54,7 +54,7 @@ def forecast_runs(
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
     version: str = "",
-    kind: Literal["", "compare", "rolling", "battery"] = "",
+    kind: Literal["", "compare", "rolling", "battery", "single"] = "",
     compact: bool = False,
     page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
     page_size: Annotated[Optional[int], Query(ge=1, le=200)] = None,

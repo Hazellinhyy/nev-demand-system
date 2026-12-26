@@ -55,7 +55,7 @@ _REPRODUCTION = {
 }
 
 
-_TYPES = {"rolling": "滚动回测", "battery": "电池需求", "compare": "模型比较"}
+_TYPES = {"single": "单车预测", "rolling": "滚动回测", "battery": "电池需求", "compare": "模型比较"}
 _COLUMNS = {
     "name": "模型",
     "algorithm": "算法",
@@ -443,7 +443,25 @@ def _append_reproduction(lines: list[str], config: dict, run: dict | None = None
     lines.extend(["", "</details>", ""])
 
 
+def saved_pdf_response(run: dict) -> StreamingResponse:
+    from fastapi import HTTPException
+
+    from .single_export import pdf_bytes
+
+    if run["kind"] != "single" or run["summary_only"]:
+        raise HTTPException(409, "仅完整单车预测报告支持 PDF 导出")
+    return _response(
+        BytesIO(pdf_bytes(run["result"]["single"])), f"nev_run_{run['id']}.pdf", "application/pdf"
+    )
+
+
 def saved_excel_response(run: dict, *, include_reproduction: bool = True) -> StreamingResponse:
+    if run["kind"] == "single":
+        from .single_export import excel_bytes
+
+        return _response(
+            BytesIO(excel_bytes(run["result"]["single"])), f"nev_run_{run['id']}.xlsx", _XLSX
+        )
     book = Workbook()
     book.remove(book.active)
     _sheet(book, "报告信息", [{"字段": k, "内容": v} for k, v in _metadata(run).items()])
@@ -484,6 +502,23 @@ def saved_markdown_response(run: dict, *, include_reproduction: bool = True) -> 
     ]
     if run["summary_only"]:
         lines += ["", "这条记录仅保存了摘要，无法还原完整实验明细。"]
+    elif run["kind"] == "single":
+        data = run["result"]["single"]
+        for key in ("source_note", "selection_note", "conclusion", "date_note"):
+            lines.extend(["", data[key]])
+        for title, key in (("历史实绩", "history"), ("未来预测", "forecast")):
+            rows = [
+                {"月份": m, "销量（辆）": v}
+                for m, v in zip(data[key + "_labels"], data[key + "_values"], strict=True)
+            ]
+            lines.extend(_markdown_table(title, rows))
+        if data["metrics"]:
+            lines.extend(
+                [
+                    "",
+                    f"留出验证模型为 {data['metrics']['validation_model']}，最近 {data['metrics']['test_months']} 个月用于验证。MAE 和 RMSE 单位为辆，MAPE 和 sMAPE 为百分比。",
+                ]
+            )
     elif run["kind"] == "compare":
         lines += ["", *_comparison_lines(run["result"]["comparison"])]
     else:

@@ -66,7 +66,9 @@ def _read_run(row: sqlite3.Row, compact: bool = False) -> dict:
         if config.get("snapshot_schema") or (
             isinstance(embedded, dict) and embedded.get("snapshot_schema")
         ):
-            source = result.get("comparison" if config.get("kind") == "compare" else "research")
+            source = result.get(
+                {"compare": "comparison", "single": "single"}.get(config.get("kind"), "research")
+            )
             if (
                 not isinstance(source, dict)
                 or snapshot_digest(source) != config.get("snapshot_digest")
@@ -100,6 +102,15 @@ def _read_run(row: sqlite3.Row, compact: bool = False) -> dict:
             )
         except ValueError:
             complete = False
+    elif kind == "single":
+        data = result.get("single") or {}
+        complete = (
+            bool(data.get("history_labels"))
+            and len(data["history_labels"]) == len(data.get("history_values", []))
+            and len(data.get("forecast_labels", []))
+            == len(data.get("forecast_values", []))
+            == item["horizon"]
+        )
     else:
         complete = kind in ("rolling", "battery") and bool(result.get("research"))
     item.update(
@@ -114,7 +125,9 @@ def _read_run(row: sqlite3.Row, compact: bool = False) -> dict:
         summary_only=not complete,
         can_rerun=complete
         and config.get("snapshot_schema") == 1
-        and (kind == "compare" or result["research"].get("inputs", {}).get("schema") == 1),
+        and (
+            kind in ("compare", "single") or result["research"].get("inputs", {}).get("schema") == 1
+        ),
     )
     if compact:
         for key in ("result", "result_json", "metrics_json", "config_json"):

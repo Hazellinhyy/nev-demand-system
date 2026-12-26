@@ -39,6 +39,7 @@ def isolated_local_db(seed_db, tmp_path, monkeypatch):
     monkeypatch.setattr(market_service, "EXTENDED", market_service.EXTENDED)
     monkeypatch.setattr(config, "DB_FILE", db)
     monkeypatch.setattr(config, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(config, "UPDATES_DIR", tmp_path / "updates")
     config.UPLOAD_DIR.mkdir()
     yield db
     db.unlink(missing_ok=True)

@@ -18,6 +18,11 @@ TASK_KIND_META: Dict[str, Dict[str, str]] = {
         "source": "指定来源的公开月报",
         "impact_scope": "新建独立研究批次，保留先前版本",
     },
+    "offline": {
+        "label": "本机离线销量更新",
+        "source": "本机已暂存的整月销量包",
+        "impact_scope": "仅更新销量快照和最新发布版本",
+    },
     "both": {
         "label": "销量与车型配置更新",
         "source": "鸥维数据销量榜 + 汽车之家配置页",
@@ -94,7 +99,7 @@ def enrich_task_row(row_dict: Dict[str, object]) -> Dict[str, object]:
         context = json.loads(context_json or "{}")
         if not isinstance(context, dict) or not isinstance(completed, list):
             raise ValueError
-        if kind in ("next", "both") and not re.fullmatch(
+        if kind in ("next", "both", "offline") and not re.fullmatch(
             r"[0-9]{4}-(0[1-9]|1[0-2])", context.get("sales_cutoff", "")
         ):
             replayable = False
@@ -323,11 +328,16 @@ def get_scheduler_config(conn: sqlite3.Connection) -> Dict[str, object]:
 
 
 def update_scheduler_config(
-    conn: sqlite3.Connection, enabled: bool, hours: int, next_run: float
+    conn: sqlite3.Connection,
+    enabled: bool,
+    hours: int,
+    next_run: float,
+    update_mode: str | None = None,
 ) -> None:
     conn.execute(
-        "UPDATE ev_config SET enabled=?, hours=?, next_run=?, schedule_version=schedule_version+1",
-        (enabled, hours, next_run),
+        "UPDATE ev_config SET enabled=?, hours=?, next_run=?, "
+        "update_mode=COALESCE(?,update_mode), schedule_version=schedule_version+1",
+        (enabled, hours, next_run, update_mode),
     )
 
 
@@ -351,9 +361,16 @@ def has_running_sweep(conn: sqlite3.Connection) -> bool:
 def schedule_due(conn: sqlite3.Connection, expected: dict, now: float) -> bool:
     return (
         conn.execute(
-            "SELECT 1 FROM ev_config WHERE id=1 AND enabled AND next_run<=? "
+            "SELECT 1 FROM ev_config WHERE id=1 AND enabled "
+            "AND (next_run<=? OR (? AND update_mode='offline')) "
             "AND schedule_version=? AND next_run=? AND hours=?",
-            (now, expected["schedule_version"], expected["next_run"], expected["hours"]),
+            (
+                now,
+                bool(expected.get("inbox_changed")),
+                expected["schedule_version"],
+                expected["next_run"],
+                expected["hours"],
+            ),
         ).fetchone()
         is not None
     )

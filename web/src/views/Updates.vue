@@ -2,7 +2,7 @@
 import { computed, onScopeDispose, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { RefreshCw } from '@lucide/vue'
-import { download, patch, post, query } from '../api'
+import { api, download, patch, post, query } from '../api'
 import { taskTitle, monthLabel } from '../api/terms'
 import { dateTime, fmt, size, useAction, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
@@ -28,6 +28,10 @@ const {
   reset,
 } = useLoad<TaskDetail>()
 const { problem, busy, perform } = useAction()
+const mode = ref<UpdateSummary['config']['update_mode']>('auto')
+const packageFile = ref<HTMLInputElement>()
+const staged = ref('')
+const verified = ref<{ id: number; status: string; message: string; sha256?: string; sales?: number }>()
 const interval = ref(168)
 const enabled = ref(false)
 const selected = ref<number>()
@@ -76,6 +80,7 @@ async function refresh(poll = false) {
   if (!initialized) {
     enabled.value = !!d.value.config.enabled
     interval.value = d.value.config.hours
+    mode.value = d.value.config.update_mode
     initialized = true
   } else if (!poll || !running.value) {
     revision.value++
@@ -94,6 +99,8 @@ async function refresh(poll = false) {
   if (!history) void checkStatus()
   if (selected.value) void task()
   if (running.value) timer = window.setTimeout(() => refresh(true), 3500)
+  else if (!history && d.value.config.enabled && d.value.config.update_mode === 'offline')
+    timer = window.setTimeout(() => refresh(true), 30000)
 }
 onScopeDispose(() => {
   disposed = true
@@ -131,16 +138,56 @@ function stop() {
 }
 function schedule() {
   return perform(async (signal) => {
-    await patch(base + '/schedule', { enabled: enabled.value, hours: interval.value })
+    await patch(base + '/schedule', {
+      enabled: enabled.value,
+      hours: interval.value,
+      update_mode: mode.value,
+    })
     if (signal.aborted) return
     initialized = false
     session.notify('更新计划已保存', 'success')
     await refresh()
   })
 }
+function upload() {
+  staged.value = ''
+  return perform(async (signal) => {
+    const file = packageFile.value?.files?.[0]
+    if (!file || file.size > 8 * 1024 * 1024) throw new Error('请选择 8 MiB 以内的整月离线包。')
+    const body = new FormData()
+    body.append('file', file)
+    const result = await api<{ month: string; created: boolean; row_count: number }>(
+      base + '/offline-packages',
+      { method: 'POST', body, signal },
+    )
+    if (signal.aborted) return
+    staged.value =
+      result.month +
+      ' · ' +
+      fmt(result.row_count) +
+      ' 行 · ' +
+      (result.created ? '已暂存，等待离线更新' : '该文件已经暂存')
+    if (packageFile.value) packageFile.value.value = ''
+    await refresh()
+  })
+}
+function verify(id: number) {
+  verified.value = undefined
+  return perform(async (signal) => {
+    const result = await api<{ status: string; message: string; sha256?: string; sales?: number }>(
+      base + '/snapshots/' + id + '/verify',
+      { signal },
+    )
+    if (!signal.aborted) verified.value = { ...result, id }
+  })
+}
 function snapshot(id: number, month: string, ext: string) {
   return perform((signal) =>
-    download(base + '/snapshots/' + id + '?fmt=' + ext, month + '_' + id + '.' + ext, signal),
+    download(
+      base + '/snapshots/' + id + '?fmt=' + ext,
+      ext === 'package' ? month + '.nev-sales.json' : month + '_' + id + '.' + ext,
+      signal,
+    ),
   )
 }
 void refresh()
@@ -228,6 +275,13 @@ void refresh()
             <span class="tag">{{ d.config.enabled ? '已启用' : '未启用' }}</span>
           </header>
           <form class="toolbar" @submit.prevent="schedule">
+            <label
+              >更新方式<select v-model="mode" id="updateMode">
+                <option value="auto">自动 · 先离线后联网</option>
+                <option value="offline">仅离线 · 本机销量包</option>
+                <option value="online">仅联网 · 销量与配置</option>
+              </select></label
+            >
             <label><input type="checkbox" id="scheduleEnabled" v-model="enabled" />启用</label>
             <label
               >周期（小时）
@@ -244,11 +298,46 @@ void refresh()
             <button id="saveScheduleBtn" :disabled="busy">保存计划</button>
           </form>
           <small
-            >下次执行 {{ dateTime(d.config.next_run_iso) }} · 最近状态
+            >启用仅离线模式后，每分钟检查本机新包，按周期复查。停服期间暂停，重启后补查。手动联网采集独立于此计划。</small
+          >
+          <small
+            >下次定期执行 {{ dateTime(d.config.next_run_iso) }} · 最近状态
             {{ d.config.last_task_state || '—' }}</small
           >
         </section>
       </div>
+      <details v-if="d.offline" id="offlineInbox" class="panel">
+        <summary>离线销量包 · {{ d.offline.file_count ?? '—' }} 份</summary>
+        <p v-if="d.offline.error" class="error">{{ d.offline.error }}</p>
+        <div v-else class="stack">
+          <p>
+            从联网设备下载可信的 .nev-sales.json
+            月包，上传或复制到服务所在电脑的目录。暂存时核验来源与摘要，更新时按月去重。无新包时保留当前版本。
+          </p>
+          <code style="overflow-wrap: anywhere">{{ d.offline.directory }}</code>
+          <form class="toolbar" @submit.prevent="upload">
+            <input
+              type="file"
+              ref="packageFile"
+              id="packageFile"
+              aria-label="选择销量包"
+              accept=".json"
+              required
+              style="max-width: 100%"
+              @change="staged = ''"
+            />
+            <button :disabled="locked">校验并暂存</button>
+            <button class="primary" type="button" :disabled="locked" @click="run('offline')">
+              立即离线更新
+            </button>
+          </form>
+          <p id="stagedResult" v-if="staged">{{ staged }}</p>
+          <details v-if="d.offline.files?.length">
+            <summary>查看本机文件</summary>
+            <p style="overflow-wrap: anywhere" v-for="f in d.offline.files" :key="f">{{ f }}</p>
+          </details>
+        </div>
+      </details>
     </template>
     <section class="panel" v-if="d">
       <header class="section-head">
@@ -339,7 +428,7 @@ void refresh()
               </tr>
             </thead>
             <tbody>
-              <tr v-for="s in d.snapshots" :key="s.id">
+              <tr v-for="s in d.snapshots" :key="s.id" :data-snapshot="s.month">
                 <td>{{ s.month }}</td>
                 <td>{{ s.state }}</td>
                 <td>{{ fmt(s.rows) }}</td>
@@ -355,7 +444,25 @@ void refresh()
                     >
                       {{ ext.toUpperCase() }}
                     </button>
+                    <button :disabled="busy" @click="verify(s.id)">复核快照</button>
+                    <button
+                      v-if="s.state === '已入库' && s.month >= '2026-06'"
+                      :disabled="busy"
+                      @click="snapshot(s.id, s.month, 'package')"
+                    >
+                      下载离线包
+                    </button>
                   </div>
+                  <p
+                    v-if="verified?.id === s.id"
+                    class="wrap"
+                    :class="{ error: verified.status === 'failed' }"
+                    style="max-width: 25em; overflow-wrap: anywhere"
+                  >
+                    {{ verified.message }}
+                    <span v-if="verified.sales != null">全榜 {{ fmt(verified.sales) }} 辆</span>
+                    {{ verified.sha256 }}
+                  </p>
                 </td>
               </tr>
             </tbody>

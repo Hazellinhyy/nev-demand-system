@@ -4,11 +4,19 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 
-from ...schemas.forecast import ForecastHistoryResponse, ForecastResponse
+from ...schemas.experiments import SaveForecastRunResponse
+from ...schemas.forecast import ForecastHistoryResponse, ForecastResponse, SingleReportRequest
+from ...services.experiment_service import create_single_report
 from ...services.forecast_service import AUTO_ALGORITHM, get_forecast, get_history
 from ..dependencies import require_analyst
 
 router = APIRouter(tags=["forecast"])
+
+
+@router.post("/api/forecast/reports", response_model=SaveForecastRunResponse)
+def single_report(payload: SingleReportRequest, user=Depends(require_analyst)):
+    """服务器按当前版本计算，拒绝客户端提交预测值和误差。"""
+    return create_single_report(user, payload)
 
 
 @router.get("/api/forecast/history", response_model=ForecastHistoryResponse)

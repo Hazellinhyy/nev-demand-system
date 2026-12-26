@@ -10,6 +10,7 @@ from ...services.report_service import (
     build_experiment_markdown_response,
     saved_excel_response,
     saved_markdown_response,
+    saved_pdf_response,
 )
 from ..dependencies import current_user, require_analyst
 
@@ -45,6 +46,11 @@ def export_saved_experiment(run_id: int, user=Depends(current_user)):
     return saved_excel_response(
         experiment_detail(run_id, user), include_reproduction=user["role"] in {"admin", "analyst"}
     )
+
+
+@router.get("/api/forecast-runs/{run_id}/report.pdf")
+def saved_forecast_pdf(run_id: int, user=Depends(current_user)):
+    return saved_pdf_response(experiment_detail(run_id, user))
 
 
 @router.get("/api/forecast-runs/{run_id}/report.md")

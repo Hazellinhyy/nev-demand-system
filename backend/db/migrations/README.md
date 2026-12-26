@@ -13,8 +13,11 @@
 | `0005` | `0005_research.sql` | `research_releases` 保存独立补证批次，`research_sources` 保存补采任务原参数，增加上传者与摘要的联合索引 |
 | `0006` | `0006_task_provenance.sql` | 保存任务来源、参数、目标、进度、父任务与计划版本。销量快照和配置页分别按 `task_id` 关联 `ev_runs`，未确认归属的历史行保留 NULL |
 | `0007` | `0007_user_access.sql` | 在 `users` 增加最近成功登录时间 `last_login_at`、账号修订号 `version` 和首登改密标志 `must_change_password`，为账号、会话和审计查询添加索引 |
+| `0008` | `0008_update_mode.sql` | 在 `ev_config` 增加更新模式 `update_mode`，限 `auto`（自动）、`offline`（离线）、`online`（联网），默认 `auto` |
 
 旧账号默认修订号为 1，首次迁移后最近登录时间为 NULL，表示暂无记录。保留账号 ID、密码、启停、角色和业务归属，已有用户无需强制改密。管理员在页面创建的账号必须先完成改密，公开注册的账号固定为查看者。库中没有启用管理员时，可在本机停服后使用 `python3 start.py init-admin --profile demo` 为演示库创建管理员。按实际环境选择 `local`、`demo` 或 `dev`。
+
+从 `0007` 升级时仅追加一列，保留原有 `enabled`、`hours`、`next_run` 和 `schedule_version`。原先关闭的计划不会因迁移自动开启。旧备份恢复后按顺序补齐迁移。已登记 `0008` 的备份还要检查更新模式字段与计划记录，恢复后沿用保存时的选择。
 
 ## 维护规则
 

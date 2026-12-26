@@ -26,8 +26,9 @@ from ..repositories.experiment_repository import (
 )
 from ..repositories.user_repository import record_audit_log
 from ..schemas.experiments import CompareModelsResponse
+from ..schemas.forecast import ForecastResponse, SingleReportRequest
 from .algorithm_catalog import library_versions
-from .forecast_service import capture_history
+from .forecast_service import capture_history, estimate, get_forecast
 from .market_service import current_snapshot, month_text
 
 # 仅复制冻结时已有的来源字段，历史实验缺少的摘要不能从当前市场补写。
@@ -179,7 +180,7 @@ def run_compare_models(
 
 def _store(user: dict, config: dict, metrics: dict, payload: dict) -> int:
     config = jsonable_encoder({**config, "executed_by": user["username"]})
-    snapshot = payload.get("comparison") or payload.get("research")
+    snapshot = payload.get("comparison") or payload.get("research") or payload.get("single")
     if snapshot:
         config["snapshot_digest"] = snapshot_digest(snapshot)
     result = {
@@ -217,6 +218,75 @@ def _store(user: dict, config: dict, metrics: dict, payload: dict) -> int:
             conn=conn,
         )
     return rid
+
+
+def create_single_report(user: dict, request: SingleReportRequest) -> dict:
+    if current_snapshot().version_digest != request.expected_digest:
+        raise HTTPException(409, "市场数据已更新，请刷新历史销量再生成报告")
+    data = get_forecast(**request.model_dump(exclude={"expected_digest"}))
+    if data["version_digest"] != request.expected_digest:
+        raise HTTPException(409, "市场数据已更新，请刷新历史销量再生成报告")
+    return _store_single(user, data)
+
+
+def _store_single(user: dict, forecast: dict, parent_id: int | None = None) -> dict:
+    data = ForecastResponse.model_validate(forecast).model_dump(mode="json")
+    actual = data["history_values"]
+    labels = data["history_labels"]
+    predicted = data["forecast_values"]
+    horizon = len(predicted)
+    recent = sum(actual[-3:]) / 3
+    average = sum(predicted) / horizon
+    basis = "经核验的月度车系销量基准数据"
+    if data.get("published_snapshots"):
+        basis += "及鸥维数据乘用车月销量榜增量"
+    data.update(
+        created_at=datetime.now(timezone.utc).isoformat(),
+        source_note=f"{basis}。用车系榜单销量近似衡量需求，不代表全国总量。",
+        selection_note=(
+            f"按所选算法 {data['algorithm']} 重新拟合全部连续月份。"
+            if data["algorithm"]
+            else "按可用样本长度与收敛状态自动选择，留出验证和最终拟合分别选模。"
+        ),
+        conclusion=f"末三个月月均实绩 {recent:,.0f} 辆。数据截止后 {horizon} 个月预计合计 {sum(predicted):,} 辆，月均 {average:,.0f} 辆。预测值仅供情景参考。",
+    )
+    config = {
+        "snapshot_schema": 1,
+        "kind": "single",
+        "parent_id": parent_id,
+        "title": f"{data['vehicle']} · {horizon} 个月需求预测",
+        "algorithm": data["model"],
+        "horizon": horizon,
+        "history_months": len(actual),
+        "train_start": labels[0],
+        "train_end": labels[-1],
+        "data_version": data["version"],
+        "executed_at": data["created_at"],
+        **{
+            k: data[k]
+            for k in (
+                "vehicle",
+                "energy_type",
+                "mode",
+                "as_of",
+                "stale",
+                "last_observation",
+                "date_note",
+                "spec_revision",
+                "version_key",
+                *_SOURCE_FIELDS,
+            )
+            if k in data
+        },
+        "added_months": sorted(data.get("published_snapshots") or {}),
+        "parameters": {"algorithm": data["algorithm"] or "auto", "horizon": horizon},
+        "input_digest": snapshot_digest(
+            {"labels": labels, "sales": actual, "observations": data["observations"]}
+        ),
+        "libraries": library_versions(),
+    }
+    rid = _store(user, config, data["metrics"] or {}, {"single": data})
+    return {"id": rid, "saved": True}
 
 
 def _store_comparison(user: dict, comp: dict, parent_id: Optional[int] = None) -> int:
@@ -407,6 +477,25 @@ def rerun_experiment(run_id: int, user: dict) -> dict:
     run = experiment_detail(run_id, user)
     if not run["can_rerun"]:
         raise HTTPException(409, "旧实验缺少已核实的完整输入，无法按原样本重跑")
+    if run["kind"] == "single":
+        original = run["result"]["single"]
+        forecast, model, metrics, algorithm = estimate(
+            np.asarray(original["history_values"], dtype=float),
+            run["horizon"],
+            original["algorithm"],
+        )
+        return _store_single(
+            user,
+            {
+                **original,
+                "forecast_values": forecast,
+                "model": model,
+                "selected_model": model,
+                "algorithm": algorithm,
+                "metrics": metrics,
+            },
+            run_id,
+        )
     source = run["result"]["comparison" if run["kind"] == "compare" else "research"]
     if run["kind"] == "compare":
         # 不读当前市场数据，也不沿用父记录的输出、执行人或选优结论。

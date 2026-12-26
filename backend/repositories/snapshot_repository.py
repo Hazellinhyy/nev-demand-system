@@ -12,6 +12,12 @@ def get_snapshot_body(conn: sqlite3.Connection, idx: Optional[int]) -> Optional[
     return json.loads(row[0]) if row else None
 
 
+def snapshot_record(conn: sqlite3.Connection, idx: int) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT month, state, note, body FROM ev_snapshots WHERE id=?", (idx,)
+    ).fetchone()
+
+
 def get_verification_pair(
     conn: sqlite3.Connection,
 ) -> Tuple[Optional[Dict[str, object]], Optional[Dict[str, object]]]:

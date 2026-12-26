@@ -15,6 +15,14 @@ ROLLING_STUDY = ROOT / "docs" / "验收样例" / "九期滚动检验.json"
 ROLLING_SHA256 = "fe184d80e429ea0451829d44d9aebb68a3aeb53bdb213a32cf9eb30c6c83917d"
 
 
+PEER_STUDY = ROOT / "docs" / "验收样例" / "车群季节修正复核.json"
+PEER_SHA256 = "9ec2732003964f05a15ff7e8e2630a2d21fb10d434abc6a1f8599249e90f1d08"
+
+
+def read_peer_study() -> bytes:
+    return _read(PEER_STUDY, PEER_SHA256)
+
+
 def read_study() -> bytes:
     return _read(STUDY, STUDY_SHA256)
 

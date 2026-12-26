@@ -46,7 +46,21 @@ class ForecastHistoryResponse(BaseModel):
     version_key: Optional[str] = None
 
 
+class PeerCalibration(BaseModel):
+    origin: str
+    peers: int
+    factors: list[float]
+    sample_digest: str
+
+
+class PeerInputs(BaseModel):
+    fit: PeerCalibration
+    validation: PeerCalibration | None
+    parameters: dict[str, Any]
+
+
 class ForecastResponse(MarketProvenance):
+    peer_inputs: PeerInputs | None = None
     vehicle: str
     maker: Optional[str] = None
     algorithm: Optional[str] = None

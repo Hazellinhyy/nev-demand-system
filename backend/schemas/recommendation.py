@@ -38,6 +38,9 @@ class HoldoutMetrics(BaseModel):
 
 
 class Holdout(BaseModel):
+    peer_count: int | None = None
+    weighted_note: str | None = None
+    peer_note: str | None = None
     reason: str
     algorithm: str | None = None
     train_end: str | None = None

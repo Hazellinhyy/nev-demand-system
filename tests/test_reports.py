@@ -269,7 +269,8 @@ def test_catalog_matches_live_presets_and_optional_dependency(accounts, monkeypa
     assert by_name["SARIMA"]["parameters"]["seasonal_order"] == [1, 1, 1, 12]
     assert not by_name["XGBoost"]["available"] and "xgboost" in by_name["XGBoost"]["reason"]
     assert by_name["随机森林"]["available"]
-    assert {r["kind"] for r in rows} == {"compare", "rolling", "battery"}
+    assert {r["kind"] for r in rows} == {"compare", "rolling", "battery", "single"}
+    assert by_name["车群季节修正"]["parameters"]["horizon"] == 3
 
 
 @pytest.mark.parametrize("kind", ["rolling", "battery"])

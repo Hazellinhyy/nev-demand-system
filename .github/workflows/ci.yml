@@ -114,6 +114,8 @@ jobs:
         run: ${{ matrix.python }} -m scripts.audit.rolling_study --verify
       - name: Verify pending predictions without using future sales
         run: ${{ matrix.python }} -m scripts.audit.forward_study --verify
+      - name: Rebuild peer cohort forecasts from dated inputs
+        run: ${{ matrix.python }} -m scripts.audit.peer_study --verify
       - name: Test deployment, permissions, offline update and reports
         run: >-
           ${{ matrix.python }} -m pytest -q tests/test_desktop.py tests/test_deployment.py

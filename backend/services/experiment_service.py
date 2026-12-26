@@ -33,6 +33,7 @@ from .algorithm_catalog import library_versions
 from .auth_service import check_write_access
 from .forecast_service import capture_history, estimate, get_forecast
 from .market_service import current_snapshot, month_text
+from .peer_forecast import explanation as peer_explanation
 
 # 仅复制冻结时已有的来源字段，历史实验缺少的摘要不能从当前市场补写。
 _SOURCE_FIELDS = (
@@ -272,6 +273,12 @@ def _store_single(user: dict, forecast: dict, parent_id: int | None = None) -> d
         ),
         conclusion=f"末三个月月均实绩 {recent:,.0f} 辆。数据截止后 {horizon} 个月预计合计 {sum(predicted):,} 辆，月均 {average:,.0f} 辆。预测值仅供情景参考。",
     )
+    inputs = {"labels": labels, "sales": actual, "observations": data["observations"]}
+    preset = compare_parameters().get(data["algorithm"])
+    if data.get("peer_inputs"):
+        inputs["peer_inputs"] = data["peer_inputs"]
+        preset = data["peer_inputs"]["parameters"]
+        data["selection_note"] = peer_explanation(data["peer_inputs"])
     config = {
         "snapshot_schema": 1,
         "kind": "single",
@@ -304,11 +311,9 @@ def _store_single(user: dict, forecast: dict, parent_id: int | None = None) -> d
         "parameters": {
             "algorithm": data["algorithm"] or "auto",
             "horizon": horizon,
-            "preset": compare_parameters().get(data["algorithm"]),
+            "preset": preset,
         },
-        "input_digest": snapshot_digest(
-            {"labels": labels, "sales": actual, "observations": data["observations"]}
-        ),
+        "input_digest": snapshot_digest(inputs),
         "libraries": library_versions(),
     }
     rid = _store(user, config, data["metrics"] or {}, {"single": data})
@@ -561,6 +566,7 @@ def rerun_experiment(run_id: int, user: dict) -> dict:
             np.asarray(original["history_values"], dtype=float),
             run["horizon"],
             original["algorithm"],
+            peer_inputs=original.get("peer_inputs"),
         )
         return _store_single(
             user,

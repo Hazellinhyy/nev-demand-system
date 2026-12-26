@@ -5,6 +5,7 @@ from __future__ import annotations
 from importlib import import_module, metadata
 from platform import python_version
 
+from ..domain.forecasting import peer
 from ..domain.forecasting.registry import PRESETS, TREE_NAMES, compare_parameters
 
 MODULES = {
@@ -50,6 +51,17 @@ def algorithm_catalog() -> dict:
                 "min_train_months": minimum,
             }
         )
+    items.append(
+        {
+            "name": peer.NAME,
+            "kind": "single",
+            "family": "实验模型 · 新能源汽车 · 3 个月",
+            "implementation": "backend/domain/forecasting/peer.py:predict",
+            "parameters": dict(peer.PARAMETERS),
+            "dependencies": ["numpy", "pandas", "scikit-learn"],
+            "min_train_months": peer.HISTORY,
+        }
+    )
     from ..domain.research import RESEARCH_ALGORITHMS
 
     for spec in RESEARCH_ALGORITHMS:

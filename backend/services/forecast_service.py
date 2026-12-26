@@ -10,9 +10,11 @@ from ..domain import forecasting
 from ..domain.forecasting import (
     compute_time_scope,
     extract_last_contiguous_series,
+    peer,
 )
 from ..domain.forecasting.algorithms import checked_forecast
 from ..domain.forecasting.registry import PRESETS
+from . import peer_forecast
 from .market_service import (
     MarketSnapshot,
     current_snapshot,
@@ -114,11 +116,20 @@ def get_history(vehicle: str, energy_type: Optional[str] = None) -> dict:
     }
 
 
-def estimate(values: np.ndarray, horizon: int, algorithm: str | None):
+def estimate(
+    values: np.ndarray, horizon: int, algorithm: str | None, *, peer_inputs: dict | None = None
+):
     """实时预测与归档重跑共用的纯序列计算，不查询当前市场。"""
     if len(values) < 8:
         raise HTTPException(400, "该车型历史月份少于8个月，暂不适合进行可靠预测")
     selected = (algorithm or AUTO_ALGORITHM).strip()
+    if selected == peer.NAME:
+        if horizon != peer.HORIZON or not peer_inputs:
+            raise HTTPException(409, "该实验缺少三个月车群参数，无法复算。")
+        try:
+            return peer.forecast(values, peer_inputs)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(409, "车群参数不完整或版本不符，无法复算。") from exc
     if selected == AUTO_ALGORITHM:
         forecast_values, model_name, metrics = forecasting.fit_forecast(values, horizon)
         if metrics:
@@ -179,7 +190,12 @@ def get_forecast(
     if scope["stale"]:
         raise HTTPException(409, scope["date_note"] + "请进入模型比较查看回测。")
     values = series.astype(float).values
-    forecast_values, model_name, metrics, selected = estimate(values, horizon, algorithm)
+    peer_inputs = None
+    if (algorithm or "").strip() == peer.NAME:
+        peer_inputs = peer_forecast.inputs(snapshot, energy_type, series, horizon)
+    forecast_values, model_name, metrics, selected = estimate(
+        values, horizon, algorithm, peer_inputs=peer_inputs
+    )
     future_idx = pd.date_range(
         series.index.max() + pd.offsets.MonthBegin(1),
         periods=horizon,
@@ -203,8 +219,10 @@ def get_forecast(
         "forecast_labels": month_text(pd.Series(future_idx)),
         "forecast_values": forecast_values,
         "metrics": metrics,
+        "peer_inputs": peer_inputs,
         "series_note": scope["date_note"],
         "note": scope["date_note"]
+        + (peer_forecast.explanation(peer_inputs) if peer_inputs else "")
         + snapshot.label
         + "。从该车系最近连续销量记录的下一个月起预测。预测值为统计估计，不能替代实际销量。"
         "当前算法不提供预测区间，结果中不展示区间。",

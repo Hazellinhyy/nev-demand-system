@@ -9,9 +9,11 @@ from fastapi import HTTPException
 
 from ..core.singleflight import singleflight
 from ..domain import forecasting
+from ..domain.forecasting import peer
 from ..domain.forecasting.registry import LEGACY_NAMES, PRESETS, WEIGHTED
 from .forecast_service import capture_history
 from .market_service import current_snapshot
+from .peer_forecast import calibration
 
 HORIZONS = (1, 3, 6, 12)
 _MIN_TRAIN = 8  # 与单车预测的历史样本下限一致。
@@ -307,12 +309,19 @@ def _holdout(series: tuple[float, ...], labels: list[str], horizon: int, digest:
     if not origin["predictions"]:
         return {"reason": origin["reason"]}
     actual = list(map(int, series[-horizon:]))
-    return {
-        **origin,
-        "actual": actual,
-        "months": labels[-horizon:],
-        "metrics": paired_scores(origin["predictions"], actual),
-    }
+    predictions = origin["predictions"]
+    metrics = paired_scores(predictions, actual)
+    # 老版固定时点实验的三个方法保持原样。实时检验补上九期表现较好的加权基线。
+    try:
+        baseline, issues = _fit(digest, WEIGHTED, series[:-horizon], horizon)
+        if issues:
+            origin["weighted_note"] = "加权对照未收敛，本次不展示该项。"
+        else:
+            metrics["weighted"] = forecasting._metrics(np.asarray(actual), np.asarray(baseline))
+            predictions["weighted"] = list(baseline)
+    except Exception as exc:
+        origin["weighted_note"] = f"加权对照未完成（{type(exc).__name__}），本次不展示该项。"
+    return {**origin, "actual": actual, "months": labels[-horizon:], "metrics": metrics}
 
 
 def get_recommendation(vehicle: str, horizon: int = 6, energy_type: str | None = None) -> dict:
@@ -349,7 +358,25 @@ def get_recommendation(vehicle: str, horizon: int = 6, energy_type: str | None =
             algorithm = None
     # 当前推荐已确定，另用更早的起点检验选模流程，不回写本次赢家。
     for period in periods:
-        period["holdout"] = _holdout(series, labels, period["horizon"], snapshot.version_digest)
+        h = period["horizon"]
+        holdout = _holdout(series, labels, h, snapshot.version_digest)
+        compare_peer = h == peer.HORIZON and energy_type == peer.ENERGY and holdout.get("metrics")
+        if compare_peer and len(series) - h < peer.HISTORY:
+            holdout["peer_note"] = (
+                "车群季节修正需要至少 17 个月连续记录才能预测，满 20 个月才能留出 3 个月检验。"
+            )
+        elif compare_peer:
+            try:
+                fit = calibration(snapshot, labels[-h - 1])
+                predicted = peer.predict(np.asarray(series[:-h]), fit)
+                holdout["metrics"]["peer"] = forecasting._metrics(
+                    np.asarray(holdout["actual"]), predicted
+                )
+                holdout["predictions"]["peer"] = predicted.tolist()
+                holdout["peer_count"] = fit["peers"]
+            except ValueError:
+                holdout["peer_note"] = "历史车群不足或资料不完整，未计算实验模型的误差。"
+        period["holdout"] = holdout
     return {
         "vehicle": str(rows.iloc[0].vehicle),
         "maker": observations[-1]["厂商"],

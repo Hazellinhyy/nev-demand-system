@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Upload, RefreshCw } from '@lucide/vue'
-import { api, patch } from '../api'
+import { api, ApiError, patch } from '../api'
 import { dateTime, fmt, pct, size, useAction, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
-import type { DatasetList, DatasetDetail } from '../api/datasets'
+import type { DatasetList, DatasetDetail, DatasetDeletion } from '../api/datasets'
 import Feedback from '../components/Feedback.vue'
 import Modal from '../components/Modal.vue'
 
@@ -50,39 +50,63 @@ function upload() {
   const body = new FormData()
   body.append('file', file)
   note.value = ''
-  return perform(async () => {
+  return perform(async (signal) => {
     const result = await api<{ id: number; original_name: string; usage_note: string }>(
       '/api/datasets/upload',
       { method: 'POST', body },
     )
+    if (signal.aborted) return
     if (fileInput.value) fileInput.value.value = ''
     note.value = '档案 #' + result.id + ' · ' + result.usage_note
     await Promise.all([refresh(), show(result.id)])
   })
 }
-function review(decision: 'approve' | 'reject') {
-  const id = selected.value
-  if (!id || !confirm('确定' + (decision === 'approve' ? '通过' : '驳回') + '归档 #' + id + ' 的审核？'))
-    return
-  return perform(async () => {
-    const result = await patch<{ status: string; note: string }>(
-      '/api/admin/datasets/' + id + '/review',
-      { decision },
-    )
-    note.value = result.status + ' · ' + result.note
+function changeArchive(id: number, write: () => Promise<string>, deleting = false) {
+  note.value = ''
+  return perform(async (signal) => {
+    try {
+      const result = await write()
+      if (signal.aborted) return
+      if (deleting && selected.value === id) close()
+      note.value = result
+    } catch (err) {
+      if (signal.aborted) return
+      if (!(err instanceof ApiError) || ![404, 409].includes(err.status)) throw err
+      if (err.status === 404 && selected.value === id) close()
+      problem.value = err.message
+    }
     await Promise.all([refresh(), selected.value === id && detail()])
   })
 }
-function remove() {
-  const id = selected.value
-  if (!id || !item.value || !confirm('永久删除档案 #' + id + ' 和对应的上传文件？此操作无法撤销。'))
-    return
-  return perform(async () => {
-    await api('/api/datasets/' + id, { method: 'DELETE' })
-    close()
-    note.value = '已删除归档 #' + id
-    await refresh()
+function review(decision: 'approve' | 'reject') {
+  const archive = item.value
+  if (!archive || (decision === 'approve' && !archive.verified)) return
+  const { id, reviewed_at } = archive
+  if (!confirm('确定' + (decision === 'approve' ? '通过' : '驳回') + '归档 #' + id + ' 的审核？')) return
+  return changeArchive(id, async () => {
+    const result = await patch<{ status: string; note: string }>(
+      '/api/admin/datasets/' + id + '/review',
+      { decision, expected_reviewed_at: reviewed_at },
+    )
+    return result.status + ' · ' + result.note
   })
+}
+function remove() {
+  if (!item.value) return
+  const { id, reviewed_at } = item.value
+  if (!confirm('永久删除档案 #' + id + ' 和对应的上传文件？此操作无法撤销。')) return
+  return changeArchive(
+    id,
+    async () => {
+      // 未审核也必须显式发送空值，不能让通用查询构造器省略并发校验。
+      const params = new URLSearchParams({ expected_reviewed_at: reviewed_at ?? '' })
+      const result = await api<DatasetDeletion>(`/api/datasets/${id}?${params}`, { method: 'DELETE' })
+      return result.cleanup_pending
+        ? `归档 #${id} 已注销，文件待清理。请管理员查看服务日志。`
+        : '已删除归档 #' + id
+    },
+    true,
+  )
 }
 void refresh()
 </script>
@@ -113,7 +137,7 @@ void refresh()
         </button>
       </form>
       <p class="muted">{{ data?.note || '上传数据独立归档。' }}</p>
-      <p v-if="note" class="notice">{{ note }}</p>
+      <p v-if="note && !selected" class="notice" role="status">{{ note }}</p>
       <p class="error" v-if="problem && !selected">{{ problem }}</p>
     </section>
     <Feedback :loading="loading" :error="error" :on-retry="refresh" />
@@ -196,19 +220,32 @@ void refresh()
     </template>
     <Modal v-if="selected" :title="'归档 #' + selected + ' · 质量检查'" @close="close">
       <Feedback :loading="checking" :error="checkError" :on-retry="detail" />
+      <p v-if="problem" id="archiveConflict" class="error" role="alert">{{ problem }}</p>
       <div v-if="item" class="stack">
         <div class="toolbar">
           <span class="tag">{{ item.status }}</span>
+          <span :class="['tag', item.verified ? 'good' : 'warn']">
+            {{ item.verified ? '文件校验通过' : '文件校验失败' }}
+          </span>
           <small>{{ sourceName(item.source_type) }} · {{ size(item.size_bytes) }}</small>
           <small class="push">{{ item.uploader }} 上传于 {{ dateTime(item.uploaded_at) }}</small>
         </div>
+        <p v-if="!item.verified" class="error" role="alert">
+          {{ item.quality_report.switch_approval_status }} 暂无法评估质量或通过审核。
+        </p>
         <dl class="facts">
           <div>
-            <dt>时间范围</dt>
+            <dt>
+              {{
+                item.verified && (item.row_count ?? 0) > item.quality_report.sample_rows_checked
+                  ? '样本时间范围'
+                  : '时间范围'
+              }}
+            </dt>
             <dd>{{ item.time_range }}</dd>
           </div>
           <div>
-            <dt>行数 / 列数</dt>
+            <dt>{{ item.verified ? '行数 / 列数' : '登记行数 / 已记录列数' }}</dt>
             <dd>{{ fmt(item.row_count) }} / {{ fmt(item.quality_report.column_count) }}</dd>
           </div>
           <div>
@@ -257,23 +294,25 @@ void refresh()
             <dd>{{ item.reviewed_by || '—' }} {{ dateTime(item.reviewed_at) }}</dd>
           </div>
         </dl>
-        <p class="muted">
+        <p v-if="item.verified" class="muted">
           非空比例按已检查行的全部单元格计算，空白字符按缺失统计。重复行以完整记录为准，仅计重复出现的行。普通上传档案只检查前
           10 万行。
         </p>
-        <p class="notice">{{ item.quality_report.switch_approval_status }} · {{ item.usage_scope }}</p>
+        <p v-if="item.verified" class="notice">
+          {{ item.quality_report.switch_approval_status }} · {{ item.usage_scope }}
+        </p>
         <details v-if="session.analyst">
           <summary>归档详情</summary>
           <p class="wrap">上传文件 · {{ item.original_name }} · {{ item.encoding }}</p>
           <p class="wrap">列名或工作表 · {{ item.columns.join('、') || '—' }}</p>
           <p class="wrap">
-            资料校验值 · <code>{{ item.sha256 }}</code>
+            SHA256 登记值 · <code>{{ item.sha256 }}</code>
           </p>
         </details>
         <div v-if="session.admin" class="toolbar">
           <button
             class="primary"
-            :disabled="busy || item.status === '已审核通过'"
+            :disabled="busy || !item.verified || item.status === '已审核通过'"
             @click="review('approve')"
           >
             通过审核
@@ -283,7 +322,6 @@ void refresh()
           </button>
           <button class="danger push" :disabled="busy" @click="remove">删除归档</button>
         </div>
-        <p v-if="problem" class="error">{{ problem }}</p>
       </div>
     </Modal>
   </div>

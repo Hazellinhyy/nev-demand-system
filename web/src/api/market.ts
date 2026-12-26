@@ -145,14 +145,6 @@ export function presetStart(preset: string, months: string[]) {
   return date.toISOString().slice(0, 7)
 }
 
-export function rangePreset(start: string, end: string, months: string[]) {
-  if (!start && !end) return 'all'
-  if (!end && start) {
-    for (const span of ['12', '36']) if (start === presetStart(span, months)) return span
-  }
-  return 'custom'
-}
-
 export interface DataQuality extends QualityBlocks {
   sales_rows: number
   sales_start: string | null

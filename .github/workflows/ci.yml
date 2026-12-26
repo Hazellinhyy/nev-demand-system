@@ -71,6 +71,7 @@ jobs:
           python web/tests/browser_concurrency.py --channel chromium
           python web/tests/browser_workspace.py --channel chromium
           python web/tests/browser_market.py --channel chromium
+          python web/tests/browser_reports.py --channel chromium
           python web/tests/browser_graduation.py --channel chromium
           python web/tests/browser_energy.py --channel chromium
           python web/tests/browser_offline.py --channel chromium
@@ -119,6 +120,7 @@ jobs:
           tests/test_application.py tests/test_offline_schedule.py tests/test_offline_feed.py tests/api/test_single_report.py
           tests/api/test_forecast_outcomes.py tests/test_research_restore.py
           tests/api/test_workspace_consistency.py tests/test_update_recovery.py tests/test_request_log.py
+          tests/api/test_dataset_integrity.py tests/test_scheduler_lifecycle.py tests/test_singleflight.py
       - run: ${{ matrix.python }} -m playwright install --with-deps chromium
       - name: Launch through the native entry point and drill a backup
         run: ${{ matrix.python }} web/tests/browser_desktop.py --channel chromium

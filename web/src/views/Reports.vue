@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BookOpen, Download, FileStack, RotateCcw, Search } from '@lucide/vue'
-import { download, patch, post, query } from '../api'
+import { download, patch, post } from '../api'
+import { useReportList } from '../composables/useReportList'
 import { dateTime, fmt, pct, useAction, useLoad } from '../api/view'
 import { predictionSeries, type Prediction } from '../api/prediction'
 import { researchLabel } from '../api/research'
@@ -59,6 +60,7 @@ interface RecordItem {
   username: string
   created_at: string
   parent_id?: number
+  can_open_parent?: boolean
   vehicle: string
   summary_only: boolean
   can_rerun: boolean
@@ -107,7 +109,19 @@ const route = useRoute()
 const router = useRouter()
 const base = '/api/forecast-runs'
 const catalog = ref(false)
-const { data: index, load: list, loading, error } = useLoad<{ items: RecordItem[]; total: number }>()
+const {
+  filters,
+  versions,
+  changed,
+  index,
+  page,
+  pages,
+  loading,
+  error,
+  loadPage,
+  search,
+  resetFilters,
+} = useReportList<RecordItem>(base)
 const {
   data: algorithms,
   load: getAlgorithms,
@@ -116,43 +130,11 @@ const {
 } = useLoad<{ items: Algorithm[] }>()
 const { data: selected, load: read, loading: opening, error: failed, reset: clear } = useLoad<Detail>()
 const { perform, busy, problem } = useAction()
-const blank = {
-  vehicle: '',
-  energy_type: '',
-  username: '',
-  algorithm: '',
-  version: '',
-  date_from: '',
-  date_to: '',
-  kind: '',
-}
-const filters = reactive({ ...blank })
-const pageSize = 12
-const page = ref(1)
-const pages = computed(() => Math.max(1, Math.ceil((index.value?.total || 0) / pageSize)))
 const reportId = computed(() => (route.query.id == null ? '' : String(route.query.id)))
 const unit = (item: RecordItem) => (item.kind === 'battery' ? 'GWh' : '辆')
 const range = (start?: string, end?: string) => (start && end ? start + ' 至 ' + end : '未记录')
 const scope = computed(() => (session.admin ? '全部实验' : session.analyst ? '我的实验' : '已发布实验'))
 const version = (r: RecordItem) => versionTitle(r.config.version_key || '')
-const versions = ['baseline', 'extended']
-function search(n = 1) {
-  page.value = n
-  return list(
-    base +
-      query({
-        ...filters,
-        version: versions.find((key) => versionTitle(key) === filters.version) || filters.version,
-        compact: true,
-        page_size: pageSize,
-        page: n,
-      }),
-  )
-}
-function resetFilters() {
-  Object.assign(filters, blank)
-  void search()
-}
 const refreshAlgorithms = () => getAlgorithms('/api/algorithms')
 function readDetail() {
   clear()
@@ -165,7 +147,7 @@ function readDetail() {
   void read(base + '/' + reportId.value)
 }
 onMounted(() => {
-  void search()
+  void loadPage()
   void refreshAlgorithms()
   readDetail()
 })
@@ -189,7 +171,7 @@ function publish(item: RecordItem) {
     if (signal.aborted) return
     session.notify(published ? '报告已发布' : '报告已撤回', 'success')
     if (selected.value?.id === item.id) readDetail()
-    await search(page.value)
+    await loadPage()
   })
 }
 function rerun(item: RecordItem) {
@@ -199,7 +181,7 @@ function rerun(item: RecordItem) {
     if (!Number.isSafeInteger(id) || id <= 0 || id === item.id)
       throw new Error('未收到有效的新实验编号，请到报告中心核对重跑记录。')
     if (selected.value?.id === item.id) await open(id)
-    await search(page.value)
+    await loadPage()
     if (signal.aborted) return
     session.notify('重跑完成，已创建私有实验 #' + id, 'success')
   })
@@ -482,6 +464,9 @@ const metrics = computed(() =>
             ><button type="button" @click="resetFilters">重置</button>
           </div>
         </form>
+        <p v-if="changed" class="note" role="status">
+          筛选条件尚未应用。翻页和刷新沿用上次查询，点击“筛选”查看新结果。
+        </p>
       </section>
       <section class="panel stack">
         <header class="section-head">
@@ -494,7 +479,7 @@ const metrics = computed(() =>
           :error="error || (!reportId && problem) || ''"
           :loading="loading"
           :empty="!index?.items.length"
-          :on-retry="() => search(page)"
+          :on-retry="() => loadPage()"
         />
         <div v-if="index?.items.length" class="table-wrap">
           <table>
@@ -561,11 +546,11 @@ const metrics = computed(() =>
           <RouterLink to="/compare">模型评估与比较</RouterLink> 或
           <RouterLink to="/research">专题研究</RouterLink> 中运行实验并保存报告。
         </p>
-        <div v-if="pages > 1" class="toolbar compact-controls">
-          <button :disabled="page <= 1 || loading" @click="search(page - 1)">上一页</button>{{ page }} /
-          {{ pages }}
-          <button :disabled="page >= pages || loading" @click="search(page + 1)">下一页</button>
-        </div>
+        <nav v-if="pages > 1" aria-label="实验记录分页" class="toolbar compact-controls">
+          <button :disabled="page <= 1 || loading" @click="loadPage(page - 1)">上一页</button>
+          <span aria-live="polite">第 {{ page }} / {{ pages }} 页</span>
+          <button :disabled="page >= pages || loading" @click="loadPage(page + 1)">下一页</button>
+        </nav>
       </section>
     </template>
 
@@ -611,14 +596,15 @@ const metrics = computed(() =>
           <p v-if="selected.summary_only" class="notice">
             仅摘要。该记录没有保留完整实验明细，无法重跑。
           </p>
-          <p v-else-if="!selected.can_rerun" class="notice">
+          <p v-else-if="session.analyst && !selected.can_rerun" class="notice">
             此历史明细缺少完整的输入校验记录，无法重跑。
           </p>
           <div v-if="selected.parent_id" class="toolbar">
             重跑来源
-            <button class="link" @click="open(selected.parent_id)">
+            <button v-if="selected.can_open_parent" class="link" @click="open(selected.parent_id)">
               实验 #{{ selected.parent_id }}
             </button>
+            <span v-else>实验 #{{ selected.parent_id }}（当前不可查看）</span>
           </div>
           <dl class="facts conditions">
             <div>

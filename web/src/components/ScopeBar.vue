@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { RotateCcw, Search, X } from '@lucide/vue'
 import { DEFAULT_ENERGY, useSession } from '../stores/session'
 import { query } from '../api'
-import { presetStart, rangePreset, type Candidate } from '../api/market'
+import { presetStart, type Candidate } from '../api/market'
+import type { MarketPreset } from '../composables/useMarketPeriod'
 import { useLoad } from '../api/view'
 
 defineOptions({ name: 'ScopeBar' })
 
+const preset = defineModel<MarketPreset>('preset', { required: true })
 const start = defineModel<string>('start', { required: true })
 const end = defineModel<string>('end', { required: true })
 const maker = defineModel<string>('maker', { required: true })
@@ -16,20 +18,25 @@ const props = defineProps<{ months: string[]; makers: string[]; hasSearch?: bool
 const emit = defineEmits<{ reset: [] }>()
 const session = useSession()
 const draft = ref(vehicle.value)
-const presets = [
+const presets: { value: MarketPreset; label: string }[] = [
   { value: 'all', label: '全部' },
   { value: '12', label: '近 12 个月' },
   { value: '36', label: '近 36 个月' },
   { value: 'custom', label: '自定义' },
 ]
-const preset = computed(() => rangePreset(start.value, end.value, props.months))
+const startMonth = ref<HTMLSelectElement>()
 const dateOptions = computed(() =>
   [...new Set([...props.months, start.value, end.value].filter(Boolean))].sort(),
 )
-function setPreset(value: string) {
+function setPreset(value: MarketPreset, event: MouseEvent) {
+  const previous = preset.value
+  preset.value = value
   if (value === 'custom') {
-    if (!start.value) start.value = presetStart('12', props.months)
-    if (!end.value) end.value = props.months.at(-1) || ''
+    if (previous !== 'custom') {
+      if (!start.value) start.value = presetStart('12', props.months)
+      if (!end.value) end.value = props.months.at(-1) || ''
+    }
+    if (!event.detail) void nextTick(() => startMonth.value?.focus())
     return
   }
   start.value = presetStart(value, props.months)
@@ -38,6 +45,7 @@ function setPreset(value: string) {
 const active = computed(
   () =>
     props.hasSearch ||
+    preset.value !== 'all' ||
     draft.value ||
     vehicle.value ||
     maker.value ||
@@ -108,6 +116,7 @@ function move(direction: number) {
   document.getElementById('scope-option-' + selected.value)?.scrollIntoView({ block: 'nearest' })
 }
 function reset() {
+  preset.value = 'all'
   start.value = end.value = maker.value = ''
   session.energy = DEFAULT_ENERGY
   apply('')
@@ -126,7 +135,7 @@ function reset() {
           type="button"
           :disabled="item.value !== 'all' && !months.length"
           :aria-pressed="preset === item.value"
-          @click="setPreset(item.value)"
+          @click="setPreset(item.value, $event)"
         >
           {{ item.label }}
         </button>
@@ -215,8 +224,8 @@ function reset() {
     <button type="button" id="resetFiltersBtn" :disabled="!active" @click="reset">
       <RotateCcw :size="14" />重置
     </button>
-    <div v-if="preset === 'custom'" class="range">
-      <select v-model="start" aria-label="起始月份">
+    <div v-if="preset === 'custom'" class="range" role="group" aria-label="自定义月份">
+      <select ref="startMonth" v-model="start" aria-label="起始月份">
         <option value="">最早月份</option>
         <option v-for="m in dateOptions" :key="m" :value="m" :disabled="!!end && m > end">
           {{ m }}
@@ -229,6 +238,7 @@ function reset() {
           {{ m }}
         </option>
       </select>
+      <small>切换数据版本后保留指定月份，未指定的边界随版本变化。</small>
     </div>
   </section>
 </template>
@@ -256,6 +266,7 @@ function reset() {
 .range {
   grid-column: 1/-1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }

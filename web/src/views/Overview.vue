@@ -25,6 +25,7 @@ const {
   error,
   refresh,
   appliedQuery,
+  preset,
   start,
   end,
   maker,
@@ -83,6 +84,7 @@ function showData() {
   <div class="stack overview">
     <ScopeBar
       v-if="!waiting"
+      v-model:preset="preset"
       v-model:start="start"
       v-model:end="end"
       v-model:maker="maker"

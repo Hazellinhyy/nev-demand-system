@@ -75,6 +75,7 @@ const {
   refresh,
   filters,
   appliedQuery,
+  preset,
   start,
   end,
   maker,
@@ -141,6 +142,8 @@ watch(tab, resetRanking, { flush: 'sync' })
 watch(
   [filters, pageSize],
   () => {
+    // 深链接首次等到版本截止月时才可计算起月，仍需保留链接中的榜单页码。
+    if (!data.value && !loading.value && !error.value) return
     page.value = 1
   },
   { flush: 'sync' },
@@ -212,6 +215,7 @@ function exportCsv() {
   <div class="stack analysis">
     <ScopeBar
       v-if="!waiting"
+      v-model:preset="preset"
       v-model:start="start"
       v-model:end="end"
       v-model:maker="maker"

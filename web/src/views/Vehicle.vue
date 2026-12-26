@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowUpRight, ChartNoAxesCombined } from '@lucide/vue'
 import { api, query } from '../api'
 import { fmt, signed, marketShare, useLoad } from '../api/view'
 import { calendarMonths, type VehicleDetail } from '../api/vehicle'
-import { presetStart } from '../api/market'
+import { useMarketPeriod } from '../composables/useMarketPeriod'
 import { predictionSeries, type Prediction } from '../api/prediction'
 import { horizons, type VehicleHistory } from '../composables/useForecastVehicle'
 import { useSession } from '../stores/session'
@@ -48,29 +48,17 @@ const restriction = computed(() => {
     : ''
 })
 const selectedRange = computed(() => !!(field('start') || field('end') || field('range')))
-const relative = computed(() => {
-  const span = period.value === 'selection' ? !field('end') && field('range') : period.value
-  return span === '12' || span === '36' ? span : ''
-})
-const waiting = computed(() => !!relative.value && !session.versions)
-const args = computed(() => {
-  const custom = period.value === 'selection'
-  const start =
-    relative.value && session.cutoff
-      ? presetStart(relative.value, [session.cutoff])
-      : custom
-        ? field('start')
-        : undefined
-  return {
-    vehicle: vehicle.value,
-    maker: field('maker'),
-    variant: field('variant'),
-    vehicle_id: field('vehicle_id'),
-    energy_type: energy.value,
-    start,
-    end: custom ? field('end') : undefined,
-  }
-})
+const selection = useMarketPeriod(period)
+const waiting = computed(() => selection.value.waiting)
+const args = computed(() => ({
+  vehicle: vehicle.value,
+  maker: field('maker'),
+  variant: field('variant'),
+  vehicle_id: field('vehicle_id'),
+  energy_type: energy.value,
+  start: selection.value.start,
+  end: selection.value.end,
+}))
 function refresh() {
   page.value = 1
   forecast.reset()

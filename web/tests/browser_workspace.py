@@ -2,9 +2,9 @@
 
 import argparse
 import secrets
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
-from browser_concurrency import sign_in_at_prompt
+from browser_concurrency import GATE, count, hold, release, sign_in_at_prompt
 from browser_vue import account, btn, check_widths, response, server, visit
 from playwright.sync_api import expect, sync_playwright
 
@@ -38,6 +38,82 @@ def plans(admin, second, url, password):
     admin.reload()
     expect(admin.locator("#hours")).to_have_value("96")
     print("PASS 双终端计划冲突、草稿保留、核对后再保存与四屏布局")
+
+
+def archives(admin, second, uploads, errors):
+    visit(admin, "datasets", "#datasetFile")
+    for tab in (admin, second):
+        tab.on("dialog", lambda dialog: dialog.accept())
+    file = {
+        "name": "抽样边界.csv",
+        "mimeType": "text/csv",
+        "buffer": b"month\n" + b"2025-01\n" * 100_000 + b"2025-02\n",
+    }
+    admin.locator("#datasetFile").set_input_files(file)
+    upload = "/api/datasets/upload"
+    result = response(admin, upload, btn(admin, "上传并校验").click, auth=True).json()
+    detail = f"/api/datasets/{result['id']}"
+    review = f"/api/admin/datasets/{result['id']}/review"
+    assert result["row_count"] == 100_001
+    expect(admin.get_by_text("样本时间范围", exact=True)).to_be_visible()
+    expect(admin.locator("dialog")).to_contain_text("2025-01 ~ 2025-01")
+    visit(second, "datasets", "#datasetFile")
+    btn(second, "详情与审核").click()
+    expect(second.locator("dialog .tag").first).to_have_text("待审核")
+
+    def conflict(method, path, action, reason):
+        with second.expect_response(
+            lambda r: r.request.method == method and urlsplit(r.url).path == path
+        ) as failed:
+            btn(second, action).click()
+        assert failed.value.status == 409
+        errors.remove((second, method, path, 409))
+        expect(second.locator("#archiveConflict")).to_contain_text(reason)
+        return failed.value.request
+
+    first = response(admin, review, btn(admin, "通过审核").click, auth=True)
+    assert first.request.post_data_json["expected_reviewed_at"] is None
+    stale = conflict("DELETE", detail, "删除归档", "已由其他管理员审核")
+    assert urlsplit(stale.url).query == "expected_reviewed_at="
+    expect(second.locator("dialog .tag").first).to_have_text("已审核通过")
+    changed = response(admin, review, btn(admin, "驳回").click, auth=True)
+    stale = conflict("PATCH", review, "驳回", "已由其他管理员审核")
+    previous = changed.request.post_data_json["expected_reviewed_at"]
+    assert previous and stale.post_data_json["expected_reviewed_at"] == previous
+    expect(second.locator("dialog .tag").first).to_have_text("审核未通过")
+    check_widths(second, "归档并发审核")
+
+    # 仅改动临时服务本次上传的文件，验证当前摘要与登记值不一致时前后端一致阻止通过。
+    (stored,) = uploads.glob("*.csv")
+    assert stored.read_bytes() == file["buffer"]
+    stored.write_bytes(file["buffer"].replace(b"2025-02", b"2025-03"))
+    stale = conflict("PATCH", review, "通过审核", "登记摘要不符")
+    expect(second.locator("dialog")).to_contain_text("文件校验失败")
+    expect(btn(second, "通过审核")).to_be_disabled()
+    second.locator("dialog summary").click()
+    expect(second.locator("dialog details")).to_contain_text("SHA256 登记值")
+    expect(second.locator("dialog code")).to_have_text(result["sha256"])
+    check_widths(second, "归档核验失败")
+    removed = response(second, detail, btn(second, "删除归档").click, auth=True)
+    assert parse_qs(urlsplit(removed.url).query)["expected_reviewed_at"] == [
+        stale.post_data_json["expected_reviewed_at"]
+    ]
+    assert removed.json() == {"deleted": result["id"], "cleanup_pending": False}
+    expect(second.locator("main")).to_contain_text(f"已删除归档 #{result['id']}")
+    assert not stored.exists()
+
+    # 服务器已接收，离页后返回的上传结果不应拉取归档详情或重新打开窗口。
+    second.evaluate("() => {" + GATE + "}")
+    hold(second, upload)
+    second.locator("#datasetFile").set_input_files({**file, "buffer": b"month\n2025-01\n"})
+    delayed = response(second, upload, btn(second, "上传并校验").click, auth=True)
+    second.wait_for_function("() => !!window.resume")
+    visit(second, "updates", "#saveScheduleBtn")
+    release(second)
+    late = delayed.json()
+    assert count(second, f"/api/datasets/{late['id']}") == count(second, "/api/datasets") == 0
+    expect(second.locator("dialog")).to_have_count(0)
+    print("PASS 归档样本口径、跨终端审核和删除冲突、摘要异常、离页响应及四屏布局")
 
 
 def revisit(tab, status=200):
@@ -127,7 +203,13 @@ def main():
     parser.add_argument("--channel", default="chromium")
     expect.set_options(timeout=15000)
     errors = []
-    with server(NAME) as (url, secret), sync_playwright() as p:
+
+    def prepare(root, env):
+        nonlocal uploads
+        uploads = root / "uploads"
+
+    uploads = None
+    with server(NAME, prepare=prepare) as (url, secret), sync_playwright() as p:
         browser = p.chromium.launch(channel=parser.parse_args().channel)
 
         def page():
@@ -140,13 +222,14 @@ def main():
                     (SAVE, 409),
                     ("/api/auth/me", 401),
                 }:
-                    errors.append((path, res.status))
+                    errors.append((tab, res.request.method, path, res.status))
 
             tab.on("response", record)
             return tab
 
-        first = page()
-        plans(first, page(), url, secret)
+        first, second = page(), page()
+        plans(first, second, url, secret)
+        archives(first, second, uploads, errors)
         roles(first, page(), url)
         snapshots(page(), url, secret)
         browser.close()

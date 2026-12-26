@@ -14,7 +14,7 @@ def missing_version(tab, url):
     tab.on("request", lambda r: requests.append(urlsplit(r.url).path))
     for path, endpoint in (
         ("/?range=12", "/api/market/overview"),
-        ("/analysis?tab=vehicle&range=12&start=2016-04", "/api/market/ranking"),
+        ("/analysis?tab=vehicle&range=12&start=2016-04&page=2", "/api/market/ranking"),
         ("/vehicle?vehicle=Model%20Y&range=12", "/api/market/vehicle"),
     ):
         tab.goto("about:blank")
@@ -28,6 +28,61 @@ def missing_version(tab, url):
         tab.unroute("**/api/versions")
         fresh = response(tab, endpoint, alert.get_by_role("button", name="重试").click).json()
         assert fresh["scope"]["start"] == "2025-11" and fresh["scope"]["months"] == 12
+        if endpoint == "/api/market/ranking":
+            assert fresh["page"] == 2
+
+
+def custom_period(tab, url):
+    # 扩展版近 12 个月恰从 2025-11 开始，固定起月不应被误判成滚动区间。
+    tab.goto(url + "/web/")
+    tab.locator("#kpiTotal").wait_for()
+    overview = "/api/market/overview"
+    ranking = "/api/market/ranking"
+    custom = btn(tab, "自定义")
+    start = tab.get_by_label("起始月份")
+    end = tab.get_by_label("结束月份")
+    versions = tab.locator("#dataVersion")
+    response(tab, overview, lambda: custom.press("Enter"))
+    expect(start).to_be_focused()
+    expect(start).to_have_value("2025-11")
+    response(tab, overview, lambda: end.select_option(""))
+    expect(custom).to_have_attribute("aria-pressed", "true")
+    response(tab, overview, lambda: start.select_option(""))
+    expect(tab.get_by_role("group", name="自定义月份")).to_be_visible()
+    response(tab, overview, lambda: start.select_option("2025-11"))
+    check_widths(tab, "自定义月份")
+    response(
+        tab, ranking, tab.locator(".vehicle-leaders").get_by_role("link", name="完整排行").click
+    )
+    fixed = response(
+        tab, ranking, lambda: versions.select_option("baseline"), version="baseline"
+    ).json()
+    scope = fixed["scope"]
+    assert scope["start"] == "2025-11" and not scope["end"] and scope["months"] == 7
+    assert response(tab, ranking, tab.reload, version="baseline").json() == fixed
+    expect(start).to_have_value("2025-11")
+    expect(end).to_have_value("")
+    detail = response(
+        tab, "/api/market/vehicle", tab.locator("button.share-bar").first.click, version="baseline"
+    ).json()
+    assert detail["scope"]["start"] == scope["start"]
+    assert detail["kpis"]["total_sales"] == fixed["items"][0]["sales"]
+    back = tab.get_by_role("link", name="车型排行", exact=True)
+    assert response(tab, ranking, back.click, version="baseline").json() == fixed
+    with tab.expect_download() as saved:
+        response(
+            tab, "/api/market/export.csv", tab.locator("#exportCsvBtn").click, version="baseline"
+        )
+    with saved.value.path().open(encoding="utf-8-sig", newline="") as source:
+        rows = list(csv.DictReader(source))
+    assert len(rows) == fixed["total"]
+    assert all(r["筛选起月"] == "2025-11" and r["筛选止月"] == "不限" for r in rows)
+    assert sum(int(r["区间销量（辆）"]) for r in rows) == int(rows[0]["筛选范围总销量（辆）"])
+    rolling = response(tab, ranking, btn(tab, "近 12 个月").click, version="baseline").json()
+    assert rolling["scope"]["start"] == "2025-06" and rolling["scope"]["months"] == 12
+    updated = response(tab, ranking, lambda: versions.select_option("extended")).json()
+    assert updated["scope"]["start"] == "2025-11" and updated["scope"]["months"] == 12
+    response(tab, ranking, tab.locator("#resetFiltersBtn").click)
 
 
 def same_name(tab):
@@ -141,11 +196,14 @@ def main():
         tab.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
         tab.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
         try:
+            custom_period(tab, url)
             run(tab, url)
             same_name(tab)
             missing_version(tab, url)
             assert not errors, errors
-            print("PASS 市场检索、排序、分页、详情往返、全量导出、同名能源分项与相对月份重试")
+            print(
+                "PASS 自定义月份与滚动切版、市场检索、排序、分页、详情往返、全量导出、同名能源分项与相对月份重试"
+            )
         finally:
             browser.close()
 

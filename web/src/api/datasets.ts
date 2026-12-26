@@ -31,6 +31,7 @@ export interface DatasetList {
 }
 
 export interface DatasetDetail extends Dataset {
+  verified: boolean
   time_range: string
   encoding: string
   columns: string[]
@@ -46,4 +47,9 @@ export interface DatasetDetail extends Dataset {
     missing_standard_fields: string[]
     switch_approval_status: string
   }
+}
+
+export interface DatasetDeletion {
+  deleted: number
+  cleanup_pending: boolean
 }

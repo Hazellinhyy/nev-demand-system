@@ -96,6 +96,8 @@ def research_overview(user: dict, release_id: int | None = None) -> dict:
 
 
 def run_research(user: dict, kind: str, params: Rolling | Battery) -> dict:
+    if kind != ("rolling" if isinstance(params, Rolling) else "battery"):
+        raise HTTPException(422, "研究类型与实验参数不一致")
     book = next(
         (b for b in books_for(user) if b["key"] == params.book and b["kind"] == kind),
         None,
@@ -117,7 +119,7 @@ def run_research(user: dict, kind: str, params: Rolling | Battery) -> dict:
         release_id=params.release_id,
         checked=pub["checked"],
     )
-    if kind == "rolling":
+    if isinstance(params, Rolling):
         inputs = dict(
             common,
             gate=params.gate,

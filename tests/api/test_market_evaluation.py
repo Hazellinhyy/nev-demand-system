@@ -16,9 +16,15 @@ CSV = "/api/market/export.csv"
 def _data(client, path=RANK, **options):
     response = client.get(path, params={**NEV, **options}, headers=EXTENDED)
     response.raise_for_status()
-    if path == CSV:
-        return list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
-    return response.json()
+    result = response.json()
+    assert isinstance(result, dict)
+    return result
+
+
+def _export(client, **options):
+    response = client.get(CSV, params={**NEV, **options}, headers=EXTENDED)
+    response.raise_for_status()
+    return list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
 
 
 def test_keyword_and_sort_do_not_turn_one_match_into_the_leader(client):
@@ -41,7 +47,7 @@ def test_keyword_and_sort_do_not_turn_one_match_into_the_leader(client):
     assert detail["market_start"] == found["scope"]["start_month"]
     assert detail["market_end"] == found["scope"]["end_month"]
     assert detail["market_end"] > detail["scope"]["end_month"]
-    exported = _data(client, CSV, q=name, sort="name")[0]
+    exported = _export(client, q=name, sort="name")[0]
     assert int(exported["排名"]) == item["rank"]
     assert exported["版本摘要"] == found["meta"]["version_digest"]
     assert exported["榜单搜索"] == name
@@ -60,7 +66,7 @@ def test_shared_calendar_month_retains_prior_observations_without_backfill(clien
     assert [r["latest_sales"] for r in top] == sorted(
         (r["latest_sales"] for r in top), reverse=True
     )
-    record = next(r for r in _data(client, CSV, q="海狮06新能源") if r["最近观测月"] == "2025-10")
+    record = next(r for r in _export(client, q="海狮06新能源") if r["最近观测月"] == "2025-10")
     assert record["末月"] == "2026-10" and record["末月销量（辆）"] == ""
     assert record["最近观测销量（辆）"] == "26011"
     assert record["末月同比（%）"] == record["末月环比（%）"] == ""
@@ -70,7 +76,7 @@ def test_shared_calendar_month_retains_prior_observations_without_backfill(clien
 
 def test_unassigned_brand_keeps_full_denominator_and_does_not_take_a_rank(client):
     sales = _data(client, "/api/market/overview")["kpis"]["total_sales"]
-    rows = _data(client, CSV, dim="brand")
+    rows = _export(client, dim="brand")
     unknown = next(r for r in rows if r["品牌"] == "未识别")
     assert unknown["排名"] == "" and int(unknown["区间销量（辆）"]) > 0
     assert _data(client, dim="brand", q="未识别")["items"][0]["rank"] is None
@@ -80,7 +86,7 @@ def test_unassigned_brand_keeps_full_denominator_and_does_not_take_a_rank(client
 
 
 def test_share_sort_uses_sales_before_rounding_and_full_precision_csv(client):
-    rows = _data(client, CSV, sort="share", order="asc")
+    rows = _export(client, sort="share", order="asc")
     volumes = [int(r["区间销量（辆）"]) for r in rows]
     assert volumes == sorted(volumes)
     assert any(0 < float(r["市场份额（%）"]) < 0.005 for r in rows)
@@ -89,9 +95,8 @@ def test_share_sort_uses_sales_before_rounding_and_full_precision_csv(client):
         assert float(r["市场份额（%）"]) == pytest.approx(
             100 * int(r["区间销量（辆）"]) / int(r["筛选范围总销量（辆）"])
         )
-    filtered = _data(
+    filtered = _export(
         client,
-        CSV,
         dim="energy",
         start="2025-04",
         end="2025-06",
@@ -112,9 +117,9 @@ def test_rank_is_independent_of_display_order(client, dim):
         identify=True,
         **NEV,
     )
-    page = {"page_size": len(frame)}
+    page_size = len(frame)
     records = market_analysis._rank(frame, dim)
-    default = market_analysis._page(records, dim, **page)["items"]
+    default = market_analysis._page(records, dim, page_size=page_size)["items"]
     by_rank = {item["rank"]: item for item in default}
     assert len(by_rank) == len(default)
     fields = set(market_analysis.RANK_SORTS)
@@ -122,7 +127,9 @@ def test_rank_is_independent_of_display_order(client, dim):
         fields.add("vehicles")
     for sort in sorted(fields):
         for order in ("asc", "desc"):
-            rows = market_analysis._page(records, dim, sort=sort, order=order, **page)["items"]
+            rows = market_analysis._page(records, dim, sort=sort, order=order, page_size=page_size)[
+                "items"
+            ]
             assert {item["rank"]: item for item in rows} == by_rank
             values = [item[sort] for item in rows if item[sort] is not None]
             assert all(item[sort] is None for item in rows[len(values) :])
@@ -136,8 +143,8 @@ def test_zero_observation_is_distinct_from_no_record(client):
     frame = market_service.scoped_rows(
         start="2026-09", snapshot=market_service.EXTENDED, identify=True, **NEV
     )
-    sample = frame[frame.vehicle.isin(["Model Y", "星愿"])].copy()
-    sample = sample[~(sample.vehicle.eq("星愿") & sample.month.eq("2026-10-01"))].copy()
+    sample = frame.loc[frame.vehicle.isin(["Model Y", "星愿"])].copy()
+    sample = sample.loc[~(sample.vehicle.eq("星愿") & sample.month.eq("2026-10-01"))].copy()
     sample["sales"] = sample.month.eq("2026-09-01").astype(int)
     result = market_analysis._page(
         market_analysis._rank(sample, "vehicle"), "vehicle", sort="latest_sales", order="asc"

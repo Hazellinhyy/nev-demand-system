@@ -126,7 +126,7 @@ _VALUES = {
 
 def _version(record: dict) -> str:
     return {"baseline": "基准数据集", "extended": "最新发布版本"}.get(
-        record.get("version_key"), "历史数据集"
+        str(record.get("version_key")), "历史数据集"
     )
 
 
@@ -463,7 +463,7 @@ def saved_excel_response(run: dict, *, include_reproduction: bool = True) -> Str
             BytesIO(excel_bytes(run["result"]["single"])), f"nev_run_{run['id']}.xlsx", _XLSX
         )
     book = Workbook()
-    book.remove(book.active)
+    book.remove(book.worksheets[0])
     _sheet(book, "报告信息", [{"字段": k, "内容": v} for k, v in _metadata(run).items()])
     _sheet(book, "指标摘要", [{"指标": k, "数值": v} for k, v in _metrics(run).items()])
     if not run["summary_only"]:
@@ -544,7 +544,7 @@ def build_experiment_excel_response(
 ) -> StreamingResponse:
     comp = run_compare_models(vehicle, horizon, energy_type, version_digest=version_digest)
     book = Workbook()
-    book.remove(book.active)
+    book.remove(book.worksheets[0])
     _comparison_sheets(book, comp)
     output = BytesIO()
     book.save(output)

@@ -337,7 +337,7 @@ def test_published_research_exports_preserve_measurements_and_separate_inputs(ap
         )
 
     public, full = read(viewer), read(api)
-    raw = "".join(row[1] for row in list(full["完整快照"].values)[1:])
+    raw = "".join(str(row[1]) for row in list(full["完整快照"].values)[1:])
     assert json.loads(raw) == saved["result"]
     assert set(public.sheetnames) == set(full.sheetnames) - {"完整快照", "实验复现信息"}
     for sheet in public:

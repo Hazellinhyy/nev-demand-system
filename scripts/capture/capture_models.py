@@ -47,6 +47,8 @@ def collect(out):
                         page.close()
                         if attempt or not transient(exc):
                             raise
+                else:
+                    raise RuntimeError(f"{car} 采集重试次数耗尽")
                 body = page.locator("body").inner_text()
                 if (
                     not req

@@ -26,8 +26,9 @@ from ..repositories.task_repository import (
     update_task_progress,
 )
 from ..repositories.user_repository import record_audit_log
+from .auth_service import check_write_access
 from .market_service import MarketSnapshot
-from .update_worker import LOCK
+from .update_worker import LOCK, record_dispatch
 
 
 def _read(path: Path, digest: str) -> bytes:
@@ -50,16 +51,15 @@ def manifest() -> dict[str, str]:
 
 
 def builtin_books() -> list[tuple[str, dict]]:
-    books = [
-        (k, inspect_template(_read(RESEARCH_DIR / k, digest)))
-        for k, digest in manifest().items()
-        if k.endswith(".xlsx")
-    ]
-    if (
-        len(books) != 5
-        or any(not b for _, b in books)
-        or {b.get("vehicle") for _, b in books} != set(MAKERS) | {None}
-    ):
+    books = []
+    for name, digest in manifest().items():
+        if not name.endswith(".xlsx"):
+            continue
+        book = inspect_template(_read(RESEARCH_DIR / name, digest))
+        if not book:
+            raise HTTPException(409, "无法识别研究工作簿，请恢复原件")
+        books.append((name, book))
+    if len(books) != 5 or {b.get("vehicle") for _, b in books} != set(MAKERS) | {None}:
         raise HTTPException(409, "请恢复四车销量和电池月报的完整研究资料")
     return books
 
@@ -140,6 +140,8 @@ def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
         raise HTTPException(409, "有采集任务正在运行")
     try:
         with db_conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            check_write_access(c, user)
             run = create_task_run(
                 c,
                 "research",
@@ -159,6 +161,8 @@ def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
             with db_conn() as c:
                 payload = json.dumps(obj, ensure_ascii=False, sort_keys=True, allow_nan=False)
                 digest = sha256(payload.encode()).hexdigest()
+                c.execute("BEGIN IMMEDIATE")
+                check_write_access(c, user)
                 rid, inserted = repo.archive(c, digest, now(), user["username"], run, payload)
                 msg = f"补充资料批次 #{rid}，{len(obj['items'])} 条，" + (
                     "新归档" if inserted else "复用已有版本"
@@ -174,6 +178,8 @@ def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
                     detail=msg,
                     conn=c,
                 )
+                if parent_task_id is not None:
+                    record_dispatch(c, user, run, "research", parent_task_id=parent_task_id)
             return dict(id=run, release_id=rid, message=msg, inserted=bool(inserted))
         except Exception as ex:
             with db_conn() as c:
@@ -185,6 +191,8 @@ def sync_release(user: dict, *, parent_task_id: int | None = None) -> dict:
                     now(),
                     error_detail=str(ex)[:300],
                 )
+            if isinstance(ex, HTTPException) and ex.status_code in (401, 403):
+                raise
             raise HTTPException(409, "补充资料校验未通过，已保留上一版。") from ex
     finally:
         LOCK.release()
@@ -228,8 +236,8 @@ def reconcile(book: dict, items: list[dict], snapshot: MarketSnapshot) -> list[d
     source = snapshot.sales
     sub = source.loc[source.vehicle.eq(book["vehicle"]) & source.maker.eq(book["maker"])]
     keyed = defaultdict(list)
-    for r in sub.itertuples():
-        keyed[r.month.strftime("%Y-%m")].append(int(r.sales))
+    for month, sales in zip(sub.month, sub.sales, strict=True):
+        keyed[month.strftime("%Y-%m")].append(int(sales))
     ext = {
         e["month"]: e for e in items if e["domain"] == "sales" and e["vehicle"] == book["vehicle"]
     }
@@ -332,10 +340,10 @@ def event_signals(book: dict) -> list[dict]:
 
 
 def battery_months(book: dict, items: list[dict]) -> list[dict]:
-    result = {}
+    result: dict[str, dict] = {}
     for row in book["rows"]:
         m = row["month"]
-        record = {"month": m, "sources": {}, "issues": []}
+        record: dict = {"month": m, "sources": {}, "issues": []}
         for domain, entry in row.items():
             if domain == "month":
                 continue
@@ -480,7 +488,11 @@ def fetch_release(
     if not LOCK.acquire(blocking=False):
         raise HTTPException(409, "有采集任务正在运行")
     try:
+        # 批次是只读快照。先确认存在并校验摘要，不为无效的输入创建无法重试的任务。
+        _, base = get_release(base_id)
         with db_conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            check_write_access(c, user)
             run = create_task_run(
                 c,
                 "research_fetch",
@@ -491,7 +503,6 @@ def fetch_release(
             )
             repo.add_source(c, run, domain, month, url, base_id)
         try:
-            _, base = get_release(base_id)
             additions = collect_month(domain, month, url)
             if not additions or any(r["month"] != month for r in additions):
                 raise ValueError("返回内容缺失或月份不匹配")
@@ -503,6 +514,8 @@ def fetch_release(
             payload = json.dumps(obj, ensure_ascii=False, sort_keys=True, allow_nan=False)
             digest = sha256(payload.encode()).hexdigest()
             with db_conn() as c:
+                c.execute("BEGIN IMMEDIATE")
+                check_write_access(c, user)
                 rid, _ = repo.archive(c, digest, now(), user["username"], run, payload)
                 msg = f"{month} 已建立候选批次 #{rid}，不切换市场数据"
                 finish_task_run(c, run, "完成", msg, now())
@@ -516,12 +529,16 @@ def fetch_release(
                     detail=msg,
                     conn=c,
                 )
+                if parent_task_id is not None:
+                    record_dispatch(c, user, run, "research_fetch", parent_task_id=parent_task_id)
             return dict(id=run, release_id=rid, message=msg, items=additions)
         except Exception as exc:
             with db_conn() as c:
                 finish_task_run(
                     c, run, "失败", "补采失败，已保留原批次。", now(), error_detail=str(exc)[:220]
                 )
+            if isinstance(exc, HTTPException) and exc.status_code in (401, 403):
+                raise
             raise HTTPException(
                 409, "补采失败，已保留原批次。请核对月报链接、月份和统计口径。"
             ) from exc

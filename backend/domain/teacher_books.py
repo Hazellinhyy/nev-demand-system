@@ -31,7 +31,11 @@ def month_at(m: str, delta: int) -> str:
 def numeric(value: object, optional: bool = False) -> float | int | None:
     if value is None and optional:
         return None
-    if type(value) not in (float, int) or not isfinite(value) or abs(value) > 1e10:
+    if (
+        (type(value) is not float and type(value) is not int)
+        or abs(value) > 1e10
+        or not isfinite(value)
+    ):
         raise ValueError("数值缺失、公式未计算或格式异常")
     return value
 
@@ -115,8 +119,7 @@ def _car(sheets: dict[str, list[tuple]]) -> dict:
             "composite",
         }:
             raise ValueError("精度评价应包含七项标准指标")
-        item["name"] = name
-        scores.append(item)
+        scores.append({**item, "name": name})
     features = [
         dict(
             row=i,
@@ -208,23 +211,25 @@ def _battery(sheets: dict[str, list[tuple]]) -> dict:
                 "capacity",
             )[j]
             nums = {k: numeric(r[idx], True) for idx, k in enumerate(keys, 1)}
-            if (
-                domain == "battery"
-                and all(nums[k] is not None for k in ("total", "lfp", "ncm"))
-                and nums["lfp"] + nums["ncm"] > nums["total"] + 0.11
-            ):
-                raise ValueError(f"{month} 装车量分项冲突")
-            if (
-                domain == "structure"
-                and all(nums[k] is not None for k in ("bev", "phev", "erev", "passenger"))
-                and abs(nums["bev"] + nums["phev"] + nums["erev"] - nums["passenger"]) > 0.21
-            ):
-                raise ValueError(f"{month} 乘用车动力结构分项冲突")
+            if domain == "battery":
+                total, lfp, ncm = nums["total"], nums["lfp"], nums["ncm"]
+                if (
+                    total is not None
+                    and lfp is not None
+                    and ncm is not None
+                    and lfp + ncm > total + 0.11
+                ):
+                    raise ValueError(f"{month} 装车量分项冲突")
+            if domain == "structure":
+                bev, phev, erev = nums["bev"], nums["phev"], nums["erev"]
+                passenger = nums["passenger"]
+                if bev is not None and phev is not None and erev is not None:
+                    if passenger is not None and abs(bev + phev + erev - passenger) > 0.21:
+                        raise ValueError(f"{month} 乘用车动力结构分项冲突")
+                    if "狭义" not in str(r[6]) or "增程未单列" in str(r[6]):
+                        raise ValueError(f"{month} 单列增程需要明确狭义插混口径")
             if domain == "capacity" and (nums["valid"] or 0) > (nums["sample"] or 0):
                 raise ValueError(f"{month} 容量有效销量超出样本")
-            if domain == "structure" and all(nums[k] is not None for k in ("bev", "phev", "erev")):
-                if "狭义" not in str(r[6]) or "增程未单列" in str(r[6]):
-                    raise ValueError(f"{month} 单列增程需要明确狭义插混口径")
             if any(v is not None and v < 0 for k, v in nums.items() if k != "other"):
                 raise ValueError(f"{month} 出现负数")
             if domain == "capacity" and nums["sample"] and nums["valid"] is not None:

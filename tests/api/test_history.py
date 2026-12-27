@@ -142,6 +142,7 @@ def test_transient_retry_and_no_retry_for_access_control(monkeypatch):
     monkeypatch.setattr(ow, "_collect_once", run)
     seq.extend(["TimeoutError", None])
     snap = ow.collect("2026-05")
+    assert "retries" in snap and isinstance(snap["retries"], list)
     assert snap["complete"] and len(snap["retries"]) == 1 and not seq
     for err in ("HTTP 403", "HTTP 429", "页面需要登录", "需要安全验证", "表头变化"):
         seq.append(err)

@@ -103,7 +103,7 @@ def test_single_report_permissions_integrity_and_replay(client, register_login, 
     )
     excel = client.get(path + "/export.xlsx", headers=viewer)
     book = openpyxl.load_workbook(BytesIO(excel.content))
-    assert book["预测报告"]._charts
+    assert len(getattr(book["预测报告"], "_charts", ())) == 1
     sheet = list(book["月度销量"].values)
     assert [r[2] for r in sheet[-3:]] == pred["forecast_values"]
     assert [r[1] for r in sheet[1:-3]] == pred["history_values"]
@@ -151,12 +151,15 @@ def test_backup_with_single_report_and_metadata_corruption(
     rid = client.post(CREATE, json=body, headers=admin).json()["id"]
     path = f"{RUNS}/{rid}"
     archived = client.get(path, headers=admin).json()
-    kwargs = dict(
-        backup_root=tmp_path / "backups",
-        updates_dir=config.UPDATES_DIR,
-        upload_dir=config.UPLOAD_DIR,
-    )
-    backup = migrator.create_backup_bundle(**kwargs)
+
+    def backup_reports():
+        return migrator.create_backup_bundle(
+            backup_root=tmp_path / "backups",
+            updates_dir=config.UPDATES_DIR,
+            upload_dir=config.UPLOAD_DIR,
+        )
+
+    backup = backup_reports()
     restored = tmp_path / "restore" / "system.db"
     migrator.restore_backup_bundle(backup["bundle_dir"], restored)
     monkeypatch.setattr(config, "DB_FILE", restored)
@@ -169,7 +172,7 @@ def test_backup_with_single_report_and_metadata_corruption(
     assert client.get(path, headers=admin).status_code == 409
     assert client.get(f"{path}/report.pdf", headers=admin).status_code == 409
     with pytest.raises(ValueError, match="摘要不匹配"):
-        migrator.create_backup_bundle(**kwargs)
+        backup_reports()
 
 
 def test_damaged_record_does_not_break_filtered_list(client, register_login):

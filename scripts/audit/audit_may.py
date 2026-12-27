@@ -67,6 +67,8 @@ def records():
         if old == new:
             continue
         rank = old[1]
+        if type(rank) is not int or rank < 1:
+            raise ValueError(f"五月原始排名异常：{rank!r}")
         diffs = [label for label, x, y in zip(FIELDS, old, new) if x != y]
         pg = m["pages"][(rank - 1) // m["page_size"]]
         row = dict(
@@ -109,7 +111,10 @@ def records():
             if row["price"]:
                 assert (not before or all(x[5] == old[5] for x in before)) and after[0][5] == new[5]
             if pair(old) != pair(new):
-                assert ALIASES[pair(old)] == pair(new)
+                vehicle, maker = pair(old)
+                if not isinstance(vehicle, str) or not isinstance(maker, str):
+                    raise ValueError(f"五月第 {rank} 名车型或厂商不是文本")
+                assert ALIASES[vehicle, maker] == pair(new)
                 assert (
                     len(before) == 1
                     and before == april_online

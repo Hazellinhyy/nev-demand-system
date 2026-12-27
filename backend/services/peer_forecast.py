@@ -25,7 +25,7 @@ def calibrate(frame: pd.DataFrame, origin: str) -> dict:
         "sample_digest": snapshot_digest(
             {
                 "origin": origin,
-                "months": cohort.columns.strftime("%Y-%m").tolist(),
+                "months": pd.DatetimeIndex(cohort.columns).strftime("%Y-%m").tolist(),
                 "keys": cohort.index.tolist(),
                 "sales": values.astype(int).tolist(),
             }
@@ -46,14 +46,15 @@ def inputs(
         raise HTTPException(400, "车群季节修正仅适用新能源汽车范围的 3 个月预测。")
     if len(history) < peer.HISTORY:
         raise HTTPException(400, "车群季节修正至少需要 17 个月连续销量。")
+    months = pd.DatetimeIndex(history.index).strftime("%Y-%m").tolist()
     try:
-        fit = calibration(snapshot, history.index[-1].strftime("%Y-%m"))
+        fit = calibration(snapshot, months[-1])
     except ValueError as exc:
         raise HTTPException(409, "当前车群样本不足或资料不完整，无法计算季节修正。") from exc
     validation = None
     if len(history) >= peer.HISTORY + peer.HORIZON:
         try:
-            validation = calibration(snapshot, history.index[-peer.HORIZON - 1].strftime("%Y-%m"))
+            validation = calibration(snapshot, months[-peer.HORIZON - 1])
         except ValueError:
             # 历史起点的车群不足时不使用今天的车群替代，不报告留出分数。
             pass

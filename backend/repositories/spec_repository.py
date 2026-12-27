@@ -6,6 +6,8 @@ import json
 from collections.abc import Iterable, Iterator
 from sqlite3 import Connection, Row
 
+from ..core.database import inserted_id
+
 
 def seed_version(conn: Connection) -> int:
     conn.execute("INSERT OR IGNORE INTO ah_meta(id,synced,seeded) VALUES(1,'',0)")
@@ -121,7 +123,7 @@ def add_page(conn: Connection, values: tuple, actor: str, task_id: int | None = 
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
         (*values, actor, "校验中", task_id),
     )
-    return cursor.lastrowid
+    return inserted_id(cursor)
 
 
 def review_page(

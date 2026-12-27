@@ -56,7 +56,7 @@ def test_task_thread_failure_does_not_skip_a_period(monkeypatch, create_fails):
     with db_conn() as conn:
         (task,) = tasks.list_recent_task_runs(conn)
     assert task["state"] == "失败" and task["finished"] and task["can_retry"]
-    assert "thread failed" in task["error_detail"]
+    assert isinstance(task["error_detail"], str) and "thread failed" in task["error_detail"]
     assert task["params"] == {"kind": "both", "sid": None, "limit": 8}
 
     starts = []
@@ -158,7 +158,7 @@ def test_restart_recovers_original_parameters_and_interrupt_is_retryable(monkeyp
     with db_conn() as conn:
         old = tasks.get_task_run_by_id(conn, interrupted)
         idx = tasks.create_task_run(conn, "verify", "test", "2026-01-02")
-    assert old["state"] == "中断" and old["can_retry"] and old["can_resume"]
+    assert old is not None and old["state"] == "中断" and old["can_retry"] and old["can_resume"]
     assert old["params"] == {"kind": "sweep", "sid": None, "limit": 37}
 
     def interrupt(*args):
@@ -171,7 +171,8 @@ def test_restart_recovers_original_parameters_and_interrupt_is_retryable(monkeyp
     assert not update_center.LOCK.locked()
     with db_conn() as conn:
         task = tasks.get_task_run_by_id(conn, idx)
-    assert task["state"] == "中断" and task["can_retry"]
+    assert task is not None and task["state"] == "中断" and task["can_retry"]
+    assert isinstance(task["error_detail"], str)
     assert task["finished"] and "SystemExit" in task["error_detail"]
 
 
@@ -208,6 +209,7 @@ def test_duplicate_scheduler_start_and_stop(monkeypatch):
         try:
             assert entered.wait(5)
             first = scheduler._worker
+            assert first is not None
             scheduler.start_scheduler_worker()
             assert first is scheduler._worker and first.is_alive()
         finally:

@@ -1,7 +1,9 @@
 """离线复核入口、专题页及外部存档输入边界。"""
 
+import io
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -9,6 +11,7 @@ from urllib.request import url2pathname
 
 from lxml import html
 
+from backend.collection.vault_reader import _csv_members
 from scripts.build.make_report import build
 from scripts.paths import ROOT, directory_url
 
@@ -82,3 +85,22 @@ def test_external_builders_reject_unrelated_inputs(tmp_path):
         assert result.returncode != 0
         assert reason in result.stderr
         assert not output.exists()
+
+
+def test_vault_reader_keeps_only_complete_regular_csv_members():
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w") as bundle:
+        link = tarfile.TarInfo("shortcut.csv")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "first.csv"
+        bundle.addfile(link)
+        for name in ("./first.csv", "meta.json", "last.csv"):
+            data = name.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            bundle.addfile(info, io.BytesIO(data))
+        end = bundle.offset
+    raw = archive.getvalue()
+    assert list(_csv_members(raw)) == [("first.csv", b"./first.csv"), ("last.csv", b"last.csv")]
+    # 最后一个条目仅剩文件头与两个字节，前面完整的 CSV 仍可核验。
+    assert list(_csv_members(raw[: end - 510])) == [("first.csv", b"./first.csv")]

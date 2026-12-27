@@ -90,10 +90,12 @@ def test_transaction_releases_file_on_success_and_rollback(tmp_path):
         successful.execute("insert into sample values (1)")
     with pytest.raises(sqlite3.ProgrammingError):
         successful.execute("select 1")
+    failed = None
     with pytest.raises(RuntimeError, match="中断"):
         with db_conn(path) as failed:
             failed.execute("insert into sample values (2)")
             raise RuntimeError("中断")
+    assert failed is not None
     with pytest.raises(sqlite3.ProgrammingError):
         failed.execute("select 1")
     with db_conn(path) as check:

@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, TypedDict
 
-from ..schemas.tasks import task_parameters
+from ..core.database import inserted_id
+from ..schemas.tasks import TaskRunItem, task_parameters
 
 TASK_KIND_META: Dict[str, Dict[str, str]] = {
     "research": {
@@ -81,6 +82,12 @@ def _read_parameters(raw: object, kind: str) -> dict | None:
         return None
 
 
+def _task_json(raw: object):
+    if not isinstance(raw, str):
+        raise ValueError("任务记录不是 JSON 文本")
+    return json.loads(raw)
+
+
 def enrich_task_row(row_dict: Dict[str, object]) -> Dict[str, object]:
     """补充任务类型中文名称、来源站点、影响范围、重试/续跑能力说明，绝不伪造百分比。"""
     kind = str(row_dict.get("kind") or "")
@@ -94,9 +101,9 @@ def enrich_task_row(row_dict: Dict[str, object]) -> Dict[str, object]:
     completed_json = row_dict.pop("completed_json", None)
     context_json = row_dict.pop("context_json", None)
     try:
-        targets = json.loads(targets_json) if targets_json is not None else None
-        completed = json.loads(completed_json or "[]")
-        context = json.loads(context_json or "{}")
+        targets = _task_json(targets_json) if targets_json is not None else None
+        completed = _task_json(completed_json) if completed_json is not None else []
+        context = _task_json(context_json) if context_json is not None else {}
         if not isinstance(context, dict) or not isinstance(completed, list):
             raise ValueError
         if kind in ("next", "both", "offline") and not re.fullmatch(
@@ -223,7 +230,7 @@ def create_task_run(
             json.dumps(context or {}),
         ),
     )
-    return int(cur.lastrowid)
+    return inserted_id(cur)
 
 
 def save_completed(conn: sqlite3.Connection, run_id: int, completed: list[str]) -> None:
@@ -294,6 +301,14 @@ def get_task_run_by_id(conn: sqlite3.Connection, run_id: int) -> Optional[Dict[s
     return enrich_task_row(dict(row)) if row else None
 
 
+def require_task_run(conn: sqlite3.Connection, run_id: int) -> TaskRunItem:
+    """执行前使用与任务详情相同的字段约束，缺失任务不得按默认计划采集。"""
+    row = get_task_run_by_id(conn, run_id)
+    if row is None:
+        raise LookupError("任务记录不存在")
+    return TaskRunItem.model_validate(row)
+
+
 def pending_full_tasks(conn: sqlite3.Connection):
     """只列出尚未被后续重试接替的全目录任务。"""
     rows = conn.execute(
@@ -322,9 +337,33 @@ def get_recent_task_errors(conn: sqlite3.Connection, limit: int = 10) -> List[Di
     return [enrich_task_row(dict(r)) for r in rows]
 
 
-def get_scheduler_config(conn: sqlite3.Connection) -> Dict[str, object]:
-    row = conn.execute("SELECT * FROM ev_config").fetchone()
-    return dict(row) if row else {}
+class SchedulerConfig(TypedDict):
+    id: int
+    enabled: int
+    hours: int
+    next_run: float | None
+    october: int | None
+    may: int | None
+    imported: int
+    schedule_version: int
+    update_mode: str
+
+
+def get_scheduler_config(conn: sqlite3.Connection) -> SchedulerConfig:
+    row = conn.execute("SELECT * FROM ev_config WHERE id=1").fetchone()
+    if row is None:
+        raise RuntimeError("缺少数据更新计划配置")
+    return SchedulerConfig(
+        id=row["id"],
+        enabled=row["enabled"],
+        hours=row["hours"],
+        next_run=row["next_run"],
+        october=row["october"],
+        may=row["may"],
+        imported=row["imported"],
+        schedule_version=row["schedule_version"],
+        update_mode=row["update_mode"],
+    )
 
 
 def update_scheduler_config(
@@ -349,13 +388,12 @@ def interrupt_unfinished_runs(conn: sqlite3.Connection, finished: str) -> None:
     )
 
 
-def has_running_sweep(conn: sqlite3.Connection) -> bool:
-    return (
-        conn.execute(
-            "SELECT 1 FROM ev_runs WHERE state='运行中' AND kind in ('sweep','full')"
-        ).fetchone()
-        is not None
-    )
+def running_sweep_id(conn: sqlite3.Connection) -> int | None:
+    row = conn.execute(
+        "SELECT id FROM ev_runs WHERE state='运行中' AND kind IN ('sweep','full')"
+        " ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return int(row[0]) if row else None
 
 
 def schedule_due(conn: sqlite3.Connection, expected: dict, now: float) -> bool:

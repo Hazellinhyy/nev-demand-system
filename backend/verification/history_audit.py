@@ -126,7 +126,7 @@ def audit(
         repeats[hashlib.sha256(compact(r).encode()).digest()] += 1
         shared[hashlib.sha256(compact(r[3:]).encode()).digest()][r[0]] += 1
     common = [v for v in shared.values() if len(v) > 1]
-    facts = dict(
+    facts: dict = dict(
         teacher=sum(target.values()),
         literal=len(names),
         normalized=len(target),
@@ -368,7 +368,7 @@ def audit(
         )
         facts["independent"] = {s: sum(target[n] for n in group) for s, group in hits.items()}
         facts["candidates"] = len(pool)
-        progress("逐行核对" + facts["reference"] + "，生成每个单元格的核验状态")
+        progress(f"逐行核对{facts['reference']}，生成每个单元格的核验状态")
         pairs = sheet("对照源_按教师行序.csv", HEAD, "gb18030")
         grid = sheet("逐字段状态矩阵.csv", HEAD, "gb18030")
         w = sheet(

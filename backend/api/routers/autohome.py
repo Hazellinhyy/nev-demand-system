@@ -1,8 +1,9 @@
 """汽车之家配置查询与教师列格式导出。"""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
+from ...schemas.identifiers import MAX_RECORD_ID, RecordId
 from ...services import spec_service as spec_center
 from ..dependencies import require_admin
 
@@ -27,15 +28,15 @@ def autohome_summary_paged(
 
 
 @router.get("/pages/{idx}")
-def show(idx: int, user=ADMIN):
+def show(idx: RecordId, user=ADMIN):
     return spec_center.page_detail(idx)
 
 
 @router.get("/export")
 def export(
     scope: str = "validated",
-    idx: int = 0,
-    page_id: int = 0,
+    idx: int = Query(0, ge=0, le=MAX_RECORD_ID),
+    page_id: int = Query(0, ge=0, le=MAX_RECORD_ID),
     user=ADMIN,
 ):
     return Response(

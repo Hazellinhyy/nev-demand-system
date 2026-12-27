@@ -171,7 +171,7 @@ def test_quality_anomaly_details_and_real_model_admission_rules(client, register
             [months[-1], 3, "未分类", 5, "厂商", "1", "3", "未匹配"],
         ]
     )
-    frame = pd.DataFrame(rows, columns=market.SALES_COLUMNS + ["energy_type"])
+    frame = pd.DataFrame.from_records(rows, columns=market.SALES_COLUMNS + ["energy_type"])
     frame["energy_note"] = "内部资料 · 纯电动 2023-01 上市月 #123"
     market.publish_extended(frame, 0, None)
     quality = client.get("/api/data-quality", headers=headers).json()

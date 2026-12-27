@@ -12,7 +12,9 @@ from xml.sax.saxutils import escape
 
 from openpyxl import Workbook
 from openpyxl.chart import LineChart, Reference
+from openpyxl.chart.axis import NumericAxis, Scaling, TextAxis
 from openpyxl.chart.data_source import AxDataSource, NumData, NumVal, StrData, StrRef, StrVal
+from openpyxl.chart.legend import Legend
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from reportlab.lib.colors import HexColor
@@ -292,14 +294,12 @@ def _monthly_chart(ws, labels: list[str], columns: list[list[int | None]]) -> Li
     """引用月度原始单元格，同时给只读预览器保留缓存。缺失段不能补成零。"""
     count = len(labels)
     chart = LineChart()
-    chart.width, chart.height = 20.5, 10
+    chart.width, chart.height = 20, 10
     chart.title = "历史走势与预测"
-    chart.legend.position = "b"
-    chart.y_axis.title = "销量（辆）"
-    chart.y_axis.scaling.min = 0
-    chart.y_axis.numFmt = "#,##0"
-    chart.x_axis.tickLblSkip = max(1, math.ceil(count / 7))
-    chart.x_axis.tickMarkSkip = chart.x_axis.tickLblSkip
+    chart.legend = Legend(legendPos="b")
+    chart.y_axis = NumericAxis(title="销量（辆）", scaling=Scaling(min=0), numFmt="#,##0")
+    spacing = max(1, math.ceil(count / 7))
+    chart.x_axis = TextAxis(tickLblSkip=spacing, tickMarkSkip=spacing)
     chart.display_blanks = "gap"
     chart.add_data(
         Reference(ws, min_col=2, max_col=3, min_row=1, max_row=count + 1), titles_from_data=True
@@ -372,7 +372,7 @@ def _height(value: str, chars: int) -> int:
 def excel_bytes(data: dict) -> bytes:
     """可编辑的原生折线图与逐月数据。只导出本次预测涉及的字段。"""
     book = Workbook()
-    report = book.active
+    report = book.worksheets[0]
     report.title = "预测报告"
     monthly = book.create_sheet("月度销量")
     validation = book.create_sheet("验证指标")

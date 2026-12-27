@@ -66,14 +66,16 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
             y, m = month.split("-")
             m = str(int(m)) + "月"
             ranks = groups[month]
-            data = dict(
+            requests: list[list[str | int]] = []
+            page_evidence: list[dict[str, object]] = []
+            data: dict[str, object] = dict(
                 month=month,
                 source=url,
                 started=ow.now(),
                 targets=sorted(ranks),
                 headers=ow.COLUMNS,
-                requests=[],
-                pages=[],
+                requests=requests,
+                pages=page_evidence,
                 chromium=b.version,
             )
 
@@ -84,7 +86,7 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
                 ) as e:
                     fn()
                 code = e.value.status
-                data["requests"].append([ow.now(), page, code])
+                requests.append([ow.now(), page, code])
                 if code != 200:
                     raise RuntimeError("网页 HTTP " + str(code))
                 pg.wait_for_function(
@@ -104,10 +106,13 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
                 ):
                     raise ValueError("年月回退")
 
+            message = ""
             try:
                 if not init:
                     alerts.clear()
                     r = pg.goto(url, wait_until="domcontentloaded", timeout=45000)
+                    if r is None:
+                        raise RuntimeError("榜单页面未收到 HTTP 响应")
                     if pg.url != url or r.status != 200:
                         raise RuntimeError("网页 HTTP " + str(r.status))
                     pg.locator("#goPageNum").wait_for()
@@ -161,7 +166,7 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
                         range((n - 1) * size + 1, min(n * size, total) + 1)
                     ):
                         raise ValueError("分页或排名不符")
-                    data["pages"].append(
+                    page_evidence.append(
                         dict(
                             page=n,
                             observed=ow.now(),
@@ -178,9 +183,10 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
                         todo.add(n + 1)
                 data["state"] = "已读"
             except Exception as exc:
+                message = str(exc)[:300]
                 data.update(
                     state="年份受限" if isinstance(exc, PermissionError) else "未完成",
-                    message=str(exc)[:300],
+                    message=message,
                 )
                 init = False
             data["finished"] = ow.now()
@@ -190,13 +196,13 @@ def capture(out, months=None, redo=False, full=False, section="carall"):
                 month,
                 data["state"],
                 data.get("total"),
-                [p["page"] for p in data["pages"]],
-                data.get("message", ""),
+                [p["page"] for p in page_evidence],
+                message,
                 ow.now(),
                 flush=True,
             )
-            if any(r[2] in (401, 403, 429) for r in data["requests"]) or re.search(
-                "频繁|验证码|登录后|HTTP (401|403|429)", data.get("message", "")
+            if any(r[2] in (401, 403, 429) for r in requests) or re.search(
+                "频繁|验证码|登录后|HTTP (401|403|429)", message
             ):
                 break
         b.close()

@@ -74,15 +74,14 @@ def test_every_checked_sale_and_exclusion():
     assert len(records) == 143
     for frame in (market.RAW_SALES, market.get_extended_sales()):
         obs = {
-            (r.month.strftime("%Y-%m"), r.vehicle, r.maker): (
-                r.sales,
-                r.rank,
-                r.energy_note,
-            )
-            for r in frame[frame.month.dt.year <= 2016].itertuples()
+            (month.strftime("%Y-%m"), vehicle, maker): (sales, rank, note)
+            for month, vehicle, maker, sales, rank, note in frame.loc[
+                frame.month.dt.year <= 2016,
+                ["month", "vehicle", "maker", "sales", "rank", "energy_note"],
+            ].itertuples(index=False, name=None)
         }
         for row in records:
-            key = tuple(row[1:4])
+            key = (row[1], row[2], row[3])
             if row[7] == "剔除":
                 assert key not in obs and row[8:10] == ["", ""]
             else:

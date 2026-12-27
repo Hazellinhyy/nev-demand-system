@@ -42,10 +42,10 @@ def _batch(
     unit: str = "条",
     month: str = "年月",
 ) -> dict:
-    months = {r.get(month) for r in rows}
-    valid = bool(months) and all(months)
+    valid = bool(rows) and all(r.get(month) for r in rows)
     scope = "未记录"
     if valid:
+        months = {str(r[month]) for r in rows}
         scope = (
             min(months)
             if len(months) == 1

@@ -56,7 +56,7 @@ def update_schedule(payload: dict, user: dict) -> Dict[str, Any]:
     with db_conn() as c:
         # 和调度线程、其他管理员串行写入。先取得写锁，再核对权限和表单读取时的版本。
         c.execute("BEGIN IMMEDIATE")
-        user = check_write_access(c, user)
+        operator = check_write_access(c, user)
         before = get_scheduler_config(c)
         if expected is not None and before["schedule_version"] != expected:
             raise HTTPException(409, "其他管理员已修改更新计划，请核对最新设置后再保存。")
@@ -65,8 +65,8 @@ def update_schedule(payload: dict, user: dict) -> Dict[str, Any]:
         current = get_scheduler_config(c)
         mode = current["update_mode"]
         record_audit_log(
-            actor_id=user["id"],
-            actor_username=user["username"],
+            actor_id=operator["id"],
+            actor_username=operator["username"],
             action="update_center.schedule",
             target_type="ev_config",
             target_id="1",
@@ -165,12 +165,13 @@ def run_scheduler_tick(cancel: Event | None = None) -> None:
             # 自动模式的到件任务始终独立执行离线步骤。恰逢到期时先入库，
             # 仍保留已到期的联网计划，下一轮单独记录网络检查结果。
             local = mode == "offline" or arrived
+            schedule = dict(cfg)
             if early or (mode == "auto" and arrived):
-                cfg["inbox_changed"] = True
+                schedule["inbox_changed"] = True
             if cancel is not None and cancel.is_set():
                 return
             job = update_center.start(
-                "offline" if local else "both", "定时任务", schedule=cfg, cancel=cancel
+                "offline" if local else "both", "定时任务", schedule=schedule, cancel=cancel
             )
             if cancel is not None and cancel.is_set():
                 return

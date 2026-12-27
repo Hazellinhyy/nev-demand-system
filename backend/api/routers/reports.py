@@ -4,6 +4,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 
+from ...schemas.identifiers import RecordId
 from ...services.experiment_service import experiment_detail
 from ...services.report_service import (
     build_experiment_excel_response,
@@ -44,19 +45,19 @@ def experiment_report(
 
 
 @router.get("/api/forecast-runs/{run_id}/export.xlsx")
-def export_saved_experiment(run_id: int, user=Depends(current_user)):
+def export_saved_experiment(run_id: RecordId, user=Depends(current_user)):
     return saved_excel_response(
         experiment_detail(run_id, user), include_reproduction=user["role"] in {"admin", "analyst"}
     )
 
 
 @router.get("/api/forecast-runs/{run_id}/report.pdf")
-def saved_forecast_pdf(run_id: int, user=Depends(current_user)):
+def saved_forecast_pdf(run_id: RecordId, user=Depends(current_user)):
     return saved_pdf_response(experiment_detail(run_id, user))
 
 
 @router.get("/api/forecast-runs/{run_id}/report.md")
-def saved_experiment_report(run_id: int, user=Depends(current_user)):
+def saved_experiment_report(run_id: RecordId, user=Depends(current_user)):
     return saved_markdown_response(
         experiment_detail(run_id, user), include_reproduction=user["role"] in {"admin", "analyst"}
     )

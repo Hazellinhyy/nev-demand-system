@@ -102,14 +102,14 @@ def test_validation_reproducible_before_the_holdout_and_requires_a_cohort(client
     complete = get(client, FORECAST, admin, **OPTIONS)
     # 在隔离版本中物理截去所有车型的最后三个月，复算当时实际可见的车群和待预测月份。
     rows = market_service.get_extended_sales()
-    before = rows[rows.month <= complete["history_labels"][-4] + "-01"].copy()
+    before = rows.loc[rows.month <= complete["history_labels"][-4] + "-01"].copy()
     market_service.publish_extended(before, 0, None)
     earlier = get(client, FORECAST, admin, **OPTIONS)
     assert earlier["history_values"] == complete["history_values"][:-3]
     assert earlier["forecast_labels"] == complete["history_labels"][-3:]
     assert earlier["peer_inputs"]["fit"] == complete["peer_inputs"]["validation"]
     # 目标车型的历史足够，但只有一个车系时应明确拒绝，不能复用上一版本的标定。
-    market_service.publish_extended(before[before.vehicle.eq("Model Y")].copy(), 0, None)
+    market_service.publish_extended(before.loc[before.vehicle.eq("Model Y")].copy(), 0, None)
     missing = client.get(FORECAST, headers=admin, params=OPTIONS)
     assert missing.status_code == 409 and "车群" in missing.json()["detail"]
 
@@ -159,7 +159,7 @@ def test_peer_report_public_exports_private_inputs_and_replay(
     text = "".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
     xlsx = client.get(path + "/export.xlsx", headers=viewer)
     book = openpyxl.load_workbook(BytesIO(xlsx.content))
-    assert book["预测报告"]._charts
+    assert len(getattr(book["预测报告"], "_charts", ())) == 1
     monthly = list(book["月度销量"].values)
     assert [r[1] for r in monthly[1:-3]] == pred["history_values"]
     assert [r[:3] for r in monthly[-3:]] == [

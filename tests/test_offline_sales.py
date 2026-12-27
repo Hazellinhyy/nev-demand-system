@@ -214,7 +214,8 @@ def test_replay_recovers_after_publication_interrupt_and_restart(job, monkeypatc
     assert len(market.get_extended_sales()) == 71717
     with db_conn() as conn:
         assert len(snapshots.snapshots_for_task(conn, job)) == 1
-        assert snapshots.snapshot_record(conn, pending)["state"] == "待校验"
+        record = snapshots.snapshot_record(conn, pending)
+        assert record is not None and record["state"] == "待校验"
     version = market.EXTENDED.version_digest
     worker.init_update_db()
     assert offline.publish_pending(job, "测试")[0] == "无变化"

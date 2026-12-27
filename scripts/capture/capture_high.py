@@ -270,6 +270,8 @@ def capture(dest, cache=None):
                     continue
                 resp.raise_for_status()
                 break
+            else:
+                raise RuntimeError(f"{k} 采集重试次数耗尽")
             raw = resp.content
             meta = dict(
                 url=url,

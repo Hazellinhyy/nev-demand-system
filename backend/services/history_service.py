@@ -69,7 +69,8 @@ def history_overview():
     resume_task_id = None
     with db_conn() as conn:
         for task in pending_full_tasks(conn):
-            workspace = task["context"].get("workspace")
+            context = task["context"]
+            workspace = context.get("workspace") if isinstance(context, dict) else None
             if type(workspace) is int and (STORE / "work" / str(workspace)).is_dir():
                 resume_task_id = task["id"]
                 break
@@ -133,9 +134,11 @@ class Pause(Exception):
     pass
 
 
-def run_full(actor, progress, *, task_id=None, context=None):
+def run_full(actor, progress, *, task_id=None, context: dict | None = None):
     """全目录工作区按首个任务编号隔离。同一轮续跑沿用先前逐页文件。"""
     work = STORE / "work"
+    if context is None:
+        context = {}
     if task_id is not None:
         workspace = context.get("workspace")
         if type(workspace) is not int or workspace <= 0:

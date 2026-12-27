@@ -26,7 +26,7 @@ from ..domain.teacher_schema import BASE_DIR, compact, jsonlines
 from ..repositories import spec_repository as specs
 from ..repositories.snapshot_repository import get_active_autohome_specs as active
 from ..repositories.snapshot_repository import latest_sales_rows
-from ..repositories.task_repository import get_task_run_by_id, save_completed
+from ..repositories.task_repository import require_task_run, save_completed
 from . import market_service as market
 
 LIMIT = 8
@@ -164,6 +164,7 @@ def summary(c):
         rows=sum(x["n"] for x in entries),
         sweep_count=len(plan(c, None, None, datetime.now(CST) - timedelta(days=1))),
         issues=sum(x["issue"] for x in entries),
+        flagged_pages=sum(x.get("status") == "异常隔离" for x in entries),
         checked=len(entries),
     )
 
@@ -192,18 +193,18 @@ def plan(c, limit, sid, skip_since=None):
     return [str(x[-1]) for x in sorted(pool)[:limit]]
 
 
-def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False, *, task_id=None):
+def run(actor, progress, sid=None, limit: int | None = LIMIT, catalog_only=False, *, task_id=None):
     sweep = limit is None
     completed = []
     with db_conn() as c:
         last = specs.last_sync(c)
         if task_id is not None and not catalog_only:
-            task = get_task_run_by_id(c, task_id)
-            if task["targets"] is None:
+            task = require_task_run(c, task_id)
+            if task.targets is None:
                 raise ValueError("采集目标记录缺失，请重新指定参数")
-            completed = task["completed"]
+            completed = task.completed
             done = set(completed)
-            targets = [t for t in task["targets"] if t not in done]
+            targets = [t for t in task.targets if t not in done]
             if not targets and completed:
                 return "无变化", "本批目标已全部完成"
         else:
@@ -237,7 +238,7 @@ def run(actor, progress, sid=None, limit=LIMIT, catalog_only=False, *, task_id=N
         partial = isolated = 0
         review_targets = []
         last_error = ""
-        consecutive = 0
+        consecutive = i = 0
         for i, target in enumerate(targets, 1):
             if sweep:
                 if STOP_SWEEP.is_set():

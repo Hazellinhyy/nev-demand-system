@@ -13,9 +13,16 @@ def extract_last_contiguous_series(vehicle_df: pd.DataFrame) -> pd.Series:
     return full.iloc[gaps[-1] + 1 if gaps.size else 0 :].astype(float)
 
 
+def last_observation(series: pd.Series) -> pd.Timestamp:
+    last = series.index.max()
+    if not isinstance(last, pd.Timestamp) or pd.isna(last):
+        raise ValueError("历史销量缺少有效观测月份")
+    return last
+
+
 def compute_time_scope(series: pd.Series, cutoff: pd.Timestamp) -> dict:
     """计算车型序列相对当前激活版本截止月的时间边界与外推可行性。"""
-    last = series.index.max()
+    last = last_observation(series)
     stale = last < cutoff
     current = pd.Timestamp.now(tz="Asia/Shanghai").strftime("%Y-%m")
     start = (last + pd.offsets.MonthBegin(1)).strftime("%Y-%m")

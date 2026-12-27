@@ -5,7 +5,9 @@ import io
 import json
 import re
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from functools import lru_cache
+from typing import TypedDict
 
 from ..collection.autohome import verify
 from ..collection.oweidata import digest
@@ -49,7 +51,18 @@ def originals():
     return dict(index)
 
 
-def project(page):
+class ProjectedSpec(TypedDict):
+    series_id: str
+    spec_id: str
+    source: str
+    at: str
+    fields: dict[str, str]
+    extra: dict[str, str]
+    kind: str
+    fingerprint: str
+
+
+def project(page) -> Iterator[ProjectedSpec]:
     verify(page)
     rows = page["values"]
     specs = page["specs"]
@@ -79,7 +92,7 @@ def project(page):
         for i, why in consistency(clean):
             fields.pop(HEAD[i], None)
             extra[HEAD[i] + "（未采用）"] = why
-        out = dict(
+        out = ProjectedSpec(
             series_id=page["series_id"],
             spec_id=spec_id,
             source=page["url"],
@@ -130,7 +143,8 @@ def classify(rec):
 
 
 def compare_row(rec):
-    status, line, old = classify(rec)
+    status, line, previous = classify(rec)
+    old = previous or {}
     f = rec["fields"]
 
     def state(k):

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Query
 
 from ...schemas.auth import (
     AdminUsersResponse,
@@ -13,6 +13,7 @@ from ...schemas.auth import (
     UpdateUser,
     UserSummary,
 )
+from ...schemas.identifiers import RecordId
 from ...services.auth_service import (
     create_managed_user,
     get_admin_users_list,
@@ -47,7 +48,7 @@ def create_user(payload: CreateUser, user=Depends(require_admin)):
 
 @router.patch("/api/admin/users/{user_id}", response_model=UserSummary)
 def update_user(
-    user_id: Annotated[int, Path(le=2**63 - 1, ge=1)],
+    user_id: RecordId,
     payload: UpdateUser,
     user=Depends(require_admin),
 ):
@@ -59,7 +60,7 @@ def admin_audit_logs(
     limit: int = Query(100, ge=1, le=500),
     actor: str = "",
     target: str = "",
-    target_id: int | None = Query(None, ge=1),
+    target_id: RecordId | None = None,
     action: str = "",
     result: str = "",
     start: datetime | None = None,

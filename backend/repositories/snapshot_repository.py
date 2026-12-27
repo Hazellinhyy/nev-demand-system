@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Tuple
+
+from ..core.database import inserted_id
 
 
 def get_snapshot_body(conn: sqlite3.Connection, idx: Optional[int]) -> Optional[Dict[str, object]]:
@@ -45,7 +47,7 @@ def list_pending_snapshots(
 
 
 def list_snapshot_records(
-    conn: sqlite3.Connection, stats_fn: Callable[[Dict[str, object], str], Dict[str, object]]
+    conn: sqlite3.Connection, stats_fn: Callable[[Dict[str, object], str], Mapping[str, object]]
 ) -> List[Dict[str, object]]:
     items: List[Dict[str, object]] = []
     complete_months: set[str] = set()
@@ -87,7 +89,7 @@ def save_snapshot(
             task_id,
         ),
     )
-    return cursor.lastrowid
+    return inserted_id(cursor)
 
 
 def set_verification_pair(

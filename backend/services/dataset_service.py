@@ -142,7 +142,7 @@ def get_datasets_list(user: dict) -> Dict[str, object]:
     items = list_datasets_rows()
     for item in items:
         item["version"] = f"archive-v{item['id']}"
-        item["usage_scope"] = _usage_scope(item["source_type"])
+        item["usage_scope"] = _usage_scope(str(item["source_type"]))
     if user["role"] != "admin":
         items = [x for x in items if x["uploaded_by"] == user["id"] or x["status"] == "已审核通过"]
     return {
@@ -379,6 +379,7 @@ def review_dataset_item(dataset_id: int, payload: dict, user: dict) -> Dict[str,
     expected = payload.get("expected_reviewed_at")
     if "expected_reviewed_at" in payload and expected is None:
         expected = ""
+    detail = None
     if decision == "approve":
         # 解析放在写锁外。入锁后再次核对权限、审核时间及文件，防止检查期间被替换。
         detail = get_dataset_detail(dataset_id, user)
@@ -386,7 +387,7 @@ def review_dataset_item(dataset_id: int, payload: dict, user: dict) -> Dict[str,
             raise HTTPException(409, detail["quality_report"]["switch_approval_status"])
     with db_conn() as conn:
         row = _for_update(conn, dataset_id, user, expected)
-        if decision == "approve":
+        if detail is not None:
             if (row["sha256"], row["source_type"]) != (detail["sha256"], detail["source_type"]):
                 raise HTTPException(409, "档案登记信息已变更，请刷新后重试。")
             _check_archive(row)

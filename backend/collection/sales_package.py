@@ -5,7 +5,8 @@ import json
 import math
 import os
 import stat
-from contextlib import contextmanager
+from collections.abc import Callable
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
@@ -145,6 +146,16 @@ def read_package(path: Path) -> bytes:
     return data
 
 
+def list_packages(directory: Path, *, external: bool = False) -> list[Path]:
+    # 同进程的本机收件和扫描共用短锁。外部介质只读，等待设备时不能阻塞本机。
+    with nullcontext() if external else _STAGE_LOCK:
+        return sorted(
+            path
+            for path in directory.iterdir()
+            if path.name.endswith(PACKAGE_SUFFIX) and not path.is_symlink() and path.is_file()
+        )
+
+
 def receive_package(directory: Path, data: bytes) -> dict:
     """投递端与管理员上传使用相同协议。先完整校验，在目标目录写入临时文件后原子改名。"""
     with pending_delivery(directory, data) as result:
@@ -152,8 +163,8 @@ def receive_package(directory: Path, data: bytes) -> dict:
 
 
 @contextmanager
-def pending_delivery(directory: Path, data: bytes):
-    """暂存并校验月包。调用方正常退出后才让调度器看见新文件。"""
+def pending_delivery(directory: Path, data: bytes, *, commit: Callable[[], None] | None = None):
+    """改名后在同一把锁内提交审计。提交失败则只撤回本次新增的月包。"""
     snap = unpack_snapshot(data)
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("请先接入可信的月包目录，不支持符号链接")
@@ -172,6 +183,8 @@ def pending_delivery(directory: Path, data: bytes):
             if read_package(target) != data:
                 raise ValueError("同名离线包内容不一致，已保留原文件")
             yield result
+            if commit is not None:
+                commit()
         else:
             file = NamedTemporaryFile(dir=directory, suffix=".part", delete=False)
             temp = Path(file.name)
@@ -181,6 +194,14 @@ def pending_delivery(directory: Path, data: bytes):
                     file.flush()
                     os.fsync(file.fileno())
                 yield result
+                staged = temp.stat()
                 temp.replace(target)
+                if commit is not None:
+                    try:
+                        commit()
+                    except BaseException:
+                        if target.exists() and os.path.samestat(staged, target.lstat()):
+                            target.unlink(missing_ok=True)
+                        raise
             finally:
                 temp.unlink(missing_ok=True)

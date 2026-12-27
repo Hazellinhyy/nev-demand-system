@@ -13,6 +13,7 @@ import tarfile
 import zipfile
 import zlib
 from functools import lru_cache
+from typing import TypedDict
 
 import zstandard
 
@@ -33,6 +34,42 @@ VAULT_SOURCE = "https://github.com/swoiow/autohome/tree/" + VAULT_REF + "/vaults
 YEAR_RE = re.compile(r"(?:19|20)\d{2}款")
 
 
+class _MonthDetails(TypedDict):
+    month: str
+    declared: int
+    sha256: str
+    read: int
+    empty: int
+    shape_error: int
+    raw_columns: int
+    accepted: int
+    wrong_series: int
+    no_name: int
+    no_spec: int
+    unique_names: int
+    teacher_rows: int
+
+
+def _csv_members(data: bytes):
+    with tarfile.open(mode="r:", fileobj=io.BytesIO(data)) as archive:
+        while True:
+            try:
+                item = archive.next()
+            except tarfile.ReadError:
+                # 部分旧月包的尾部不完整，保留此前已完整读取的 CSV。
+                break
+            if item is None:
+                break
+            if not item.isfile() or not item.name.endswith(".csv"):
+                continue
+            if item.offset_data + item.size > len(data):
+                continue
+            member = archive.extractfile(item)
+            if member is not None:
+                with member:
+                    yield item.name.removeprefix("./"), member.read()
+
+
 def monthfiles(f, member):
     month = member.split("/")[2]
     manifest = json.loads(f.read(member.replace("data.vault", "manifest.json")))
@@ -42,12 +79,7 @@ def monthfiles(f, member):
     data = zlib.decompress(base64.b85decode(raw))
     with zstandard.ZstdDecompressor().stream_reader(data) as stream:
         data = stream.read()
-    t = tarfile.open(mode="r:", fileobj=io.BytesIO(data))
-    try:
-        files = t.getmembers()
-    except tarfile.ReadError:
-        files = t.members
-    details = {
+    details: _MonthDetails = {
         "month": month,
         "declared": manifest["file_stats"]["csv_count"],
         "sha256": hashlib.sha256(raw).hexdigest(),
@@ -59,14 +91,12 @@ def monthfiles(f, member):
         "wrong_series": 0,
         "no_name": 0,
         "no_spec": 0,
+        "unique_names": 0,
+        "teacher_rows": 0,
     }
 
     def records():
-        for x in files:
-            if not x.isfile() or not x.name.endswith(".csv") or x.offset_data + x.size > len(data):
-                continue
-            raw = t.extractfile(x).read()
-            path = x.name.removeprefix("./")
+        for path, raw in _csv_members(data):
             lines = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline="")))
             details["read"] += 1
             if not lines or len(lines[0]) < 2:

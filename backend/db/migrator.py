@@ -10,7 +10,7 @@ import tempfile
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, TypedDict, Union
 
 from ..core.config import BACKUP_DIR, RESEARCH_DIR, UPDATES_DIR, get_db_file, get_upload_dir
 from ..core.database import db_conn
@@ -80,10 +80,10 @@ def run_migrations(
     conn_or_path: Optional[Union[sqlite3.Connection, Path]] = None,
 ) -> List[str]:
     """按序幂等执行 backend/db/migrations/*.sql，每个版本在独立事务中提交，失败自动回滚。"""
-    own_conn = not isinstance(conn_or_path, sqlite3.Connection)
-    conn = (
-        db_conn(conn_or_path) if own_conn else conn_or_path  # type: ignore[assignment]
-    )
+    if isinstance(conn_or_path, sqlite3.Connection):
+        conn, own_conn = conn_or_path, False
+    else:
+        conn, own_conn = db_conn(conn_or_path), True
     applied_now: List[str] = []
     try:
         conn.execute("PRAGMA busy_timeout = 5000")
@@ -142,10 +142,10 @@ def collect_table_counts(
     conn_or_path: Optional[Union[sqlite3.Connection, Path]] = None,
 ) -> Dict[str, int]:
     """统计数据库内各业务表的真实记录数，用于迁移前后与备份恢复核验。"""
-    own_conn = not isinstance(conn_or_path, sqlite3.Connection)
-    conn = (
-        db_conn(conn_or_path) if own_conn else conn_or_path  # type: ignore[assignment]
-    )
+    if isinstance(conn_or_path, sqlite3.Connection):
+        conn, own_conn = conn_or_path, False
+    else:
+        conn, own_conn = db_conn(conn_or_path), True
     try:
         # 包含后续新增的研究档案和实验表，表名来自 SQLite 元数据。
         counts = {}
@@ -372,6 +372,32 @@ def _check_separate(paths: list[Path]) -> None:
         checked.append(resolved)
 
 
+class BackupManifest(TypedDict):
+    format_version: int
+    created_at: str
+    label: str
+    bundle_dir: str
+    source_db: str
+    db_file: str
+    db_sha256: str
+    db_size_bytes: int
+    table_counts: dict[str, int]
+    task_links: dict[str, int]
+    uploads: list[dict]
+    updates: list[dict]
+    research: list[dict]
+
+
+class RestoreResult(TypedDict):
+    restored: bool
+    target_db: str
+    db_sha256: str
+    table_counts: dict[str, int]
+    restored_uploads: int
+    restored_updates: int
+    restored_research: int
+
+
 def create_backup_bundle(
     db_path: Optional[Path] = None,
     upload_dir: Optional[Path] = None,
@@ -379,7 +405,7 @@ def create_backup_bundle(
     label: str = "manual",
     updates_dir: Optional[Path] = None,
     research_dir: Optional[Path] = None,
-) -> Dict[str, object]:
+) -> BackupManifest:
     """SQLite 一致性快照和递归附件清单。验证成功才发布整个目录。"""
     db = Path(db_path or get_db_file())
     if not db.is_file() or not db.stat().st_size:
@@ -403,7 +429,7 @@ def create_backup_bundle(
                 source.backup(target)
                 counts = collect_table_counts(target)
                 links = _task_links(target)
-        manifest = {
+        manifest: BackupManifest = {
             "format_version": 2,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "label": safe_label,
@@ -414,9 +440,11 @@ def create_backup_bundle(
             "db_size_bytes": snapshot.stat().st_size,
             "table_counts": counts,
             "task_links": links,
+            "uploads": _inventory(folders["uploads"], "name"),
+            "updates": _inventory(folders["updates"], "rel_path"),
+            "research": _inventory(folders["research"], "rel_path"),
         }
         for kind, folder in folders.items():
-            manifest[kind] = _inventory(folder, "name" if kind == "uploads" else "rel_path")
             if folder.exists():
                 shutil.copytree(folder, temporary / kind, symlinks=True)
         info = temporary / "manifest.json"
@@ -436,7 +464,7 @@ def restore_backup_bundle(
     target_upload_dir: Optional[Path] = None,
     target_updates_dir: Optional[Path] = None,
     target_research_dir: Optional[Path] = None,
-) -> Dict[str, object]:
+) -> RestoreResult:
     """停服恢复。先校验全部文件和各目标盘的暂存副本，最后切换库，异常逆序回滚。"""
     bundle = Path(bundle_dir)
     manifest = verify_backup_bundle(bundle)

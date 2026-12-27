@@ -7,6 +7,13 @@ from typing import Optional
 from .config import get_db_file
 
 
+def inserted_id(cursor: sqlite3.Cursor) -> int:
+    """读取单行 INSERT 的主键，异常时由调用方的写事务回滚。"""
+    if cursor.rowcount != 1 or cursor.lastrowid is None:
+        raise sqlite3.IntegrityError("未能写入并取得唯一记录编号")
+    return cursor.lastrowid
+
+
 def is_database_busy(exc: Exception) -> bool:
     """只识别写锁争用，不把文件、权限或其他 I/O 故障当作可重试错误。"""
     if not isinstance(exc, sqlite3.OperationalError):

@@ -8,6 +8,7 @@ import re
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import TypedDict
 from urllib.parse import urlsplit
 
 SITE = "https://www.oweidata.com/carall"
@@ -17,6 +18,44 @@ COLUMNS = ["排名", "车型名称", "销售量(辆)", "厂商", "售价(万元)
 EMPTY_NOTICE = "暂无符合条件的记录"
 CAPTURE_FORMAT = "visible-cells-v1"
 CST = timezone(timedelta(hours=8))
+
+
+class PageEvidence(TypedDict):
+    page: int
+    start: int
+    end: int
+    at: str
+    sha256: str
+    cells: list[list[str]]
+    cells_sha256: str
+
+
+class _CaptureDetails(TypedDict, total=False):
+    http: int | None
+    chromium: str
+    page_size: int
+    page_count: int
+    finished: str
+    sha256: str
+    retries: list[dict]
+    capture_format: str
+    columns: list[str]
+    empty_notice: dict[str, str]
+
+
+class SalesCapture(_CaptureDetails):
+    month: str
+    source: str
+    started: str
+    expected: int | None
+    total: int | None
+    pages: list[PageEvidence]
+    requests: list[dict[str, int | str]]
+    rows: list[list[str | int | None]]
+    complete: bool
+    unpublished: bool
+    step: str
+    error: str | None
 
 
 def now():
@@ -30,7 +69,7 @@ def digest(value):
 
 
 def launch(p):
-    options = {"headless": True}
+    options: dict[str, bool | dict[str, str]] = {"headless": True}
     proxy = os.getenv("HTTPS_PROXY") or os.getenv("https_proxy")
     if proxy:
         options["proxy"] = {"server": proxy}
@@ -269,10 +308,10 @@ def read_month(page, out, report, pause=1.5):
     out.update(complete=True, step="完成", sha256=digest(out["rows"]))
 
 
-def _collect_once(month, report=lambda out: None):
+def empty_capture(month: str) -> SalesCapture:
     if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", month):
         raise ValueError("月份格式应为 YYYY-MM")
-    out = dict(
+    return SalesCapture(
         month=month,
         source=SITE,
         started=now(),
@@ -286,6 +325,10 @@ def _collect_once(month, report=lambda out: None):
         step="打开网页",
         error=None,
     )
+
+
+def _collect_once(month, report=lambda out: None) -> SalesCapture:
+    out = empty_capture(month)
     try:
         from playwright.sync_api import sync_playwright
 
@@ -322,27 +365,26 @@ def collect(month, report=lambda out: None):
     from .retry import transient
 
     failures = []
-    for attempt in range(2):
 
-        def publish(x):
-            x.update(retries=list(failures))
-            report(x)
+    def publish(x):
+        x.update(retries=list(failures))
+        report(x)
 
-        out = _collect_once(month, publish)
-        if not out.get("error") or attempt or not transient(out["error"], out.get("http")):
-            return out
-        if any(r["status"] in (401, 403, 429) for r in out["requests"]):
-            return out
-        failures.append(
-            dict(
-                error=out["error"],
-                step=out["step"],
-                time=now(),
-                pages=len(out["pages"]),
-            )
+    out = _collect_once(month, publish)
+    if not out["error"] or not transient(out["error"], out.get("http")):
+        return out
+    if any(r["status"] in (401, 403, 429) for r in out["requests"]):
+        return out
+    failures.append(
+        dict(
+            error=out["error"],
+            step=out["step"],
+            time=now(),
+            pages=len(out["pages"]),
         )
-        time.sleep(3)
-    return out
+    )
+    time.sleep(3)
+    return _collect_once(month, publish)
 
 
 def save_json(path, value):

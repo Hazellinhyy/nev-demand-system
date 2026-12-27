@@ -7,6 +7,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
+import pandas as pd
+
 from backend.core.database import db_conn
 from backend.core.version_context import ACTIVE
 from scripts.paths import RECHECKS
@@ -42,41 +44,59 @@ def experiment(out):
             cutoff = d.month.max()
             current = d[d.month.eq(cutoff)]
             cols = ["vehicle", "maker", "month"]
-            multi = d[d.duplicated(cols, keep=False)]
+            multi = d.loc[d.duplicated(cols, keep=False)]
             if stage in ("清洗基线", "自动更新版"):
+                baseline_end = m.get_raw_sales().month.max()
                 for key, part in multi.groupby(cols):
-                    if stage == "自动更新版" and key[2] <= m.get_raw_sales().month.max():
+                    if not isinstance(key, tuple) or len(key) != len(cols):
+                        raise ValueError("多排名核验必须按车型、厂商和月份分组")
+                    vehicle, maker, month = key
+                    if not isinstance(month, pd.Timestamp):
+                        raise ValueError("销量核验月份无效")
+                    if stage == "自动更新版" and month <= baseline_end:
                         continue
                     multirank.append(
                         [
                             stage,
-                            key[0],
-                            key[1],
-                            key[2].strftime("%Y-%m"),
+                            vehicle,
+                            maker,
+                            month.strftime("%Y-%m"),
                             " / ".join(str(int(x)) for x in part["rank"]),
                             " / ".join(str(int(x)) for x in part.sales),
                             int(part.sales.sum()),
                             "按排名原样留存，合计可能重复计量",
                         ]
                     )
-                for r in d[d.vehicle.isin(examples)].sort_values(cols).itertuples():
+                fields = [
+                    "month",
+                    "rank",
+                    "vehicle",
+                    "maker",
+                    "sales",
+                    "energy_type",
+                    "energy_note",
+                ]
+                sample: pd.DataFrame = d.loc[d["vehicle"].isin(examples), fields]
+                for month, rank, vehicle, maker, sales, energy, note in sample.sort_values(
+                    by=cols
+                ).itertuples(index=False, name=None):
                     detail.append(
                         [
                             stage,
-                            r.month.strftime("%Y-%m"),
-                            int(r.rank),
-                            r.vehicle,
-                            r.maker,
-                            int(r.sales),
-                            r.energy_type,
-                            r.energy_note,
+                            month.strftime("%Y-%m"),
+                            int(rank),
+                            vehicle,
+                            maker,
+                            int(sales),
+                            energy,
+                            note,
                         ]
                     )
             stats = Counter()
             series = {}
             for v, part in e.groupby("vehicle"):
                 series_v = part.groupby("month").sales.sum().sort_index()
-                idx = series_v.index.to_period("M").asi8
+                idx = pd.DatetimeIndex(series_v.index).to_period("M").to_numpy(dtype="int64")
                 size = 1
                 while size < len(idx) and idx[-size] - idx[-size - 1] == 1:
                     size += 1
@@ -105,7 +125,7 @@ def experiment(out):
         finally:
             ACTIVE.reset(token)
 
-    results = {"清洗基线": check("清洗基线", "baseline")}
+    results: dict[str, object] = {"清洗基线": check("清洗基线", "baseline")}
     with db_conn() as c:
         stats = sc.summary(c)
         assert not c.execute("select 1 from ev_snapshots where state='待审核'").fetchone()

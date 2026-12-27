@@ -81,13 +81,14 @@ def supplementary():
         ids = defaultdict(set)
         for r in csv.DictReader(stream):
             ids[r["配置编号"]].add((r["车系编号"], r["车型"]))
+    fields = ["车型", "厂商", "能源类型", "上市时间"]
     params = pd.read_csv(
         BASE_DIR / "实采参数_教师列.csv",
         encoding="gb18030",
         dtype=str,
         keep_default_na=False,
-        usecols=["车型", "厂商", "能源类型", "上市时间"],
-    )
+        usecols=lambda column: column in fields,
+    )[fields]
     extra = defaultdict(dict)
     locations = {}
     with (BASE_DIR / "实采来源索引.csv").open(encoding="utf-8-sig", newline="") as stream:

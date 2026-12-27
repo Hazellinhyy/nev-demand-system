@@ -19,13 +19,19 @@ def build(out):
         data = []
         for sheet in w.worksheets[1:]:
             r = read_sheet(sheet)
+            sales = 0
+            for index, row in enumerate(r, 2):
+                count = row[3]
+                if type(count) is not int or count < 0:
+                    raise ValueError(f"{sheet.title} 第 {index} 行销量不是非负整数")
+                sales += count
             data.append(
                 [
                     sheet.title,
                     len(r),
                     len(grp[sheet.title]),
                     int(r == grp[sheet.title]),
-                    sum(int(x[3]) for x in r),
+                    sales,
                     sum(not x[2] for x in r),
                     sum(not x[6] for x in r),
                     len(r) - len(set((x[2], x[4]) for x in r)),

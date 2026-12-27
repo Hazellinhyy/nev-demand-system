@@ -114,7 +114,7 @@ def test_snapshot_is_bound_to_execution_and_replay_ignores_current_version(accou
     book = load_workbook(BytesIO(client.get(url + "/export.xlsx", headers=shifted).content))
     assert book["回测明细"]["E2"].value == 2.75
     assert book["样本外推"]["D2"].value == 2.75
-    raw = "".join(r[1] for r in list(book["完整快照"].values)[1:])
+    raw = "".join(str(r[1]) for r in list(book["完整快照"].values)[1:])
     assert json.loads(raw) == record["result"]
     second = client.post(url + "/rerun", headers=shifted).json()["id"]
     child = client.get(f"{runs}/{second}", headers=shifted).json()
@@ -297,7 +297,7 @@ def test_research_snapshot_keeps_nested_inputs_and_separate_tables(accounts, kin
     assert not saved["summary_only"] and len(saved["config"]["input_digest"]) == 64
     book = load_workbook(BytesIO(client.get(url + "/export.xlsx", headers=h).content))
     assert {"月度序列", "模型评分", "逐项明细"} <= set(book.sheetnames)
-    raw = "".join(r[1] for r in list(book["完整快照"].values)[1:])
+    raw = "".join(str(r[1]) for r in list(book["完整快照"].values)[1:])
     assert json.loads(raw)["research"] == result
     assert "2026-10" in client.get(url + "/report.md", headers=h).content.decode("utf-8-sig")
     client.patch(

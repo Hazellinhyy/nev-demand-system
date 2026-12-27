@@ -33,11 +33,11 @@ def capture(month: str, folder: Path) -> dict:
         print(month, snapshot["step"], len(snapshot["rows"]), flush=True)
 
     snap = collect(month, progress)
-    result = verify_snapshot(snap, month)
+    result = verify_snapshot(dict(snap), month)
     if result["status"] == "verified":
         (folder / f"{month}.csv").write_bytes(csv_data([FIELDS, *snap["rows"]]))
         if month >= "2026-06":
-            (folder / f"{month}{PACKAGE_SUFFIX}").write_bytes(pack_snapshot(snap))
+            (folder / f"{month}{PACKAGE_SUFFIX}").write_bytes(pack_snapshot(dict(snap)))
     elif snap.get("error"):
         result["message"] = snap["error"]
     save_json(folder / "summary.json", result)
@@ -62,11 +62,14 @@ def main(argv=None):
         parser.error("仅支持在 2026-06 起的 --live 或 --pack 任务中投递")
     if args.deliver_to and (not args.deliver_to.is_dir() or args.deliver_to.is_symlink()):
         parser.error("请先接入可信的月包目录，不支持符号链接")
+    data = None
     try:
         if args.live:
             folder = args.output or RECHECKS / datetime.now(CST).strftime("sales-%Y%m%d-%H%M%S")
             result = capture(args.month, folder)
             print(folder)
+            if args.deliver_to and result["status"] == "verified":
+                data = read_package(folder / f"{args.month}{PACKAGE_SUFFIX}")
         elif args.pack:
             if (not args.output and not args.deliver_to) or (
                 args.output and not args.output.name.endswith(PACKAGE_SUFFIX)
@@ -90,9 +93,7 @@ def main(argv=None):
                 else read_snapshot(args.replay)
             )
             result = verify_snapshot(snap, args.month)
-        if args.deliver_to and result["status"] == "verified":
-            if args.live:
-                data = read_package(folder / f"{args.month}{PACKAGE_SUFFIX}")
+        if args.deliver_to and data is not None and result["status"] == "verified":
             receipt = receive_package(args.deliver_to, data)
             print("已投递" if receipt["created"] else "已存在", args.deliver_to / receipt["name"])
     except (OSError, ValueError) as exc:

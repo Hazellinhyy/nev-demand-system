@@ -15,8 +15,14 @@ from pydantic import ValidationError
 from ..core.database import db_conn
 from ..domain import forecasting
 from ..domain.forecasting import ALGORITHM_NAMES
-from ..domain.forecasting.algorithms import checked_forecast
+from ..domain.forecasting.algorithms import (
+    SARIMA_INITIALIZATION,
+    SARIMA_SEASONAL_START,
+    checked_forecast,
+    effective_model,
+)
 from ..domain.forecasting.registry import compare_parameters
+from ..domain.forecasting.validation import last_observation
 from ..domain.research import battery_analysis, rolling_analysis
 from ..repositories.experiment_repository import (
     get_experiment_run_by_id,
@@ -31,7 +37,7 @@ from ..schemas.forecast import ForecastResponse, SingleReportRequest
 from ..verification.audit import BASEHASH
 from .algorithm_catalog import library_versions
 from .auth_service import check_write_access
-from .forecast_service import capture_history, estimate, get_forecast
+from .forecast_service import capture_history, estimate, get_forecast, model_note
 from .market_service import current_snapshot, month_text
 from .peer_forecast import explanation as peer_explanation
 
@@ -78,7 +84,7 @@ def _capture_inputs(
     test_size = min(12, max(3, size // 5))
     history = month_text(pd.Series(series.index))
     future = pd.date_range(
-        series.index.max() + pd.offsets.MonthBegin(1), periods=horizon, freq="MS"
+        last_observation(series) + pd.offsets.MonthBegin(1), periods=horizon, freq="MS"
     )
     inputs = {
         **snapshot.metadata(),
@@ -137,6 +143,13 @@ def _evaluate(inputs: dict, names=None) -> dict:
                     inputs["horizon"],
                 )
             )
+            note = None
+            if name == "SARIMA" and len(train) < SARIMA_SEASONAL_START and not issues:
+                note = SARIMA_INITIALIZATION
+            elif effective_model(train, name) != name:
+                note = f"留出验证使用{effective_model(train, name)}。"
+            if not inputs["stale"] and effective_model(values, name) != name:
+                note = (note or "") + f"最终拟合使用{effective_model(values, name)}。"
             results.append(
                 {
                     "algorithm": name,
@@ -146,6 +159,7 @@ def _evaluate(inputs: dict, names=None) -> dict:
                     "validation_forecast": [int(round(x)) for x in pred],
                     "validation_forecast_raw": [float(x) for x in pred],
                     "status": "拟合未收敛，仅展示" if issues else "成功",
+                    "reason": note,
                 }
             )
         except Exception as exc:
@@ -266,11 +280,6 @@ def _store_single(user: dict, forecast: dict, parent_id: int | None = None) -> d
     data.update(
         created_at=datetime.now(timezone.utc).isoformat(),
         source_note=f"{basis}。用车系榜单销量近似衡量需求，不代表全国总量。",
-        selection_note=(
-            f"按所选算法 {data['algorithm']} 重新拟合全部连续月份。"
-            if data["algorithm"]
-            else "按可用样本长度与收敛状态自动选择，留出验证和最终拟合分别选模。"
-        ),
         conclusion=f"末三个月月均实绩 {recent:,.0f} 辆。数据截止后 {horizon} 个月预计合计 {sum(predicted):,} 辆，月均 {average:,.0f} 辆。预测值仅供情景参考。",
     )
     inputs = {"labels": labels, "sales": actual, "observations": data["observations"]}
@@ -279,6 +288,10 @@ def _store_single(user: dict, forecast: dict, parent_id: int | None = None) -> d
         inputs["peer_inputs"] = data["peer_inputs"]
         preset = data["peer_inputs"]["parameters"]
         data["selection_note"] = peer_explanation(data["peer_inputs"])
+    else:
+        data["selection_note"] = model_note(
+            data["algorithm"], data["model"], len(actual), data["metrics"]
+        )
     config = {
         "snapshot_schema": 1,
         "kind": "single",
@@ -615,7 +628,7 @@ def set_experiment_run_publish_state(run_id: int, payload: dict, user: dict) -> 
     status = "published" if published else "private"
     with db_conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        user = check_write_access(conn, user)
+        actor = check_write_access(conn, user)
         row = get_experiment_run_by_id(run_id, conn)
         if not row:
             raise HTTPException(404, "实验记录不存在")
@@ -623,8 +636,8 @@ def set_experiment_run_publish_state(run_id: int, payload: dict, user: dict) -> 
             raise HTTPException(409, "实验快照校验失败，不可发布")
         update_experiment_run_status(run_id, status, conn)
         record_audit_log(
-            actor_id=user["id"],
-            actor_username=user["username"],
+            actor_id=actor["id"],
+            actor_username=actor["username"],
             action="experiment.publish" if published else "experiment.unpublish",
             target_type="forecast_run",
             target_id=str(run_id),

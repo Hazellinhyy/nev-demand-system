@@ -46,7 +46,7 @@ def test_filters_change_every_metric(client):
     assert result["kpis"] == {
         "total_sales": int(frame.sales.sum()),
         "latest_month": "2025-12",
-        "latest_sales": int(frame[frame.month.eq("2025-12-01")].sales.sum()),
+        "latest_sales": int(frame.loc[frame.month.eq("2025-12-01")].sales.sum()),
         "vehicle_count": int(frame.vehicle.nunique()),
         "maker_count": 1,
         "mom": result["kpis"]["mom"],
@@ -225,7 +225,7 @@ def test_export_follows_search_sort_and_all_pages(client):
 def test_vehicle_candidates_follow_market_scope_and_preserve_identity(client):
     frame = market_service.filtered_sales("新能源汽车")
     ambiguous, _ = market_service.vehicle_identity(frame)
-    sample = frame[frame.vehicle.isin(ambiguous)].iloc[-1]
+    sample = frame.loc[frame.vehicle.isin(ambiguous)].iloc[-1]
     month = sample.month.strftime("%Y-%m")
     params = {**NEV, "start": month, "end": month, "maker": sample.maker}
     found = client.get("/api/vehicles", params={**params, "q": sample.vehicle}).json()["items"]
@@ -253,7 +253,7 @@ def test_vehicle_candidates_follow_market_scope_and_preserve_identity(client):
 
 def test_unordered_months_and_snapshot_consistency_during_publication(client, monkeypatch):
     frame = market_service.filtered_sales("纯电动")
-    series = frame[frame.vehicle.eq("Model Y")].iloc[::-1]
+    series = frame.loc[frame.vehicle.eq("Model Y")].iloc[::-1]
     market_service.publish_extended(series, 0, None)
     build_meta = market_analysis._meta
 

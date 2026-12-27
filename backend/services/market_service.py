@@ -17,6 +17,7 @@ from ..domain.energy import KNOWN_ENERGY as KNOWN_ENERGY
 from ..domain.energy import NEV_TYPES, label
 from ..domain.energy import series_key as clean_name
 from ..domain.history_clean import baseline_import
+from ..domain.market_metrics import energy_totals, monthly_sales
 from ..domain.may_reconcile import OLD_NAMES
 from ..domain.sales_quality import (
     SALES_COLUMNS,
@@ -43,15 +44,15 @@ def specs_origin() -> str:
     return "导入的配置资料"
 
 
-def vehicle_code(value: object) -> str:
+def vehicle_code(value: str | int | float | None) -> str:
     """同一表可能同时出现 Excel 数值编号、字符串编号和网页空编号。"""
-    raw = "" if pd.isna(value) else str(value).strip()
+    raw = "" if bool(pd.isna(value)) else str(value).strip()
     code = re.sub(r"^([0-9]+)\.0+$", r"\1", raw)
     return "" if code in {"0", "-", "—"} else code
 
 
-def parse_price(value: object) -> Optional[float]:
-    if pd.isna(value):
+def parse_price(value: str | int | float | None) -> Optional[float]:
+    if bool(pd.isna(value)):
         return None
     m = re.search(r"\d+(?:\.\d+)?", str(value).replace(",", ""))
     return float(m.group()) if m else None
@@ -94,9 +95,10 @@ def load_data():
         ]["sha256"]
         if SPECS_DIGEST != expected:
             raise RuntimeError("分析主表摘要不匹配，请检查清洗文件")
+    stage = None
     if USING_TEACHER:
         rows, stage = baseline_import()
-        sales = pd.DataFrame(rows, columns=SALES_COLUMNS)
+        sales = pd.DataFrame.from_records(rows, columns=SALES_COLUMNS)
     else:
         sales = pd.read_excel(sales_file, sheet_name="车型销量汇总", engine="openpyxl")
         sales = sales.rename(
@@ -110,10 +112,10 @@ def load_data():
                 "车型ID": "vehicle_id",
             }
         )
-        sales = sales[SALES_COLUMNS].copy()
+        sales = sales.loc[:, SALES_COLUMNS].copy()
     parsed = parse_sales(sales)
     retained = parsed.dropna(subset=["month", "vehicle", "sales"]).reset_index(drop=True)
-    if not USING_TEACHER:
+    if stage is None:
         stage = import_stage(
             "自定义数据集 · 原始记录",
             "导入的车型月度销量汇总",
@@ -219,6 +221,8 @@ def _snapshot(
     identity = [version, SALES_DIGEST, SPECS_DIGEST, count, spec_digest, snapshots]
     digest = sha256(json.dumps(identity, separators=(",", ":")).encode())
     content = sales.to_json(orient="split", index=False, date_format="iso", force_ascii=False)
+    if content is None:
+        raise ValueError("无法序列化销量快照")
     digest.update(content.encode())
     additions = sorted(set(sales.month.unique()) - set(RAW_SALES.month.unique()))
     if sales is RAW_SALES:
@@ -237,7 +241,7 @@ def _snapshot(
         spec_digest=spec_digest,
         published_snapshots=snapshots,
         cutoff=sales.month.max(),
-        added_months=tuple(pd.Timestamp(m).strftime("%Y-%m") for m in additions),
+        added_months=tuple(str(m)[:7] for m in additions),
     )
 
 
@@ -317,10 +321,10 @@ def filtered_sales(
     sales_df = (snapshot or current_snapshot()).sales
     if not energy_type or energy_type == "全部能源类型":
         return sales_df
-    energy = energy_text(sales_df["energy_type"])
+    energy = energy_text(sales_df.energy_type)
     if energy_type == "新能源汽车":
-        return sales_df[energy.isin(NEV_TYPES)]
-    return sales_df[energy.eq(energy_type)]
+        return sales_df.loc[energy.isin(NEV_TYPES)]
+    return sales_df.loc[energy.eq(energy_type)]
 
 
 def get_versions() -> dict:
@@ -378,7 +382,7 @@ def get_overview(
     )
     match_rate = percent(scoped_matched, len(d))
     latest = d.month.max()
-    latest_sales = d[d.month.eq(latest)].sales.sum()
+    latest_sales = d.loc[d.month.eq(latest)].sales.sum()
     return {
         "scope_rows": len(d),
         "all_sales_rows": all_rows,
@@ -424,12 +428,7 @@ def vehicle_identity(rows: pd.DataFrame) -> tuple[set[str], pd.Series]:
 
 
 def get_monthly(energy_type: Optional[str] = None) -> dict:
-    d = (
-        filtered_sales(energy_type)
-        .groupby("month", as_index=False)
-        .sales.sum()
-        .sort_values("month")
-    )
+    d = monthly_sales(filtered_sales(energy_type))
     return {"labels": month_text(d.month), "values": [int(x) for x in d.sales]}
 
 
@@ -443,13 +442,13 @@ def get_top(
     if month:
         try:
             dt = pd.to_datetime(month + "-01")
-            d = d[d.month.eq(dt)]
+            d = d.loc[d.month.eq(dt)]
         except Exception:
             raise HTTPException(400, "月份格式应为 YYYY-MM")
     if d.empty:
         return {"month": month, "items": []}
     latest = d.month.max()
-    scope = scope[scope.vehicle.isin(d.loc[d.month.eq(latest), "vehicle"])]
+    scope = scope.loc[scope.vehicle.isin(d.loc[d.month.eq(latest), "vehicle"])]
     ambiguous, codes = vehicle_identity(scope)
     g = (
         scope.assign(code=codes)
@@ -478,15 +477,15 @@ def get_top(
         "month": latest.strftime("%Y-%m"),
         "items": [
             {
-                "vehicle": r.vehicle,
-                "ambiguous": r.vehicle in ambiguous,
-                "vehicle_id": r.code or None,
-                "maker": r.maker,
-                "sales": int(r.sales),
-                "energy_type": r.energy_type,
-                "price_range": str(r.price_range) if pd.notna(r.price_range) else "—",
+                "vehicle": vehicle,
+                "ambiguous": vehicle in ambiguous,
+                "vehicle_id": code or None,
+                "maker": maker,
+                "sales": int(sales),
+                "energy_type": energy,
+                "price_range": str(price) if pd.notna(price) else "—",
             }
-            for r in g.itertuples()
+            for vehicle, maker, energy, code, sales, price in g.itertuples(index=False, name=None)
         ],
     }
 
@@ -495,7 +494,10 @@ def _month(value: Optional[str], label: str) -> Optional[pd.Timestamp]:
     if not value:
         return None
     try:
-        return pd.Timestamp(value + "-01")
+        month = pd.Timestamp(value + "-01")
+        if not isinstance(month, pd.Timestamp):
+            raise ValueError
+        return month
     except ValueError:
         raise HTTPException(400, f"{label}格式应为 YYYY-MM") from None
 
@@ -539,17 +541,17 @@ def scoped_rows(
     if low and high and low > high:
         raise HTTPException(400, "起始月份不能晚于结束月份")
     if low is not None:
-        d = d[d.month >= low]
+        d = d.loc[d.month >= low]
     if high is not None:
-        d = d[d.month <= high]
+        d = d.loc[d.month <= high]
     if maker:
-        d = d[d.maker.eq(maker)]
+        d = d.loc[d.maker.eq(maker)]
     if vehicle:
-        d = d[d.vehicle.eq(_market_vehicle(vehicle, snapshot.sales))]
+        d = d.loc[d.vehicle.eq(_market_vehicle(vehicle, snapshot.sales))]
     if identify:
         # 预测入口只接收能源类型与名称。缩短月份、限定厂商不能消除全历史中的同名冲突。
         if d is not history:
-            history = history[history.vehicle.isin(d.vehicle.unique())]
+            history = history.loc[history.vehicle.isin(d.vehicle.unique())]
         ambiguous, codes = vehicle_identity(history)
         d = d.assign(code=codes, ambiguous=d.vehicle.isin(ambiguous))
     return d
@@ -567,8 +569,9 @@ def get_vehicles(
     d = scoped_rows(start, end, energy_type, maker, identify=True)
     ambiguous = set(d.loc[d.ambiguous, "vehicle"])
     d = (
-        d.groupby(["vehicle", "maker", "energy_type", "code", "month"], as_index=False)
-        .sales.sum()
+        d.groupby(["vehicle", "maker", "energy_type", "code", "month"])["sales"]
+        .sum()
+        .reset_index()
         .sort_values("month")
     )
     g = d.groupby(["vehicle", "maker", "energy_type", "code"], as_index=False).agg(
@@ -578,35 +581,35 @@ def get_vehicles(
     )
     keyword = key(q)
     if keyword:
-        g = g[
+        g = g.loc[
             g.vehicle.map(key).str.contains(keyword, regex=False)
             | g.vehicle.isin(matching_aliases(keyword))
             | g.maker.map(key).str.contains(keyword, regex=False)
         ]
+    if not isinstance(g, pd.DataFrame):
+        raise ValueError("车型汇总缺少总销量或最近观测列")
     g = g.sort_values("total_sales", ascending=False).head(limit)
     return {
         "items": [
             {
-                "vehicle": r.vehicle,
-                "ambiguous": r.vehicle in ambiguous,
-                "vehicle_id": r.code or None,
-                "maker": r.maker,
-                "energy_type": r.energy_type,
-                "total_sales": int(r.total_sales),
-                "latest_month": r.latest_month.strftime("%Y-%m"),
-                "latest_sales": int(r.latest_sales),
+                "vehicle": vehicle,
+                "ambiguous": vehicle in ambiguous,
+                "vehicle_id": code or None,
+                "maker": maker,
+                "energy_type": energy_type,
+                "total_sales": int(total_sales),
+                "latest_month": latest_month.strftime("%Y-%m"),
+                "latest_sales": int(latest_sales),
             }
-            for r in g.itertuples()
+            for vehicle, maker, energy_type, code, total_sales, latest_month, latest_sales in g.itertuples(
+                index=False, name=None
+            )
         ]
     }
 
 
 def get_energy_distribution() -> dict:
-    sales_df = view()
-    d = sales_df.groupby("energy_type", as_index=False).agg(
-        sales=("sales", "sum"), vehicles=("vehicle", "nunique")
-    )
-    d = d.sort_values("sales", ascending=False, kind="stable")
+    d = energy_totals(view())
     return {
         "labels": d.energy_type.tolist(),
         "sales": [int(x) for x in d.sales],

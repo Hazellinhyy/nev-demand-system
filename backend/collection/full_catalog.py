@@ -136,7 +136,7 @@ async def walk(
                     return
                 last = time.monotonic()
             url = (SALE if kind == "sale" else CONFIG).format(sid)
-            info = dict(series_id=sid, url=url, observed=now(), http=None)
+            info: dict[str, object] = dict(series_id=sid, url=url, observed=now(), http=None)
             try:
                 async with c.get(url, allow_redirects=False) as r:
                     info["http"] = r.status

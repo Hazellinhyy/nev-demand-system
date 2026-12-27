@@ -17,8 +17,18 @@ def _ratio(current: Optional[float], previous: Optional[float]) -> Optional[floa
     return round(100 * (current - previous) / abs(previous), 2)
 
 
+def energy_totals(frame: pd.DataFrame) -> pd.DataFrame:
+    """两处能源构成采用一致的销量、车系去重及并列排序口径。"""
+    groups = frame.groupby("energy_type", as_index=False).agg(
+        sales=("sales", "sum"), vehicles=("vehicle", "nunique")
+    )
+    if not isinstance(groups, pd.DataFrame):
+        raise ValueError("能源汇总缺少销量或车系列")
+    return groups.sort_values("sales", ascending=False, kind="stable")
+
+
 def monthly_sales(d: pd.DataFrame) -> pd.DataFrame:
-    return d.groupby("month", as_index=False).sales.sum().sort_values("month")
+    return d.groupby("month", sort=True)["sales"].sum().reset_index()
 
 
 def month_changes(m: pd.DataFrame) -> tuple[list[Optional[float]], list[Optional[float]]]:
@@ -45,16 +55,20 @@ def ranked_rows(frame: pd.DataFrame, dim: str, unknown_brand: str) -> list[dict]
     if frame.empty:
         return []
     keys = VEHICLE_KEYS if dim == "vehicle" else [dim]
+    price_of = {}
+    ambiguous = set()
     if dim == "vehicle":
         ambiguous = set(frame.loc[frame.ambiguous, "vehicle"])
     # 按身份和月份排序聚合，使每组的 last 对应最后一次观测。
-    monthly = frame.groupby(keys + ["month"], as_index=False, sort=True).sales.sum()
+    monthly = frame.groupby(keys + ["month"], sort=True)["sales"].sum().reset_index()
     grouped = monthly.groupby(keys, as_index=False).agg(
         sales=("sales", "sum"),
         months=("month", "nunique"),
         last_observation=("month", "max"),
         last_observed_sales=("sales", "last"),
     )
+    if not isinstance(grouped, pd.DataFrame):
+        raise ValueError("榜单分组结果缺少必要的统计列")
     if dim != "vehicle":
         grouped["vehicles"] = grouped[dim].map(frame.groupby(dim).vehicle.nunique())
     else:
@@ -82,12 +96,12 @@ def ranked_rows(frame: pd.DataFrame, dim: str, unknown_brand: str) -> list[dict]
     reference_label = reference.strftime("%Y-%m")
     items = []
     rank = 0
-    for row in grouped.itertuples(index=False):
-        row_name = getattr(row, dim)
+    for row in grouped.to_dict("records"):
+        row_name = row[dim]
         unassigned = dim == "brand" and row_name == unknown_brand
         if not unassigned:
             rank += 1
-        identity = [getattr(row, key) for key in keys]
+        identity = [row[key] for key in keys]
         # 所有对象在同一末月比较。停销车型保留最后的真实观测，不能混入当期榜单。
         latest = lookup.get((*identity, last))
         previous = lookup.get((*identity, last - 1))
@@ -95,24 +109,24 @@ def ranked_rows(frame: pd.DataFrame, dim: str, unknown_brand: str) -> list[dict]
         item = {
             "rank": None if unassigned else rank,
             "name": row_name,
-            "sales": int(row.sales),
-            "share": round(100 * row.sales / total, 2) if total else None,
-            "months": int(row.months),
+            "sales": int(row["sales"]),
+            "share": round(100 * row["sales"] / total, 2) if total else None,
+            "months": int(row["months"]),
             "latest_month": reference_label,
             "latest_sales": latest,
-            "last_observation": row.last_observation.strftime("%Y-%m"),
-            "last_observed_sales": int(row.last_observed_sales),
+            "last_observation": row["last_observation"].strftime("%Y-%m"),
+            "last_observed_sales": int(row["last_observed_sales"]),
             "mom": _ratio(latest, previous),
             "yoy": _ratio(latest, same),
         }
         if dim != "vehicle":
-            item["vehicles"] = int(row.vehicles)
+            item["vehicles"] = int(row["vehicles"])
         else:
             item.update(
-                maker=row.maker,
-                energy_type=row.energy_type,
-                vehicle_id=row.code or None,
-                ambiguous=row.vehicle in ambiguous,
+                maker=row["maker"],
+                energy_type=row["energy_type"],
+                vehicle_id=row["code"] or None,
+                ambiguous=row["vehicle"] in ambiguous,
                 price_range=price_of.get(tuple(identity)),
             )
         items.append(item)

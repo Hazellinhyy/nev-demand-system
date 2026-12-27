@@ -40,13 +40,16 @@ PROTECTED = [
 
 
 @pytest.fixture
-def admin_api(monkeypatch):
-    monkeypatch.setitem(
-        main.app.dependency_overrides,
-        current_user,
-        lambda: {"id": 1, "username": "test", "role": "admin"},
-    )
-    return TestClient(main.app)
+def admin_api():
+    from backend.services.auth_service import initialize_admin
+
+    client = TestClient(main.app)
+    credentials = {"username": "test", "password": "TestPass123"}
+    initialize_admin(**credentials)
+    auth = client.post("/api/auth/login", json=credentials)
+    assert auth.status_code == 200
+    client.headers["Authorization"] = "Bearer " + auth.json()["token"]
+    return client
 
 
 def test_update_routes_require_admin(monkeypatch):
@@ -77,11 +80,13 @@ def test_spec_page_alias_and_pagination(admin_api):
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/octet-stream"
     assert response.headers["content-disposition"] == 'attachment; filename="autohome_page.csv"'
-    assert admin_api.get(f"{url}&idx={row['id']}&page_id=-1").content == response.content
+    assert admin_api.get(f"{url}&idx={row['id']}&page_id={2**63 - 1}").content == response.content
+    assert admin_api.get(f"{url}&page_id=-1").status_code == 422
     rows = csv.reader(io.StringIO(response.content.decode("gb18030"), newline=""))
     assert next(rows) == list(HEAD)
     assert len(list(rows)) == row["n"]
-    assert admin_api.get(AH + "/pages/-1").status_code == 404
+    assert admin_api.get(AH + "/pages/-1").status_code == 422
+    assert admin_api.get(f"{AH}/pages/{2**63 - 1}").status_code == 404
     assert admin_api.get(AH + "/export?scope=invalid").status_code == 400
 
 
@@ -109,7 +114,8 @@ def test_snapshot_exports_and_busy_lock(admin_api):
         assert response.headers["content-type"] == "text/csv; charset=utf-8"
         assert response.headers["content-disposition"] == f'attachment; filename="{filename}"'
         assert response.content
-    assert admin_api.get(ROOT + "/snapshots/-1").status_code == 404
+    assert admin_api.get(ROOT + "/snapshots/-1").status_code == 422
+    assert admin_api.get(f"{ROOT}/snapshots/{2**63 - 1}").status_code == 404
     with update_center.LOCK:
         assert admin_api.post(ROOT + "/run/specs?sid=5769").status_code == 409
         assert admin_api.get(ROOT + "/system-status").json()["busy"] is True
@@ -127,13 +133,17 @@ def test_sweep_stop_retry_and_audit(admin_api, monkeypatch):
     monkeypatch.setattr(spec_center, "STOP_SWEEP", threading.Event())
     starts = []
 
-    def start(kind, actor, *, sid, limit, parent_task_id):
+    dispatch = update_center.start
+
+    def start(kind, actor, *, sid, limit, parent_task_id, user):
         assert parent_task_id == task_id
         assert (sid, limit) == (None, 8)
         starts.append((kind, actor))
-        return {"id": task_id + 1}
+        return dispatch(kind, actor, sid, limit, parent_task_id=parent_task_id, user=user)
 
     monkeypatch.setattr(update_center, "start", start)
+    monkeypatch.setattr(spec_center, "run", lambda *a, **kw: ("无变化", "已检查"))
+    monkeypatch.setattr(update_center, "reload_view", lambda: None)
     assert admin_api.post(url + "/retry").status_code == 409
     assert not starts
     assert admin_api.post(ROOT + "/stop-sweep").status_code == 200
@@ -146,9 +156,15 @@ def test_sweep_stop_retry_and_audit(admin_api, monkeypatch):
         "kind": "sweep",
         "id": task_id + 1,
     }
+    wait_for_task()
     assert starts == [("sweep", "test")]
     with db_conn() as conn:
-        actions = [row[0] for row in conn.execute("SELECT action FROM audit_logs ORDER BY id")]
+        actions = [
+            row[0]
+            for row in conn.execute(
+                "SELECT action FROM audit_logs WHERE action LIKE 'update_center.%' ORDER BY id"
+            )
+        ]
     assert actions == ["update_center.stop_sweep", "update_center.retry.sweep"]
 
 
@@ -360,9 +376,11 @@ def test_snapshot_insert_and_link_rollback_together(admin_api):
 
     with db_conn() as conn:
         idx = create_task_run(conn, "next", "same", "2026-01-01")
+    ref = None
     with pytest.raises(RuntimeError, match="中止事务"), db_conn() as conn:
         ref = update_center.add_snapshot(conn, {"month": "2020-01"}, "same", task_id=idx)
         raise RuntimeError("中止事务")
+    assert ref is not None
     assert not admin_api.get(f"{ROOT}/tasks/{idx}").json()["related_snapshots"]
     assert admin_api.get(f"{ROOT}/snapshots/{ref}").status_code == 404
 

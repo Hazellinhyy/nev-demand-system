@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from .algorithms import checked_forecast
 from .metrics import _metrics
 
 NAME = "车群季节修正"
@@ -12,13 +13,14 @@ ENERGY = "新能源汽车"
 HORIZON = 3
 HISTORY = 17
 MIN_PEERS = 10
+WEIGHTS = [1, 2, 3]
 PARAMETERS = {
     "revision": 1,
     "energy_type": ENERGY,
     "horizon": HORIZON,
     "min_months": HISTORY,
     "min_peers": MIN_PEERS,
-    "weights": [1, 2, 3],
+    "weights": WEIGHTS,
     "ratio_cap": 2,
     "seasonal_weight": 0.5,
 }
@@ -58,7 +60,8 @@ def predict(values: np.ndarray, calibration: dict) -> np.ndarray:
         or calibration["peers"] < MIN_PEERS
     ):
         raise ValueError("车群季节参数无效。")
-    return float(np.average(values[-3:], weights=PARAMETERS["weights"])) * multipliers
+    level = float(np.average(values[-len(WEIGHTS) :], weights=WEIGHTS))
+    return checked_forecast(level * multipliers, HORIZON)
 
 
 def forecast(values: np.ndarray, context: dict) -> tuple[list[int], str, dict | None, str]:

@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .identifiers import RecordId
 from .market import MarketProvenance
 
 BookKey = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
@@ -14,7 +15,7 @@ BookKey = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 class ComparisonOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
     books: list[BookKey] = Field(min_length=2, max_length=4)
-    release_id: int | None = Field(default=None, ge=1)
+    release_id: RecordId | None = None
     horizon: int = 6
     gate: float = Field(default=0.25, ge=0, le=1)
     change_pct: float = Field(default=10, ge=0, le=100)

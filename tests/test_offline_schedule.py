@@ -31,7 +31,8 @@ def tick():
     assert update_worker.LOCK.acquire(timeout=15)
     update_worker.LOCK.release()
     with db_conn() as c:
-        assert task.get_scheduler_config(c)["next_run"] > 1
+        next_run = task.get_scheduler_config(c)["next_run"]
+        assert next_run is not None and next_run > 1
         return task.list_recent_task_runs(c, 1)[0]
 
 

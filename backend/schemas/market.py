@@ -30,14 +30,17 @@ class FiltersResponse(BaseModel):
     months: list[str]
 
 
-class MarketProvenance(BaseModel):
-    version_key: str | None = None
+class MarketDigests(BaseModel):
     source_digest: str | None = None
     base_file_digest: str | None = None
     specs_file_digest: str | None = None
     version_digest: str | None = None
     spec_digest: str | None = None
     published_snapshots: dict[str, str] | None = None
+
+
+class MarketProvenance(MarketDigests):
+    version_key: str | None = None
 
 
 class OverviewResponse(MarketProvenance):

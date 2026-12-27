@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from ..core.singleflight import singleflight
 from ..domain.market_metrics import (
     VEHICLE_KEYS,
+    energy_totals,
     month_changes,
     monthly_sales,
     ranked_rows,
@@ -186,11 +187,7 @@ def _summarize(snapshot: MarketSnapshot, filters: MarketScope) -> MarketSummary:
     mom, yoy = month_changes(m)
     latest_sales = int(m.sales.iloc[-1]) if len(m) else 0
     # 指定车型后车系数、厂商数仍按筛选结果统计，不为匹配名称而凑成 1。
-    energy = (
-        d.groupby("energy_type", as_index=False)
-        .agg(sales=("sales", "sum"), vehicles=("vehicle", "nunique"))
-        .sort_values("sales", ascending=False)
-    )
+    energy = energy_totals(d)
     energy_total = int(energy.sales.sum())
     ranks = {dim: _rank(d, dim) for dim in ("vehicle", "maker")}
     result = {
@@ -210,12 +207,12 @@ def _summarize(snapshot: MarketSnapshot, filters: MarketScope) -> MarketSummary:
         ],
         "energy": [
             {
-                "energy_type": row.energy_type,
-                "sales": int(row.sales),
-                "vehicles": int(row.vehicles),
-                "share": round(100 * row.sales / energy_total, 2) if energy_total else None,
+                "energy_type": label,
+                "sales": int(sales),
+                "vehicles": int(vehicles),
+                "share": round(100 * sales / energy_total, 2) if energy_total else None,
             }
-            for row in energy.itertuples(index=False)
+            for label, sales, vehicles in energy.itertuples(index=False, name=None)
         ],
         "top_vehicles": ranks["vehicle"][:10],
         "top_makers": ranks["maker"][:10],
@@ -312,34 +309,33 @@ def export_table(
         raise HTTPException(400, "不支持的导出内容")
     snapshot = _checked_snapshot(version_digest)
     filters = MarketScope.from_query(scope_args)
-    if dim in RANK_LABELS:
-        scope, _, total, records = _ranking_source(snapshot, filters, dim)
-    else:
+    if dim in {"monthly", "energy"}:
         data = _reader(snapshot)(filters).overview
         scope, total = data["scope"], data["kpis"]["total_sales"]
-    if dim == "monthly":
-        rows = [
-            {
-                "月份": row["month"],
-                f"销量（{UNIT}）": row["sales"],
-                "环比（%）": row["mom"],
-                "同比（%）": row["yoy"],
-            }
-            for row in data["monthly"]
-        ]
-        title = "月度销量"
-    elif dim == "energy":
-        rows = [
-            {
-                "能源类型": row["energy_type"],
-                f"销量（{UNIT}）": row["sales"],
-                "车系数量": row["vehicles"],
-                "市场份额（%）": 100 * row["sales"] / total if total else None,
-            }
-            for row in data["energy"]
-        ]
-        title = "能源结构"
+        if dim == "monthly":
+            rows = [
+                {
+                    "月份": row["month"],
+                    f"销量（{UNIT}）": row["sales"],
+                    "环比（%）": row["mom"],
+                    "同比（%）": row["yoy"],
+                }
+                for row in data["monthly"]
+            ]
+            title = "月度销量"
+        else:
+            rows = [
+                {
+                    "能源类型": row["energy_type"],
+                    f"销量（{UNIT}）": row["sales"],
+                    "车系数量": row["vehicles"],
+                    "市场份额（%）": 100 * row["sales"] / total if total else None,
+                }
+                for row in data["energy"]
+            ]
+            title = "能源结构"
     else:
+        scope, _, total, records = _ranking_source(snapshot, filters, dim)
         label = RANK_LABELS[dim]
         rows = [
             {
@@ -407,12 +403,12 @@ def _vehicle_history(snapshot, vehicle, maker, energy_type, variant, vehicle_id)
         vehicle=vehicle.strip(), energy_type=energy_type, snapshot=snapshot, identify=True
     )
     if maker:
-        rows = rows[rows.maker.eq(maker)]
+        rows = rows.loc[rows.maker.eq(maker)]
     if variant:
-        rows = rows[rows.energy_type.eq(variant)]
+        rows = rows.loc[rows.energy_type.eq(variant)]
     if vehicle_id is not None:
         # 空字符串明确选择缺号行，省略参数保留唯一车系中早期有号、后来缺号的完整历史。
-        rows = rows[rows.vehicle_id.map(vehicle_code).eq(vehicle_code(vehicle_id))]
+        rows = rows.loc[rows.vehicle_id.map(vehicle_code).eq(vehicle_code(vehicle_id))]
     if rows.empty:
         raise HTTPException(404, "未找到与车型、厂商、能源和编号匹配的销量记录")
     if rows.maker.nunique() > 1 or rows.code.nunique() > 1 or rows.month.duplicated().any():
@@ -445,7 +441,7 @@ def vehicle_detail(
         target &= market.code.eq(first.code)
     if variant:
         target &= market.energy_type.eq(variant)
-    selected = market[target].sort_values("month")
+    selected = market.loc[target].sort_values("month")
     if selected.empty:
         raise HTTPException(404, "所选时间范围没有该车型的销量记录，请调整时间范围。")
 
@@ -456,8 +452,13 @@ def vehicle_detail(
     market_totals = monthly.groupby("month").sum()
     totals = monthly.groupby(keys).sum()
     # 与默认销量榜相同，同销量按分组键的固定顺序排列。
-    ranks = monthly.groupby("month").rank(method="first", ascending=False).xs(identity, level=keys)
-    rank = int(totals.rank(method="first", ascending=False).at[identity])
+    ranks = (
+        monthly.groupby("month")
+        .rank(method="first", ascending=False)
+        .xs(identity, level=tuple(keys))
+        .to_dict()
+    )
+    rank = int(totals.rank(method="first", ascending=False).to_dict()[identity])
     market_sales = int(totals.sum())
     total = int(selected.sales.sum())
     mom, yoy = month_changes(selected)
@@ -503,18 +504,25 @@ def vehicle_detail(
         },
         "monthly": [
             {
-                "month": row.month.strftime("%Y-%m"),
-                "sales": int(row.sales),
-                "energy_type": row.energy_type,
+                "month": month.strftime("%Y-%m"),
+                "sales": int(sales),
+                "energy_type": label,
                 "price_range": None if pd.isna(price) else price,
                 "mom": a,
                 "yoy": b,
-                "share": round(100 * row.sales / int(base), 2) if base else None,
+                "share": round(100 * sales / int(base), 2) if base else None,
                 "market_sales": int(base),
-                "rank": int(ranks.at[row.month]),
+                "rank": int(ranks[month]),
             }
-            for row, price, a, b, base in zip(
-                selected.itertuples(), prices, mom, yoy, market_totals.loc[selected.month]
+            for month, sales, label, price, a, b, base in zip(
+                selected.month,
+                selected.sales,
+                selected.energy_type,
+                prices,
+                mom,
+                yoy,
+                market_totals.loc[selected.month],
+                strict=True,
             )
         ],
     }

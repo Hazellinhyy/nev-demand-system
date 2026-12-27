@@ -4,12 +4,26 @@ import asyncio
 import hashlib
 import re
 import string
+from typing import TypedDict
 
 import aiohttp
 from lxml import html
 
 from .full_catalog import read, save
 from .oweidata import digest, now
+
+
+class _BrandPage(TypedDict, total=False):
+    url: str
+    observed: str
+    http: int | None
+    title: str
+    more: list[str]
+    rows: list[list]
+    sold_redirect: str
+    html_sha256: str
+    sha256: str
+    error: str
 
 
 def letters(body):
@@ -72,7 +86,7 @@ def brands(body):
     return rows, title, more
 
 
-def url(k):
+def url(k: str) -> str:
     if len(k) == 1 and k.isalpha():
         return f"https://www.autohome.com.cn/grade/carhtml/{k}.html"
     bid, pg = k.split("_")
@@ -91,7 +105,7 @@ async def fetch_brands(folder, notify=print, stop=lambda: False, retry=False, pa
     halted = False
     complete = 0
 
-    async def get(k):
+    async def get(k) -> _BrandPage:
         nonlocal complete, halted
         if halted or stop():
             return {}
@@ -104,9 +118,11 @@ async def fetch_brands(folder, notify=print, stop=lambda: False, retry=False, pa
             if halted or stop():
                 return {}
             await asyncio.sleep(pause)
-        data = dict(url=url(k), observed=now(), http=None)
+        request_url = url(k)
+        data = _BrandPage(url=request_url, observed=now(), http=None)
+        rows = []
         try:
-            async with c.get(data["url"], allow_redirects=False) as r:
+            async with c.get(request_url, allow_redirects=False) as r:
                 data["http"] = r.status
                 if r.status in (401, 403, 429):
                     halted = True
@@ -131,18 +147,17 @@ async def fetch_brands(folder, notify=print, stop=lambda: False, retry=False, pa
                     raise ValueError("需验证")
             data["html_sha256"] = hashlib.sha256(body).hexdigest()
             if k.isalpha():
-                data["rows"] = letters(body)
+                rows = letters(body)
             else:
-                data["rows"], data["title"], data["more"] = brands(body)
+                rows, data["title"], data["more"] = brands(body)
+            data["rows"] = rows
         except Exception as e:
             data["error"] = str(e)[:100]
         data["sha256"] = digest(data)
         save(folder, k, data)
         complete += 1
         if complete % 20 == 0 or complete < 6:
-            notify(
-                f"{now()} {complete} {k} {len(data.get('rows', []))} " + str(data.get("error", ""))
-            )
+            notify(f"{now()} {complete} {k} {len(rows)} " + str(data.get("error", "")))
         return data
 
     async def work():

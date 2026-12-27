@@ -10,6 +10,7 @@ from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from scripts.paths import RECHECKS
 
@@ -46,7 +47,7 @@ def cohort():
                 "vehicle": name,
                 "maker": str(rows.sort_values("month").maker.iloc[-1]),
                 "values": history.astype(int).tolist(),
-                "months": history.index.strftime("%Y-%m").tolist(),
+                "months": pd.DatetimeIndex(history.index).strftime("%Y-%m").tolist(),
             }
         )
     return snap.metadata(), dict(rejected), eligible
@@ -95,9 +96,10 @@ def attach_outcomes(records, rows):
         status = "paired"
         if not record["predictions"]:
             status = "unavailable"
-        elif None in actual:
+        matched = [v for v in actual if v is not None]
+        if status == "paired" and len(matched) != len(MONTHS):
             status = "unmatched"
-        metrics = paired_scores(record["predictions"], actual) if status == "paired" else None
+        metrics = paired_scores(record["predictions"], matched) if status == "paired" else None
         output.append({**record, "actual": actual, "status": status, "metrics": metrics})
     return output
 

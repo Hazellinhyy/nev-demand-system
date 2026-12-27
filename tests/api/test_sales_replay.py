@@ -14,7 +14,8 @@ def test_admin_replay_is_read_only(client, register_login):
         idx = conn.execute(
             "SELECT id FROM ev_snapshots WHERE month='2026-10' AND state='已入库'"
         ).fetchone()[0]
-        before = tuple(snapshots.snapshot_record(conn, idx))
+        before = snapshots.snapshot_record(conn, idx)
+        assert before is not None
     url = f"/api/update-center/snapshots/{idx}/verify"
     assert client.get(url).status_code == 401
     assert client.get(url, headers=viewer).status_code == 403
@@ -23,14 +24,15 @@ def test_admin_replay_is_read_only(client, register_login):
     assert result["status"] == "verified" and result["evidence"] == "row_hashes"
     assert result["sales"] == 1647263 and result["row_count"] == 629
     with db_conn() as conn:
-        assert tuple(snapshots.snapshot_record(conn, idx)) == before
+        assert snapshots.snapshot_record(conn, idx) == before
         snap = json.loads(before[-1])
         snap["pages"][0]["sha256"] = ""
         conn.execute("UPDATE ev_snapshots SET body=? WHERE id=?", (json.dumps(snap), idx))
     failed = client.get(url, headers=admin).json()
     assert failed["status"] == "failed" and failed["sales"] is None
     with db_conn() as conn:
-        assert snapshots.snapshot_record(conn, idx)["state"] == "已入库"
+        stored = snapshots.snapshot_record(conn, idx)
+        assert stored is not None and stored["state"] == "已入库"
 
 
 def test_explicit_empty_evidence_cannot_turn_into_zero():

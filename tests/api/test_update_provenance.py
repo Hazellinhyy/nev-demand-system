@@ -1,5 +1,9 @@
 """从真实凭据复核离线导入和更新状态。全部改动限独立测试库或临时目录。"""
 
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
 import pytest
 
 from backend.collection.sales_package import pack_snapshot
@@ -109,6 +113,7 @@ def test_offline_failure_reaches_quality_and_version_history(client, register_lo
     update_worker.LOCK.release()
     with db_conn() as conn:
         task = task_repository.get_task_run_by_id(conn, submitted.json()["id"])
+    assert task is not None
     assert task["state"] == "异常隔离"
     versions = client.get("/api/admin/data-versions", headers=admin).json()
     assert versions["last_task"] == {
@@ -167,3 +172,40 @@ def test_offline_upload_not_published_when_audit_fails(client, register_login, m
                 "SELECT result FROM audit_logs WHERE action='update_center.stage_package' ORDER BY id"
             )
         ] == ["staged", "duplicate"]
+
+
+def test_rolled_back_upload_is_invisible_to_inbox_scan(register_login, monkeypatch):
+    from backend.services import offline_sales, update_service
+
+    actor, _ = register_login(admin=True)
+    content = pack_snapshot(load_json(BUNDLE / "2026-10.json"))
+    scanning, finished = Event(), Event()
+    observed = []
+
+    def scan():
+        scanning.set()
+        observed.append(offline_sales.inbox_signature())
+        finished.set()
+
+    with ThreadPoolExecutor(max_workers=1) as pool, monkeypatch.context() as patch:
+        conn = db_conn()
+
+        def fail_commit(self):
+            assert self is conn
+            pool.submit(scan)
+            assert scanning.wait(5)
+            # 若扫描器未和上传串行，则可在回滚前读到本次未提交的月包。
+            finished.wait(0.3)
+            raise sqlite3.OperationalError("模拟审计提交失败")
+
+        patch.setattr(update_service, "db_conn", lambda: conn)
+        patch.setattr(type(conn), "commit", fail_commit)
+        with pytest.raises(sqlite3.OperationalError, match="模拟审计提交失败"):
+            update_service.stage_sales_package(content, actor)
+
+    assert observed == [()]
+    assert list(offline_sales.inbox().iterdir()) == []
+    with db_conn() as check:
+        assert not check.execute(
+            "SELECT 1 FROM audit_logs WHERE action='update_center.stage_package'"
+        ).fetchone()

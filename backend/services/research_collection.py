@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import aiohttp
 import certifi
-from lxml import etree, html
+from lxml import html
 
 _LIMIT = 2 * 1024 * 1024
 _ARTICLES = {
@@ -164,7 +164,7 @@ def collect_month(domain: str, month: str, url: str) -> list[dict]:
     raw = asyncio.run(_fetch(url))
     try:
         doc = html.fromstring(raw.decode("utf-8-sig"), parser=html.HTMLParser(no_network=True))
-    except (UnicodeError, etree.ParserError) as exc:
+    except (UnicodeError, html.etree.ParserError) as exc:
         raise ValueError("无法读取 UTF-8 月报正文") from exc
     for node in doc.xpath("//script|//style|//nav|//footer|//noscript"):
         node.drop_tree()

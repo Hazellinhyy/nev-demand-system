@@ -155,7 +155,7 @@ def test_version_delta_uses_business_identity_and_counts_occurrences():
     import pandas as pd
 
     def frame(rows):
-        return pd.DataFrame(rows, columns=market.SALES_COLUMNS)
+        return pd.DataFrame.from_records(rows, columns=market.SALES_COLUMNS)
 
     old = frame(
         [
@@ -301,6 +301,7 @@ def test_custom_workbook_is_loaded_and_identified_by_content(tmp_path):
 
     workbook = openpyxl.Workbook()
     sheet = workbook.active
+    assert sheet is not None
     sheet.title = "车型销量汇总"
     sheet.append(["年月", "排名", "车型", "销量", "厂商", "售价（万元）", "车型ID"])
     for year in (2024, 2025):

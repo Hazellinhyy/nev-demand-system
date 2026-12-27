@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, UploadFile
 from fastapi.responses import Response
 
 from ...collection.sales_package import MAX_PACKAGE_BYTES
+from ...schemas.identifiers import RecordId
 from ...schemas.tasks import (
     SalesVerificationResponse,
     ScheduleUpdateResponse,
@@ -19,12 +20,12 @@ ADMIN = Depends(require_admin)
 
 
 @router.get("/tasks/{task_id}", response_model=TaskDetailResponse, tags=["update_center"])
-def task_detail_endpoint(task_id: int, user=ADMIN):
+def task_detail_endpoint(task_id: RecordId, user=ADMIN):
     return service.get_task_detail(task_id)
 
 
 @router.post("/tasks/{task_id}/retry", tags=["update_center"])
-def retry_task_endpoint(task_id: int, user=ADMIN):
+def retry_task_endpoint(task_id: RecordId, user=ADMIN):
     return service.retry_or_resume_task(task_id, user)
 
 
@@ -44,8 +45,8 @@ def run(kind: str, sid: str | None = None, limit: int = 8, user=ADMIN):
 
 
 @router.post("/stop-sweep")
-def stop_sweep(user=ADMIN):
-    return service.stop_sweep(user)
+def stop_sweep(task_id: RecordId | None = None, user=ADMIN):
+    return service.stop_sweep(user, task_id)
 
 
 @router.patch("/schedule", response_model=ScheduleUpdateResponse)
@@ -72,15 +73,15 @@ def diff_export(mode: str = "rank", user=ADMIN):
 
 
 @router.get("/snapshots/{idx}")
-def export(idx: int, fmt: str = "csv", user=ADMIN):
+def export(idx: RecordId, fmt: str = "csv", user=ADMIN):
     data = service.snapshot_export(idx, fmt)
-    if fmt == "json":
+    if isinstance(data, dict):
         return data
     return _download(*data)
 
 
 @router.get("/snapshots/{idx}/verify", response_model=SalesVerificationResponse)
-def verify_snapshot(idx: int, user=ADMIN):
+def verify_snapshot(idx: RecordId, user=ADMIN):
     """只读复核已有销量快照的来源与逐页证据，校验通过不代表已入库。"""
     return service.verify_sales_snapshot(idx)
 

@@ -26,8 +26,8 @@ from ..repositories.task_repository import (
     count_retries,
     get_recent_task_errors,
     get_task_run_by_id,
-    has_running_sweep,
     list_recent_task_runs,
+    running_sweep_id,
 )
 from ..repositories.user_repository import record_audit_log
 from ..verification.audit import (
@@ -53,7 +53,7 @@ def stage_sales_package(data: bytes, user: dict) -> dict:
     try:
         directory = inbox()
         with db_conn() as conn:
-            with pending_delivery(directory, data) as result:
+            with pending_delivery(directory, data, commit=conn.commit) as result:
                 # 文件解析和临时写入完成后才获取写锁，审核失败时月包不可被扫描。
                 conn.execute("BEGIN IMMEDIATE")
                 actor = check_write_access(conn, user)
@@ -67,12 +67,6 @@ def stage_sales_package(data: bytes, user: dict) -> dict:
                     detail=result["name"],
                     conn=conn,
                 )
-            try:
-                conn.commit()
-            except sqlite3.Error:
-                if result["created"]:
-                    (directory / result["name"]).unlink(missing_ok=True)
-                raise
         return result
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -82,6 +76,7 @@ def stage_sales_package(data: bytes, user: dict) -> dict:
 
 def get_update_center_summary() -> Dict[str, Any]:
     with db_conn() as c:
+        c.execute("BEGIN")
         jobs = list_recent_task_runs(c, limit=30)
         cfg = get_schedule_summary(c, jobs)
         items = list_snapshot_records(c, stats)
@@ -92,14 +87,15 @@ def get_update_center_summary() -> Dict[str, Any]:
 
     specs_df = market.get_specs_df()
     # 同时提供原有字段 (items, jobs, gate, parameters) 与前端扩展别名 (snapshots, runs, october, may, autohome)
+    oct_stats = verify_snapshot(oct_snap, "2026-10") if oct_snap else None
     oct_info = (
         {
             "month": oct_snap.get("month"),
-            "pass": verify_snapshot(oct_snap, "2026-10")["status"] == "verified",
-            "rows": len(oct_snap.get("rows", [])),
-            "pages": len(oct_snap.get("pages", [])),
+            "pass": oct_stats["status"] == "verified",
+            "rows": oct_stats["row_count"],
+            "pages": oct_stats["page_count"],
         }
-        if oct_snap
+        if oct_snap and oct_stats
         else None
     )
     may_info = (
@@ -114,9 +110,7 @@ def get_update_center_summary() -> Dict[str, Any]:
     autohome_info = {
         "approved_series": params_summary.get("checked", 0),
         "approved_specs": params_summary.get("active", 0),
-        "flagged_pages": sum(
-            1 for x in params_summary.get("items", []) if x.get("status") == "异常隔离"
-        ),
+        "flagged_pages": params_summary["flagged_pages"],
         "clean_rows": int(len(specs_df)),
         "clean_cols": params_summary.get("columns", 1689),
     }
@@ -214,8 +208,9 @@ def retry_or_resume_task(task_id: int, user: dict) -> Dict[str, Any]:
     if task.get("state") == "运行中":
         raise HTTPException(409, "该任务仍在运行中")
     kind = task["kind"]
+    params = task["params"]
     if not (task["can_retry"] or task["can_resume"]):
-        if task["params"] is None:
+        if params is None:
             raise HTTPException(409, "缺少可靠的原任务参数，请重新指定参数创建任务")
         raise HTTPException(409, "当前任务状态不支持重试或续跑")
     if kind == "research":
@@ -226,24 +221,16 @@ def retry_or_resume_task(task_id: int, user: dict) -> Dict[str, Any]:
         from .research_assets import retry_collection
 
         res = retry_collection(user, task_id)
-    else:
-        params = task["params"]
-        res = uc.start(
+    elif isinstance(kind, str) and isinstance(params, dict):
+        res = run_task(
             kind,
-            user["username"],
             sid=params["sid"],
             limit=params["limit"],
+            user=user,
             parent_task_id=task_id,
         )
-    record_audit_log(
-        actor_id=user["id"],
-        actor_username=user["username"],
-        action=f"update_center.retry.{kind}",
-        target_type="ev_run",
-        target_id=str(res.get("id", "")),
-        result="completed" if kind.startswith("research") else "running",
-        detail=f"基于历史任务 #{task_id} ({kind}) 触发重试/续跑 -> 新任务 #{res.get('id')}",
-    )
+    else:
+        raise HTTPException(409, "缺少可靠的原任务参数，请重新指定参数创建任务")
     return {
         **res,
         "retried_from": task_id,
@@ -261,7 +248,7 @@ def get_system_runtime_status() -> Dict[str, Any]:
 
     try:
         with db_conn() as c:
-            c.execute("SELECT 1").fetchone()
+            c.execute("BEGIN")
             sqlite_ok = True
             recent_tasks = list_recent_task_runs(c, limit=10)
             sched_info = get_schedule_summary(c, recent_tasks)
@@ -301,34 +288,38 @@ def get_system_runtime_status() -> Dict[str, Any]:
     }
 
 
-def run_task(kind: str, sid: str | None, limit: int, user: dict) -> dict:
-    result = uc.start(kind, user["username"], sid, limit)
-    record_audit_log(
-        actor_id=user["id"],
-        actor_username=user["username"],
-        action=f"update_center.run.{kind}",
-        target_type="ev_run",
-        target_id=str(result.get("id", "")),
-        result="running",
-        detail=f"触发数据更新任务 kind={kind}, sid={sid}, limit={limit}",
+def run_task(
+    kind: str, sid: str | None, limit: int, user: dict, *, parent_task_id: int | None = None
+) -> dict:
+    result = uc.start(
+        kind, user["username"], sid=sid, limit=limit, user=user, parent_task_id=parent_task_id
     )
+    if result is None:
+        raise HTTPException(409, "任务未启动，请刷新任务列表后重试")
     return result
 
 
-def stop_sweep(user: dict) -> dict:
+def stop_sweep(user: dict, task_id: int | None = None) -> dict:
     with db_conn() as c:
-        if not has_running_sweep(c):
+        c.execute("BEGIN IMMEDIATE")
+        actor = check_write_access(c, user)
+        active = running_sweep_id(c)
+        if active is None:
             raise HTTPException(409, "没有进行中的目录补采")
-    sc.STOP_SWEEP.set()
-    record_audit_log(
-        actor_id=user["id"],
-        actor_username=user["username"],
-        action="update_center.stop_sweep",
-        target_type="ev_run",
-        target_id="sweep",
-        result="stopping",
-        detail="请求停止当前目录补采任务",
-    )
+        if task_id is not None and active != task_id:
+            raise HTTPException(409, "当前补采任务已变化，请刷新任务列表后再操作。")
+        signal = sc.STOP_SWEEP
+        record_audit_log(
+            actor_id=actor["id"],
+            actor_username=actor["username"],
+            action="update_center.stop_sweep",
+            target_type="ev_run",
+            target_id=str(active),
+            result="stopping",
+            detail=f"请求停止目录补采任务 #{active}",
+            conn=c,
+        )
+    signal.set()
     return {"message": "当前页面处理完即停止，保留已完成记录"}
 
 
@@ -384,8 +375,9 @@ def verify_sales_snapshot(idx: int) -> dict:
 
 
 def history_csv(nev_only: bool = False) -> bytes:
-    current = market.get_extended_sales()
-    rows = publication.published_rows()
+    snapshot = market.EXTENDED
+    rows = publication.published_rows(snapshot)
+    current = snapshot.sales
     if not nev_only:
         return csv_data([FIELDS] + rows)
     keys = list(zip(current.month.dt.strftime("%Y-%m"), current["rank"]))

@@ -154,7 +154,13 @@ def test_restored_report_without_network(tmp_path, bundle, no_external_network):
     assert not run["summary_only"] and run["result"]["research"]["test"] == [12]
 
     async def read_report():
-        return b"".join([chunk async for chunk in saved_markdown_response(run).body_iterator])
+        stream = saved_markdown_response(run)
+        return b"".join(
+            [
+                chunk.encode(stream.charset) if isinstance(chunk, str) else chunk
+                async for chunk in stream.body_iterator
+            ]
+        )
 
     report = asyncio.run(read_report()).decode("utf-8-sig")
     assert "零跑C11" in report and "原始快照" in report
@@ -471,6 +477,16 @@ def test_init_admin_command_stopped_service_only(tmp_path, monkeypatch, capsys):
         assert conn.execute("SELECT action FROM audit_logs").fetchall() == [("user.init_admin",)]
 
 
+def _upgrade_backup(tmp_path: Path, db: Path):
+    return migrator.create_backup_bundle(
+        db_path=db,
+        upload_dir=tmp_path / "uploads",
+        updates_dir=tmp_path / "updates",
+        backup_root=tmp_path / "backups",
+        research_dir=operations.cfg.RESEARCH_DIR,
+    )["bundle_dir"]
+
+
 def test_upgrade_0006_preserves_accounts_and_ownership(tmp_path, monkeypatch):
     folder = tmp_path / "migrations"
     folder.mkdir()
@@ -490,15 +506,8 @@ def test_upgrade_0006_preserves_accounts_and_ownership(tmp_path, monkeypatch):
              VALUES(10,'rows.csv','rows.csv','csv',2,'2026');
         """)
     _write(tmp_path / "uploads" / "rows.csv", "aa")
-    kwargs = dict(
-        db_path=db,
-        upload_dir=tmp_path / "uploads",
-        updates_dir=tmp_path / "updates",
-        backup_root=tmp_path / "backups",
-        research_dir=operations.cfg.RESEARCH_DIR,
-    )
     for phase in ("old", "new"):
-        bundle = migrator.create_backup_bundle(**kwargs)["bundle_dir"]
+        bundle = _upgrade_backup(tmp_path, db)
         migrator.verify_backup_bundle(bundle)
         restored = tmp_path / phase / "system.db"
         migrator.restore_backup_bundle(bundle, restored)
@@ -545,15 +554,8 @@ def test_upgrade_0007_preserves_schedule_and_restores_update_mode(
             "UPDATE ev_config SET enabled=?,hours=?,next_run=?,schedule_version=? WHERE id=1",
             schedule,
         )
-    source = dict(
-        db_path=db,
-        upload_dir=tmp_path / "uploads",
-        updates_dir=tmp_path / "updates",
-        backup_root=tmp_path / "backups",
-        research_dir=operations.cfg.RESEARCH_DIR,
-    )
     # 在独立目录恢复升级前备份，升级副本时不会修改原库或备份。
-    old_bundle = migrator.create_backup_bundle(**source)["bundle_dir"]
+    old_bundle = _upgrade_backup(tmp_path, db)
     upgraded = tmp_path / "upgraded" / "system.db"
     migrator.restore_backup_bundle(old_bundle, upgraded)
     assert migrator.run_migrations(upgraded) == ["0008_update_mode.sql"]
@@ -567,8 +569,7 @@ def test_upgrade_0007_preserves_schedule_and_restores_update_mode(
                 conn.execute("UPDATE ev_config SET update_mode=? WHERE id=1", (invalid,))
         conn.execute("UPDATE ev_config SET update_mode=? WHERE id=1", (mode,))
 
-    source["db_path"] = upgraded
-    bundle = migrator.create_backup_bundle(**source)["bundle_dir"]
+    bundle = _upgrade_backup(tmp_path, upgraded)
     restored = tmp_path / "restored" / "system.db"
     migrator.restore_backup_bundle(bundle, restored)
     assert migrator.run_migrations(restored) == []

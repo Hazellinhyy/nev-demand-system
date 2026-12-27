@@ -43,10 +43,15 @@ def verdict(c):
     )
     result["sales_pass"] = False
     result["allocation_pass"] = False
+    if not market.is_using_teacher():
+        result.update(exact_pass=False, passed=False, reason="基线文件已更换，需重新校准")
+        return result
+    if oct_data is None or may is None:
+        return result
     try:
         for snap, month in zip((oct_data, may), TARGETS):
             check_source(snap, month)
-        result["allocation_pass"] = market.is_using_teacher() and same_allocation(may["rows"])
+        result["allocation_pass"] = same_allocation(may["rows"])
         result["sales_pass"] = (
             result["allocation_pass"]
             and result["sales_equal"] == 609
@@ -54,13 +59,13 @@ def verdict(c):
         )
     except (ValueError, KeyError):
         pass
-    if not market.is_using_teacher():
-        result.update(exact_pass=False, passed=False, reason="基线文件已更换，需重新校准")
     return result
 
 
-def advance(month):
-    return (pd.Timestamp(month + "-01") + pd.offsets.MonthBegin()).strftime("%Y-%m")
+def advance(month: str) -> str:
+    date = datetime.strptime(month, "%Y-%m")
+    year, offset = divmod(date.month, 12)
+    return f"{date.year + year:04d}-{offset + 1:02d}"
 
 
 def next_month(c):
@@ -119,18 +124,25 @@ def _published_additions(c):
     additions = []
     hashes = []
     raw = []
+    expected = "2026-06"
     for month, snap in snapshots.list_published_snapshots(c):
+        if month != expected:
+            raise ValueError(f"已发布快照月份不连续，预期 {expected}，实际 {month}")
         check_source(snap, month)
-        raw.extend(snap["rows"])
-        additions.extend(clean_month(snap["rows"]))
+        rows = snap["rows"]
+        if not isinstance(rows, list):
+            raise ValueError(f"{month} 销量记录格式异常")
+        raw.extend(rows)
+        additions.extend(clean_month(rows))
         hashes.append((month, snap["sha256"]))
+        expected = advance(month)
     stages = [market.BASE_IMPORT]
     if hashes:
         stages.append(
             import_stage(
                 "新增采集数据 · 原始记录",
                 f"销量快照 {hashes[0][0]} 至 {hashes[-1][0]}",
-                pd.DataFrame(raw, columns=market.SALES_COLUMNS),
+                pd.DataFrame(raw, columns=pd.Index(market.SALES_COLUMNS)),
                 len(additions),
             )
         )
@@ -157,7 +169,7 @@ def reload_view():
         if additions or spec_records:
             source = extended[market.SALES_COLUMNS]
             if additions:
-                frame = pd.DataFrame(additions, columns=market.SALES_COLUMNS)
+                frame = pd.DataFrame(additions, columns=pd.Index(market.SALES_COLUMNS))
                 frame["month"] = pd.to_datetime(frame.month, format="%Y-%m")
                 source = pd.concat([source, frame], ignore_index=True)
             extended = market.annotate(source, market.get_specs_df(), spec_records, reasons=reasons)
@@ -172,9 +184,14 @@ def reload_view():
         )
 
 
-def published_rows():
+def published_rows(snapshot: market.MarketSnapshot):
     if not market.is_using_teacher():
         raise HTTPException(409, "当前销量数据与核验依据不一致，无法执行此项更新")
-    with db_conn() as c:
-        added, _, _ = _published_additions(c)
+    try:
+        with db_conn() as c:
+            added, hashes, _ = _published_additions(c)
+    except (ValueError, TypeError, KeyError, IndexError) as exc:
+        raise HTTPException(409, "已入库销量快照未通过核验，无法导出历史数据") from exc
+    if hashes != snapshot.published_snapshots:
+        raise HTTPException(409, "数据版本正在切换，请稍后重新导出。若持续失败，请重试更新任务。")
     return list(baseline()) + added

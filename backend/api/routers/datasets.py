@@ -10,6 +10,7 @@ from ...schemas.datasets import (
     DatasetsListResponse,
     DatasetUploadResponse,
 )
+from ...schemas.identifiers import RecordId
 from ...services.dataset_service import (
     delete_dataset_item,
     get_dataset_detail,
@@ -28,7 +29,7 @@ def list_datasets(user=Depends(require_analyst)):
 
 
 @router.get("/api/datasets/{dataset_id}", response_model=DatasetDetailResponse)
-def dataset_detail(dataset_id: int, user=Depends(require_analyst)):
+def dataset_detail(dataset_id: RecordId, user=Depends(require_analyst)):
     return get_dataset_detail(dataset_id, user)
 
 
@@ -42,12 +43,12 @@ def upload_dataset(file: UploadFile = File(...), user=Depends(require_analyst)):
     "/api/admin/datasets/{dataset_id}/review",
     response_model=DatasetReviewResponse,
 )
-def review_dataset(dataset_id: int, payload: dict, user=Depends(require_admin)):
+def review_dataset(dataset_id: RecordId, payload: dict, user=Depends(require_admin)):
     return review_dataset_item(dataset_id, payload, user)
 
 
 @router.delete("/api/datasets/{dataset_id}", response_model=DatasetDeleteResponse)
 def delete_dataset(
-    dataset_id: int, expected_reviewed_at: str | None = None, user=Depends(require_admin)
+    dataset_id: RecordId, expected_reviewed_at: str | None = None, user=Depends(require_admin)
 ):
     return delete_dataset_item(dataset_id, user, expected_reviewed_at)

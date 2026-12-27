@@ -23,7 +23,7 @@ def test_rebuild_offline_and_check_factors_independently(isolated_local_db, no_e
     assert all("actual" not in r and "status" not in r for r in result["pending"]["records"])
     _, frame = rolling.base()
     origin = rolling.ORIGINS[0]
-    past = frame[frame.month <= origin + "-01"].sample(frac=1, random_state=42)
+    past = frame.loc[frame.month <= origin + "-01"].sample(frac=1, random_state=42)
     fit = study.calibrate(past, origin)
     assert fit == result["historical"]["windows"][0]["calibration"]
     rows, _ = rolling.sample(frame, origin)

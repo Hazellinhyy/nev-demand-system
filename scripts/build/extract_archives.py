@@ -24,6 +24,14 @@ def source(f, repo, path, blob):
     return dict(repository=repo, path=path, blob=blob, sha256=hashlib.sha256(b).hexdigest())
 
 
+def _integer(value: object, field: str) -> int:
+    if type(value) is int or isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str) and value.strip().isdecimal():
+        return int(value)
+    raise ValueError(f"Sheet1 {field}不是整数：{value!r}")
+
+
 def extract(blue, van, dest):
     sources = [
         source(
@@ -46,10 +54,13 @@ def extract(blue, van, dest):
             if not y:
                 continue
             month = f"{int(str(y).strip('年')):04}-{int(str(mo).strip('月')):02}"
-            if month < "2017" and int(n) >= 100000:
-                high.append([month, car, int(n)])
+            if month >= "2017" and month not in tasks:
+                continue
+            sales = _integer(n, "销量")
+            if month < "2017" and sales >= 100000:
+                high.append([month, car, sales])
             if month in tasks:
-                rows[month].append([int(rank), car, maker, int(n), price])
+                rows[month].append([_integer(rank, "排名"), car, maker, sales, price])
     finally:
         book.close()
     with van.open(encoding="utf-8-sig", newline="") as f:
@@ -78,7 +89,7 @@ def extract(blue, van, dest):
         }
     if set(tasks) - set(result) != {"2023-11"}:
         raise ValueError("覆盖范围与预期不同")
-    value = dict(
+    value: dict[str, object] = dict(
         high=sorted(high),
         sources=sources,
         columns=["分月行号", "车型", "厂商", "销量", "报价"],

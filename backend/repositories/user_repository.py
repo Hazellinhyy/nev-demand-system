@@ -5,7 +5,7 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Optional
 
-from ..core.database import db_conn
+from ..core.database import db_conn, inserted_id
 
 ROLE_NAMES = {"admin": "管理员", "analyst": "分析员", "viewer": "普通用户"}
 ROLE_DESCRIPTIONS = {
@@ -45,7 +45,7 @@ def record_audit_log(
                 now_iso,
             ),
         )
-        return int(cur.lastrowid)
+        return inserted_id(cur)
 
 
 def list_audit_logs(
@@ -119,7 +119,7 @@ def create_user(
             must_change_password,
         ),
     )
-    return int(cur.lastrowid)
+    return inserted_id(cur)
 
 
 def get_user_by_username(conn: sqlite3.Connection, username: str) -> sqlite3.Row | None:

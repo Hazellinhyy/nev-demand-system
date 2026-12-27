@@ -96,11 +96,11 @@ def test_no_matching_by_name_only_or_assuming_zero(client, register_login, monke
     def modified(scope, snap):
         assert scope == "新能源汽车"
         d = original(scope, snap)
-        d = d[d.vehicle.eq("Model Y")].copy()
+        d = d.loc[d.vehicle.eq("Model Y")].copy()
         d.loc[d.month.eq("2026-06-01"), "maker"] = "不同厂商"
         d.loc[d.month.eq("2026-07-01"), "sales"] = 0
         if duplicate:
-            d = pd.concat([d, d[d.month.eq("2026-08-01")]])
+            d = pd.concat([d, d.loc[d.month.eq("2026-08-01")]])
         return d
 
     monkeypatch.setattr(forecast_outcomes, "filtered_sales", modified)

@@ -86,7 +86,7 @@ def baseline_import():
     stage = import_stage(
         "基准数据集 · 原始记录",
         "车型月度销量汇总中有对应月表的记录",
-        pd.DataFrame(original, columns=SALES_COLUMNS),
+        pd.DataFrame.from_records(original, columns=SALES_COLUMNS),
         len(rows),
     )
     return rows, stage

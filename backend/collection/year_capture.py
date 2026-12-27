@@ -73,7 +73,7 @@ def plan(rows, all_years=False):
     return list(dict.fromkeys((kind, i) for _, kind, i in sorted(chosen)))
 
 
-def url(kind, i):
+def url(kind: str, i: str) -> str:
     if kind not in ("series", "spec") or not re.fullmatch("[0-9]{1,10}", i):
         raise ValueError("编号错误")
     return f"https://car.autohome.com.cn/config/{kind}/{i}.html"
@@ -148,9 +148,12 @@ async def collect_config(folder, jobs, workers=3, pause=0.38, notify=print, stop
                 if halted or stop():
                     return
                 last = time.monotonic()
-            data = dict(url=url(k, i), observed=now(), http=None)
+            request_url = url(k, i)
+            data: dict[str, str | int | list[str] | None] = dict(
+                url=request_url, observed=now(), http=None
+            )
             try:
-                async with sess.get(data["url"], allow_redirects=False) as r:
+                async with sess.get(request_url, allow_redirects=False) as r:
                     data["http"] = r.status
                     if r.status in [401, 403, 429]:
                         halted = True

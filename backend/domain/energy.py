@@ -123,10 +123,10 @@ def timelines(specs, approved, with_archive=True):
 def label(frame, specs, approved, resolve, with_archive=True, link_aliases=False, *, reasons=None):
     out = frame.copy()
     groups = timelines(specs, approved, with_archive)
+    from .may_reconcile import ALIASES
+
     combined = {}
     if link_aliases:
-        from .may_reconcile import ALIASES
-
         # 保留早期已生效的动力证据。不会把 6 月上市的新动力倒填进 5 月。
         for (name, maker), (new_name, new_maker) in ALIASES.items():
             a = (series_key(name), key(maker))

@@ -6,7 +6,7 @@ import math
 import sqlite3
 from typing import Dict, Optional
 
-from ..core.database import db_conn
+from ..core.database import db_conn, inserted_id
 from ..schemas.experiments import CompareModelsResponse
 
 
@@ -45,7 +45,7 @@ def insert_experiment_run(
             created_at,
         ),
     )
-    return int(cur.lastrowid)
+    return inserted_id(cur)
 
 
 def snapshot_digest(snapshot: dict) -> str:

@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from typing import Optional
+from fastapi import APIRouter, Depends
 
-from fastapi import APIRouter, Depends, Query
-
+from ...schemas.identifiers import RecordId
 from ...schemas.research import (
     Battery,
     BatteryResult,
@@ -22,9 +21,7 @@ router = APIRouter(prefix="/api/research", tags=["research"])
 
 
 @router.get("/overview", response_model=Overview)
-def overview(
-    release_id: Optional[int] = Query(None, ge=1), user: dict = Depends(require_analyst)
-) -> dict:
+def overview(release_id: RecordId | None = None, user: dict = Depends(require_analyst)) -> dict:
     return research_overview(user, release_id)
 
 

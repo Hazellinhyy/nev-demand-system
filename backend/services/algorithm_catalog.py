@@ -7,6 +7,12 @@ from platform import python_version
 
 from ..domain.forecasting import peer
 from ..domain.forecasting.registry import PRESETS, TREE_NAMES, compare_parameters
+from ..domain.research import RESEARCH_ALGORITHMS, AlgorithmSpec
+
+
+class CatalogItem(AlgorithmSpec):
+    implementation: str
+
 
 MODULES = {
     "scikit-learn": "sklearn.ensemble",
@@ -31,7 +37,7 @@ def library_versions(packages=()) -> dict:
 
 def algorithm_catalog() -> dict:
     parameters = compare_parameters()
-    items = []
+    items: list[CatalogItem] = []
     for name, (minimum, _, _) in PRESETS.items():
         # 对比评分统一依赖 sklearn.metrics。
         deps = ["numpy", "scikit-learn"]
@@ -62,8 +68,6 @@ def algorithm_catalog() -> dict:
             "min_train_months": peer.HISTORY,
         }
     )
-    from ..domain.research import RESEARCH_ALGORITHMS
-
     for spec in RESEARCH_ALGORITHMS:
         items.append(
             {
@@ -81,12 +85,16 @@ def algorithm_catalog() -> dict:
                 errors[dep] = "缺少 XGBRegressor"
         except Exception as exc:
             errors[dep] = type(exc).__name__
+    checked = []
     for item in items:
         deps = item["dependencies"]
         failed = [f"{dep} ({errors[dep]})" for dep in deps if dep in errors]
-        item.update(
-            available=not failed,
-            reason="依赖加载失败 " + "、".join(failed) if failed else "",
-            libraries={dep: versions.get(dep) for dep in deps},
+        checked.append(
+            dict(
+                item,
+                available=not failed,
+                reason="依赖加载失败 " + "、".join(failed) if failed else "",
+                libraries={dep: versions.get(dep) for dep in deps},
+            )
         )
-    return {"items": items, "libraries": versions}
+    return {"items": checked, "libraries": versions}

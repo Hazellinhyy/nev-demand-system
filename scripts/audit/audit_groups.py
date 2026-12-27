@@ -116,6 +116,7 @@ def build(out, report_dir=None):
     whole = []
     recovered = 0
     for m, rows in sorted(originals.items()):
+        source = None
         ow.validate(rows, m, len(rows))
         rule = {"input": ow.digest(rows), "edits": {}, "notes": {}}
         patches = rule["edits"]
@@ -326,11 +327,12 @@ def build(out, report_dir=None):
                 after = final[j]
                 j += 1
                 if tag in patches:
-                    label = (
-                        "同名按原表编号分列"
-                        if q[6] and q[6] == r[6]
-                        else "同销量组补齐 · " + source
-                    )
+                    if q[6] and q[6] == r[6]:
+                        label = "同名按原表编号分列"
+                    else:
+                        if not source:
+                            raise ValueError(f"{m} 排名 {tag} 缺少补齐来源")
+                        label = "同销量组补齐 · " + source
                     rule["notes"][str(j)] = label
                 if after != r:
                     trace.append(r + after[1:] + [rule["notes"].get(str(j), "去除无名行后顺延")])

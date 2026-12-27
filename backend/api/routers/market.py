@@ -268,7 +268,7 @@ def quality_issues(
     month: str | None = Query(None, pattern=r"^\d{4}-(?:0[1-9]|1[0-2])$"),
     maker: str = Query("", max_length=120),
     q: str = Query("", max_length=120),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=1_000_000),
     page_size: int = Query(20, ge=1, le=100),
 ):
     return get_quality_issues(

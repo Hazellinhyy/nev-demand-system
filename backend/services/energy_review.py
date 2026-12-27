@@ -51,8 +51,8 @@ def _review(snapshot: market.MarketSnapshot):
             raise ValueError("配置记录与摘要不符")
     published = timelines(market.get_specs_df(), approved)
     directory, extra, locations = supplementary()
-    data = snapshot.sales[
-        ["vehicle", "maker", "vehicle_id", "rank", "month", "sales", "energy_type"]
+    data = snapshot.sales.loc[
+        :, ["vehicle", "maker", "vehicle_id", "rank", "month", "sales", "energy_type"]
     ].copy()
     ambiguous, _ = market.vehicle_identity(data)
     data["matched"] = data.energy_type.isin(KNOWN_ENERGY)
@@ -129,29 +129,29 @@ def energy_review(
         raise HTTPException(409, "补证规则已改变，请重新核对")
     q = q.strip()
     if start:
-        scoped = scoped[scoped.month.ge(start)]
+        scoped = scoped.loc[scoped.month.ge(start)]
     if end:
-        scoped = scoped[scoped.month.le(end)]
+        scoped = scoped.loc[scoped.month.le(end)]
     if q:
-        scoped = scoped[
+        scoped = scoped.loc[
             scoped.vehicle.str.contains(q, case=False, regex=False)
             | scoped.maker.str.contains(q, case=False, regex=False)
         ]
     fields = ["sales", *AMOUNTS]
     months = scoped.groupby("month")
     totals = months[fields].sum()
-    sizes = months.size()
-    monthly = [{"month": m, **_totals(s, int(sizes.at[m]))} for m, s in totals.iterrows()]
+    sizes = months.size().to_dict()
+    monthly = [{"month": m, **_totals(s, int(sizes[m]))} for m, s in totals.iterrows()]
     summary = _totals(totals.sum(), len(scoped))
     # 原因构成始终针对整个选定时间与关键词范围，不随明细翻页或原因筛选改变。
     gaps = [
-        {"key": k, "label": GAPS[k], "rows": len(group), "sales": int(group.sales.sum())}
-        for k, group in scoped[scoped.pending].groupby("gap")
+        {"key": k, "label": GAPS[str(k)], "rows": len(group), "sales": int(group.sales.sum())}
+        for k, group in scoped.loc[scoped.pending].groupby("gap")
     ]
-    gaps.sort(key=lambda item: -item["sales"])
-    records = scoped[~scoped.matched if kind == "all" else scoped[kind]]
+    gaps.sort(key=lambda item: item["sales"], reverse=True)
+    records = scoped.loc[~scoped.matched if kind == "all" else scoped[kind]]
     if gap:
-        records = records[records.gap.eq(gap)]
+        records = records.loc[records.gap.eq(gap)]
     count = len(records)
     page = min(page, max(1, (count + page_size - 1) // page_size))
     records = records.sort_values(sort, ascending=order == "asc", kind="stable")
@@ -159,7 +159,8 @@ def energy_review(
         records = records.iloc[(page - 1) * page_size : page * page_size]
     elif fmt == "monthly.csv":
         records = records.iloc[:0]
-    items = records[
+    items = records.loc[
+        :,
         [
             "month",
             "vehicle",
@@ -173,7 +174,7 @@ def energy_review(
             "evidence",
             "gap",
             "trace",
-        ]
+        ],
     ].to_dict("records")
     return dict(
         version_key=snapshot.version_key,

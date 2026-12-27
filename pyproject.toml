@@ -9,8 +9,12 @@ select = ["E4", "E7", "E9", "F", "I", "B006"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-config --strict-markers"
+filterwarnings = ["error::statsmodels.tools.sm_exceptions.EstimationWarning"]
 
 [tool.pyright]
+typeCheckingMode = "standard"
 venvPath = "."
 venv = ".venv"
-typeCheckingMode = "off"
+
+[tool.ty.src]
+include = ["backend"]

@@ -1,5 +1,7 @@
 """销量发布与质量诊断共享的计数口径。所有派生列保存在建模输入之外。"""
 
+from datetime import date, timedelta
+
 import pandas as pd
 
 from .energy_types import KNOWN_ENERGY, NEV_TYPES
@@ -32,13 +34,13 @@ def energy_flags(values: pd.Series) -> pd.DataFrame:
             "pending": energy.eq("多种能源/待核验"),
         }
     )
-    flags["unknown"] = ~flags.any(axis=1)
+    flags["unknown"] = ~(flags["matched"] | flags["unmatched"] | flags["pending"])
     flags["nev"] = energy.isin(NEV_TYPES)
     return flags
 
 
 def field_gaps(frame: pd.DataFrame) -> pd.DataFrame:
-    return frame[CORE_FIELDS].replace(r"^\s*$", pd.NA, regex=True).isna()
+    return frame.loc[:, CORE_FIELDS].replace(r"^\s*$", pd.NA, regex=True).isna()
 
 
 def parse_sales(frame: pd.DataFrame) -> pd.DataFrame:
@@ -216,7 +218,7 @@ def anomaly_counts(flags: pd.DataFrame, multi: int) -> list[dict]:
 def issue_description(kind: str, row) -> str:
     if kind == "gap":
         first = row.previous_month + pd.offsets.MonthBegin(1)
-        last = pd.Timestamp(row.month + "-01") - pd.offsets.MonthBegin(1)
+        last = date.fromisoformat(row.month + "-01") - timedelta(days=1)
         return f"{first:%Y-%m} 至 {last:%Y-%m} 缺少观测。此处销量为恢复观测后的首月销量。"
     if kind == "volatility":
         change = row.sales - row.previous_sales

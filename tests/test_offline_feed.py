@@ -84,7 +84,8 @@ def test_read_only_attach_partial_copy_and_reconnect(media, mode):
     ready, next_after = tick()
     assert len(ready) == 2 and next_after == next_run
     assert ready[0]["state"] == "已入库" and ready[0]["kind"] == "offline"
-    assert ready[0]["context"]["inbox_changed"] and ready[0]["context"]["update_mode"] == mode
+    context = ready[0]["context"]
+    assert isinstance(context, dict) and context["inbox_changed"] and context["update_mode"] == mode
     assert market.get_versions()["extended"] == "2026-10"
     assert (media / delivered.name).read_bytes() == sent
     assert len(tick()[0]) == 2
@@ -117,7 +118,7 @@ def test_auto_due_preserves_network_cycle_without_undoing_local_success(media, m
     monkeypatch.setattr(worker, "sales_job", down("销量"))
     monkeypatch.setattr(worker.sc, "run", down("配置"))
     (network, prior), advanced = tick()
-    assert advanced > due and attempted == ["销量", "配置"]
+    assert advanced is not None and advanced > due and attempted == ["销量", "配置"]
     assert network["kind"] == "both" and network["state"] == "失败"
     assert prior["id"] == local["id"] and prior["state"] == "已入库"
     assert len(tick()[0]) == 2
@@ -131,11 +132,12 @@ def test_mixed_batches_wait_for_missing_month_and_deduplicate(media):
     media.mkdir()
     deliver(media, "2026-07")
     (failed,), _ = tick()
-    assert "缺少 2026-06" in failed["error_detail"]
+    assert isinstance(failed["error_detail"], str) and "缺少 2026-06" in failed["error_detail"]
     assert market.get_versions()["extended"] == "2026-05"
     offline.stage_package(pack_snapshot(load_json(BUNDLE / "2026-06.json")))
     offline.stage_package(pack_snapshot(load_json(BUNDLE / "2026-07.json")))
     (added, _), _ = tick()
+    assert isinstance(added["result_summary"], str)
     assert added["state"] == "已入库" and "1208" in added["result_summary"]
     assert market.get_versions()["extended"] == "2026-07"
     with db_conn() as conn:
@@ -159,10 +161,12 @@ def test_refresh_retry_without_media_does_not_reimport(media, monkeypatch, keep_
     with monkeypatch.context() as patch:
         patch.setattr(offline.publication, "reload_view", fail)
         (failed,), _ = tick()
+        assert isinstance(failed["message"], str)
         assert failed["state"] == "失败" and "已入库" in failed["message"]
     assert market.get_versions()["extended"] == "2026-09"
     media.rename(media.with_name("已拔出"))
     (recovered, _), _ = tick()
+    assert isinstance(recovered["message"], str)
     assert recovered["state"] == "无变化" and "恢复最新发布版本" in recovered["message"]
     assert len(tick()[0]) == 2 and market.get_versions()["extended"] == "2026-10"
     with db_conn() as conn:

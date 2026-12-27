@@ -9,6 +9,7 @@ from threading import Barrier
 import pytest
 from openpyxl import load_workbook
 from pypdf import PdfReader
+from pypdf.generic import DictionaryObject
 
 from backend.services.forecast_service import get_forecast
 from backend.services.single_export import _cjk, excel_bytes, pdf_bytes
@@ -43,7 +44,8 @@ def test_report_pdf_includes_actual_forecast_and_validation(data):
         assert f"{value:,}" in content
     for metric in ("mae", "rmse", "mape", "smape"):
         assert f"{data['metrics'][metric]:,.3f}" in content
-    assert b"[4 2] 0 d" in page.get_contents().get_data()
+    stream = page.get_contents()
+    assert stream is not None and b"[4 2] 0 d" in stream.get_data()
 
 
 def test_portable_chinese_pdf_on_concurrent_first_use(data):
@@ -60,7 +62,11 @@ def test_portable_chinese_pdf_on_concurrent_first_use(data):
         ready.wait()
         page = PdfReader(BytesIO(pdf_bytes({**data, "vehicle": label}))).pages[0]
         assert label in page.extract_text()
-        fonts = [ref.get_object() for ref in page["/Resources"]["/Font"].values()]
+        resources = page["/Resources"]
+        assert isinstance(resources, DictionaryObject)
+        font_map = resources["/Font"]
+        assert isinstance(font_map, DictionaryObject)
+        fonts = [ref.get_object() for ref in font_map.values()]
         cjk = [font for font in fonts if "NotoSansSC" in str(font.get("/BaseFont"))]
         assert cjk and all("/ToUnicode" in font for font in cjk)
         assert all(font["/FontDescriptor"]["/FontFile2"].get_data() for font in cjk)
@@ -86,7 +92,9 @@ def test_excel_monthly_data_and_editable_chart(data):
         data["metrics"][k] for k in ("mae", "rmse", "mape", "smape")
     ]
     assert metrics["C2"].number_format == '0.000"%"'
-    chart = report._charts[0]
+    charts = getattr(report, "_charts", ())
+    assert len(charts) == 1
+    chart = charts[0]
     assert chart.display_blanks == "gap"
     assert len(chart.series) == 2
     for series, column, dash, points, offset in (
@@ -113,7 +121,8 @@ def test_missing_validation_and_single_month_marker(data):
     assert all(c.value is None for c in metrics[2])
     assert "没有可用" in metrics["A3"].value
     assert monthly.max_row == len(data["history_labels"]) + 2
-    assert report._charts[0].series[1].marker.symbol == "circle"
+    charts = getattr(report, "_charts", ())
+    assert len(charts) == 1 and charts[0].series[1].marker.symbol == "circle"
     text = PdfReader(BytesIO(pdf_bytes(single))).pages[0].extract_text()
     assert "没有可用" in text
     assert single["forecast_labels"][0] in text
@@ -132,7 +141,8 @@ def test_export_never_interprets_text_as_formula_or_serializes_private_payload(d
     pdf = PdfReader(BytesIO(pdf_bytes(params)))
     assert "not_allowed" not in "".join(page.extract_text() for page in pdf.pages)
     book = load_workbook(BytesIO(excel_bytes(params)))
-    assert book.active["A1"].value.startswith("=1+2")
+    title = book.worksheets[0]["A1"].value
+    assert isinstance(title, str) and title.startswith("=1+2")
     for ws in book:
         for row in ws:
             for cell in row:

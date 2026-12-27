@@ -57,6 +57,8 @@ def test_energy_label_is_time_and_maker_gated():
 
 
 def test_baseline_timeline_and_evidence():
+    import pandas as pd
+
     quality = get_data_quality()
     assert (quality["sales_rows"], quality["energy_matched_rows"]) == (68641, 45681)
     for name, size, code in [
@@ -66,7 +68,8 @@ def test_baseline_timeline_and_evidence():
     ]:
         series = forecast_service._series_for_vehicle(name, "新能源汽车")
         assert len(series) == size
-        assert series.index[-1].strftime("%Y-%m") == "2026-05"
+        assert isinstance(series.index, pd.DatetimeIndex)
+        assert series.index[-1] == pd.Timestamp("2026-05-01")
         rows = market.RAW_SALES[market.RAW_SALES.vehicle.eq(name)]
         assert rows.energy_note.str.contains(code).all()
     may = market.RAW_SALES[market.RAW_SALES.month == "2026-05"]

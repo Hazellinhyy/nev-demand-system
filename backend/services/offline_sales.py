@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..collection.oweidata import CST
 from ..collection.sales_package import (
-    PACKAGE_SUFFIX,
+    list_packages,
     read_package,
     receive_package,
     unpack_snapshot,
@@ -31,14 +31,6 @@ def inbox() -> Path:
     return directory.absolute()
 
 
-def _packages(directory: Path) -> list[Path]:
-    return sorted(
-        path
-        for path in directory.iterdir()
-        if path.name.endswith(PACKAGE_SUFFIX) and not path.is_symlink() and path.is_file()
-    )
-
-
 def _feed(local: Path) -> tuple[list[Path], dict | None]:
     """部署者显式指定的只读月包目录。可移动设备未连接时仍可处理本机收件。"""
     value = os.environ.get(FEED_DIR, "")
@@ -55,7 +47,7 @@ def _feed(local: Path) -> tuple[list[Path], dict | None]:
             raise ValueError("请使用本机的绝对目录，不支持网络路径或符号链接。")
         if directory.samefile(local):
             raise ValueError("外部月包目录与本机收件目录相同，请选择独立目录。")
-        files = _packages(directory)
+        files = list_packages(directory, external=True)
     except ValueError as exc:
         return [], {**info, "state": "error", "message": str(exc)}
     except OSError as exc:
@@ -82,7 +74,7 @@ def _pending() -> tuple[Path, list[Path]]:
     extra, feed = _feed(local)
     if feed and feed["state"] == "error":
         raise ValueError(feed["message"])
-    return local, _packages(local) + extra
+    return local, list_packages(local) + extra
 
 
 def inbox_signature() -> tuple:
@@ -99,7 +91,7 @@ def inbox_signature() -> tuple:
 
 def inventory() -> dict:
     directory = inbox()
-    files = [p.name for p in _packages(directory)]
+    files = [p.name for p in list_packages(directory)]
     _, feed = _feed(directory)
     result = {"directory": str(directory), "file_count": len(files), "files": files}
     if feed is not None:

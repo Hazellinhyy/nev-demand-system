@@ -55,7 +55,7 @@ def sample(frame, origin):
                     vehicle=vehicle,
                     maker=history.sort_values("month").iloc[-1].maker,
                     origin=origin,
-                    months=series.index.strftime("%Y-%m").tolist(),
+                    months=pd.DatetimeIndex(series.index).strftime("%Y-%m").tolist(),
                     values=series.astype(int).tolist(),
                 )
             )
@@ -154,7 +154,8 @@ def freeze(out: Path, workers: int):
 
 
 def targets(origin):
-    return [(pd.Period(origin, freq="M") + i).strftime("%Y-%m") for i in range(1, HORIZON + 1)]
+    months = pd.date_range(origin + "-01", periods=HORIZON + 1, freq="MS")
+    return months.strftime("%Y-%m").tolist()[1:]
 
 
 def score(frame, records):

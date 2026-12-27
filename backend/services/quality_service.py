@@ -56,12 +56,14 @@ def _records():
 def _row_counts(frame: pd.DataFrame) -> Counter:
     # 按实际出现次数配对。缺号键可重复，但不会替代任何一个已知编号。
     rows = Counter()
-    for row in frame.itertuples(index=False):
-        code = market.vehicle_code(row.vehicle_id)
-        identity = (row.month, key(row.maker), market.clean_name(row.vehicle), code)
-        price = "" if pd.isna(row.price_range) else str(row.price_range).strip()
-        rank = None if pd.isna(row.rank) else row.rank
-        sales = None if pd.isna(row.sales) else row.sales
+    fields = ["month", "maker", "vehicle", "vehicle_id", "price_range", "rank", "sales"]
+    for month, maker, vehicle, vid, price, rank, sales in frame[fields].itertuples(
+        index=False, name=None
+    ):
+        identity = (month, key(maker), market.clean_name(vehicle), market.vehicle_code(vid))
+        price = "" if pd.isna(price) else str(price).strip()
+        rank = None if pd.isna(rank) else rank
+        sales = None if pd.isna(sales) else sales
         rows[identity, (sales, price), rank] += 1
     return rows
 
@@ -153,15 +155,16 @@ def _counts(flags: pd.DataFrame) -> dict:
         "missing_cells": gaps,
         "missing_rate": percent(gaps, cells),
         "reasons": [
-            {"code": code, "label": REASONS[code], "rows": int(n)} for code, n in counts.items()
+            {"code": code, "label": REASONS[str(code)], "rows": int(n)}
+            for code, n in counts.items()
         ],
     }
 
 
 def _coverage(sales: pd.DataFrame, flags: pd.DataFrame) -> dict:
     monthly = [
-        {"month": month.strftime("%Y-%m"), **_counts(group)}
-        for month, group in flags.groupby(sales.month)
+        {"month": month, **_counts(group)}
+        for month, group in flags.groupby(sales.month.dt.strftime("%Y-%m"))
     ]
     months = set(sales.month)
     missing = (
@@ -186,7 +189,9 @@ def _coverage(sales: pd.DataFrame, flags: pd.DataFrame) -> dict:
         "missing_months": missing,
         "top_vehicles": [
             {"vehicle": vehicle, "maker": maker, "rows": int(n)}
-            for (vehicle, maker), n in affected.items()
+            for vehicle, maker, n in affected.reset_index(name="count").itertuples(
+                index=False, name=None
+            )
             if n > 1
         ],
     }
@@ -244,7 +249,7 @@ def _diagnose(snapshot: market.MarketSnapshot) -> _Diagnostics:
     flags["volatility"] = signals.volatility.reindex(flags.index, fill_value=False)
     flags["previous_sales"] = signals.previous_sales
     flags["previous_month"] = signals.previous_month
-    nev = sales[flags.nev]
+    nev = sales.loc[flags.nev]
     ambiguous_nev, _ = market.vehicle_identity(nev)
     usability = {
         "total_series": int(sales.vehicle.nunique()),
@@ -306,17 +311,17 @@ def get_quality_issues(
     if version_digest != snapshot.version_digest:
         raise HTTPException(409, "数据版本已变化，请刷新质量摘要后重新查看记录")
     flags = _diagnose(snapshot).records
-    rows = flags[flags[kind]]
+    rows = flags.loc[flags[kind]]
     if month:
-        rows = rows[rows.month.eq(month)]
+        rows = rows.loc[rows.month.eq(month)]
     if maker:
-        rows = rows[rows.maker.eq(maker)]
+        rows = rows.loc[rows.maker.eq(maker)]
     if q:
         found = [
-            rows[field].str.contains(q, case=False, regex=False)
+            rows.loc[:, field].str.contains(q, case=False, regex=False)
             for field in ("vehicle", "maker", "vehicle_id")
         ]
-        rows = rows[found[0] | found[1] | found[2]]
+        rows = rows.loc[found[0] | found[1] | found[2]]
     if kind == "multi_rank":
         rows = rows.drop_duplicates("group_id")
     start = (page - 1) * page_size
@@ -324,8 +329,10 @@ def get_quality_issues(
     members = {}
     if kind == "multi_rank":
         # 命中一个编号也要能查看同一组的其他成员。
-        for row in flags[flags.group_id.isin(part.group_id)].itertuples():
-            members.setdefault(row.group_id, []).append(_issue_row(snapshot.sales, row, kind))
+        for row in flags.loc[flags.group_id.isin(part.group_id)].itertuples():
+            members.setdefault(getattr(row, "group_id"), []).append(
+                _issue_row(snapshot.sales, row, kind)
+            )
     return {
         "version_key": snapshot.version_key,
         "version_digest": snapshot.version_digest,

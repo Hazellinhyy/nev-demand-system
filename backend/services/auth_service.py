@@ -13,6 +13,7 @@ from ..core.security import (
     create_session,
     extract_bearer_token,
     password_hash,
+    recheck_session,
     revoke_session_token,
     session_identity,
     verify_password,
@@ -41,6 +42,7 @@ def check_write_access(
         or row["role"] != actor.get("role")
     ):
         raise HTTPException(403, "账号权限已变更，请刷新页面后重新操作")
+    recheck_session(conn, actor, row)
     return row
 
 
@@ -57,6 +59,13 @@ def _audit_user(
         detail=detail,
         conn=conn,
     )
+
+
+def _written_user(conn: sqlite3.Connection, uid: int) -> sqlite3.Row:
+    row = users.get_user_by_id(conn, uid)
+    if row is None:
+        raise sqlite3.IntegrityError("用户变更后无法读取账号")
+    return row
 
 
 def _create_account(
@@ -76,7 +85,7 @@ def _create_account(
         uid = users.create_user(
             conn, username, digest, salt, role, must_change_password=admin is not None
         )
-        target = users.get_user_by_id(conn, uid)
+        target = _written_user(conn, uid)
         if initialize:
             action = "user.init_admin"
         elif admin:
@@ -146,6 +155,7 @@ def change_password(payload: ChangePassword, current: dict) -> dict:
         latest = users.get_user_by_username(conn, current["username"])
         if not latest or not latest["is_active"] or latest["password_hash"] != row["password_hash"]:
             raise HTTPException(401, "账号状态已变更，请重新登录")
+        recheck_session(conn, current, latest)
         users.replace_password(conn, row["id"], digest, salt)
         _audit_user(conn, row, row["id"], "user.change_password", "本人修改密码，原有会话已失效")
     return {"logged_out": True}
@@ -203,7 +213,7 @@ def update_user_account(user_id: int, payload: UpdateUser, current_admin: dict) 
                 "user.enable" if new_active else "user.disable",
                 "已停用 → 启用，需重新登录" if new_active else "已启用 → 停用，原有会话已失效",
             )
-        return users.user_summary(users.get_user_by_id(conn, user_id))
+        return users.user_summary(_written_user(conn, user_id))
 
 
 def _utc(value: datetime | None) -> str | None:

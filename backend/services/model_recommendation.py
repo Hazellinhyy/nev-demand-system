@@ -5,11 +5,19 @@ from __future__ import annotations
 from functools import lru_cache
 
 import numpy as np
+import pandas as pd
 from fastapi import HTTPException
 
 from ..core.singleflight import singleflight
 from ..domain import forecasting
 from ..domain.forecasting import peer
+from ..domain.forecasting.algorithms import (
+    SARIMA_INITIALIZATION,
+    SARIMA_SEASONAL_START,
+    ForecastRangeError,
+    checked_forecast,
+    effective_model,
+)
 from ..domain.forecasting.registry import LEGACY_NAMES, PRESETS, WEIGHTED
 from .forecast_service import capture_history
 from .market_service import current_snapshot
@@ -58,16 +66,15 @@ def _fit(
 ) -> tuple[tuple[float, ...], bool]:
     """只缓存不可变的预测值，版本摘要和训练序列同时参与键，失败不写缓存。"""
     issues: list[str] = []
-    predicted = np.asarray(
-        forecasting._predict_named(np.asarray(train), steps, algorithm, issues),
-        dtype=float,
+    predicted = checked_forecast(
+        forecasting._predict_named(np.asarray(train), steps, algorithm, issues), steps
     )
-    if predicted.shape != (steps,) or not np.all(np.isfinite(predicted)):
-        raise ValueError("预测值不完整")
     return tuple(map(float, predicted)), bool(issues)
 
 
 def _failure(algorithm: str, exc: Exception) -> str:
+    if isinstance(exc, ForecastRangeError):
+        return str(exc)
     if algorithm == "XGBoost" and "xgboost" in str(exc).lower():
         return "XGBoost 依赖不可用，请检查可选依赖。"
     if isinstance(exc, ImportError):
@@ -140,12 +147,12 @@ def _evaluate(
     result.update(**scores, points=points, status="成功")
     if incomplete:
         result.update(status="未收敛", reason=f"第 {'、'.join(incomplete)} 折未收敛，仅供核对。")
-    elif name == "SARIMA" and origins[0] < 50:
-        result["reason"] = (
-            "部分训练折不足 50 个月，季节差分后可能不足以估计起始参数，需结合基线核对。"
-        )
-    elif name == WEIGHTED and origins[0] < 15:
-        result["reason"] = "不足 15 个月时只用近期加权均值。"
+    elif name == "SARIMA" and origins[0] < SARIMA_SEASONAL_START:
+        result["reason"] = SARIMA_INITIALIZATION
+    elif name == WEIGHTED and any(
+        effective_model(np.asarray(series[:start]), name) != name for start in origins
+    ):
+        result["reason"] = "不足 15 个月或同期基数为零的训练折只用近期加权均值。"
     elif name == "季节性朴素" and origins[0] < 12:
         result["reason"] = "不足 12 个月的训练折按原算法使用历史均值。"
     return result
@@ -331,7 +338,7 @@ def get_recommendation(vehicle: str, horizon: int = 6, energy_type: str | None =
     vehicle = vehicle.strip()
     rows, history, scope, observations = capture_history(vehicle, energy_type, snapshot)
     series = tuple(map(float, history))
-    labels = history.index.strftime("%Y-%m").tolist()
+    labels = pd.DatetimeIndex(history.index).strftime("%Y-%m").tolist()
     origins = {h: _origins(len(series), h) for h in HORIZONS}
     # 升序覆盖相同起点，记录该起点所需的最长预测步数。
     max_steps = {start: h for h in HORIZONS for start in origins[h]}

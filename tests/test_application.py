@@ -10,7 +10,7 @@ import threading
 from contextlib import closing
 from pathlib import Path
 
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, APIRouter
 from fastapi.testclient import TestClient
 
 from backend import app as application
@@ -25,14 +25,15 @@ def _business_routes(routes):
     for route in routes:
         # FastAPI 既支持展开后的 APIRoute，也支持延迟装配的子路由。
         if isinstance(route, APIRoute) and route.path.startswith("/api/"):
-            yield route
-        elif hasattr(route, "original_router"):
-            yield from _business_routes(route.original_router.routes)
+            assert route.methods, route.path
+            yield route, route.methods
+        elif isinstance(child := getattr(route, "original_router", None), APIRouter):
+            yield from _business_routes(child.routes)
 
 
 def _operations(routes):
-    for route in _business_routes(routes):
-        for method in route.methods:
+    for route, methods in _business_routes(routes):
+        for method in methods:
             yield route.path, method.lower()
 
 
@@ -57,14 +58,14 @@ def test_documented_api_and_access_levels():
         require_admin: "管理",
     }
     actual = {}
-    for route in _business_routes(application.create_app().routes):
+    for route, methods in _business_routes(application.create_app().routes):
         roles = {
             guards[dependency.call]
             for dependency in route.dependant.dependencies
             if dependency.call in guards
         }
         assert len(roles) <= 1
-        for method in route.methods:
+        for method in methods:
             actual[method, route.path] = next(iter(roles), "公开")
     assert actual == documented
 

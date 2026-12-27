@@ -11,6 +11,7 @@ from ...schemas.experiments import (
     PublishForecastRunResponse,
     SaveForecastRunResponse,
 )
+from ...schemas.identifiers import RecordId
 from ...services.algorithm_catalog import algorithm_catalog
 from ...services.experiment_service import (
     experiment_detail,
@@ -79,18 +80,18 @@ def forecast_runs(
 
 
 @router.get("/api/forecast-runs/{run_id}/outcomes", response_model=ForecastOutcomes)
-def forecast_outcomes(run_id: int, user=Depends(require_analyst)):
+def forecast_outcomes(run_id: RecordId, user=Depends(require_analyst)):
     """只读核对本人或管理员有权查看的单车报告，按本次市场版本匹配。"""
     return get_outcomes(run_id, user)
 
 
 @router.get("/api/forecast-runs/{run_id}")
-def forecast_run_detail(run_id: int, user=Depends(current_user)):
+def forecast_run_detail(run_id: RecordId, user=Depends(current_user)):
     return report_for_user(experiment_detail(run_id, user), user)
 
 
 @router.post("/api/forecast-runs/{run_id}/rerun", response_model=SaveForecastRunResponse)
-def rerun_forecast_run(run_id: int, user=Depends(require_analyst)):
+def rerun_forecast_run(run_id: RecordId, user=Depends(require_analyst)):
     return rerun_experiment(run_id, user)
 
 
@@ -98,5 +99,5 @@ def rerun_forecast_run(run_id: int, user=Depends(require_analyst)):
     "/api/admin/forecast-runs/{run_id}/publish",
     response_model=PublishForecastRunResponse,
 )
-def publish_forecast_run(run_id: int, payload: dict, user=Depends(require_admin)):
+def publish_forecast_run(run_id: RecordId, payload: dict, user=Depends(require_admin)):
     return set_experiment_run_publish_state(run_id, payload, user)

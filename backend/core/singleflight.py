@@ -5,10 +5,29 @@ from __future__ import annotations
 from concurrent.futures import Future
 from functools import wraps
 from threading import Lock, get_ident
-from typing import Callable, ParamSpec, TypeVar
+from typing import Callable, Mapping, ParamSpec, Protocol, TypeVar, overload
 
 P = ParamSpec("P")
 R = TypeVar("R")
+
+
+R_co = TypeVar("R_co", covariant=True)
+Info = TypeVar("Info", covariant=True)
+
+
+class CachedCall(Protocol[P, R_co, Info]):
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R_co: ...
+    def cache_clear(self) -> None: ...
+    def cache_info(self) -> Info: ...
+    def cache_parameters(self) -> Mapping[str, object]: ...
+
+
+@overload
+def singleflight(function: CachedCall[P, R, Info]) -> CachedCall[P, R, Info]: ...
+
+
+@overload
+def singleflight(function: Callable[P, R]) -> Callable[P, R]: ...
 
 
 def singleflight(function: Callable[P, R]) -> Callable[P, R]:
@@ -32,10 +51,12 @@ def singleflight(function: Callable[P, R]) -> Callable[P, R]:
             if pending is None:
                 future: Future[R] = Future()
                 active[key] = owner, future
+            else:
+                future = pending[1]
         if pending is not None:
             if pending[0] == owner:
                 raise RuntimeError("同一线程不能递归等待同键计算")
-            return pending[1].result()
+            return future.result()
 
         # 计算和等待均在锁外，不同版本或训练窗口可以并行运行。
         try:

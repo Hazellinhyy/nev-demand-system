@@ -50,6 +50,7 @@ def test_restart_during_slow_inbox_scan_does_not_revive_old_tick(scheduled, monk
     monkeypatch.setattr(worker, "start", launch)
     scheduler.start_scheduler_worker()
     old = scheduler._worker
+    assert old is not None
     try:
         assert scanning.wait(5)
         with monkeypatch.context() as patch:
@@ -64,7 +65,7 @@ def test_restart_during_slow_inbox_scan_does_not_revive_old_tick(scheduled, monk
         old.join(timeout=5)
     assert not old.is_alive()
     assert launches == [current]
-    assert current is not old and current.is_alive()
+    assert current is not None and current is not old and current.is_alive()
 
 
 def test_stop_during_registration_rolls_back_without_using_period(scheduled, monkeypatch):
@@ -107,16 +108,18 @@ def test_reinitialize_while_existing_task_is_alive(monkeypatch):
 
     monkeypatch.setattr(offline_sales, "publish_pending", publish)
     monkeypatch.setattr(worker, "reload_view", lambda: None)
-    task_id = worker.start("offline", "验收")["id"]
+    started_task = worker.start("offline", "验收")
+    assert started_task is not None
+    task_id = started_task["id"]
     try:
         assert started.wait(5)
         worker.init_update_db()
         with db_conn() as conn:
             task = tasks.get_task_run_by_id(conn, task_id)
-            assert task["state"] == "运行中" and not task["can_retry"]
+            assert task is not None and task["state"] == "运行中" and not task["can_retry"]
     finally:
         resume.set()
         assert worker.LOCK.acquire(timeout=5)
         worker.LOCK.release()
     with db_conn() as conn:
-        assert tasks.get_task_run_by_id(conn, task_id)["state"] == "无变化"
+        assert tasks.require_task_run(conn, task_id).state == "无变化"

@@ -5,7 +5,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .market import MarketProvenance
+from .identifiers import RecordId
+from .market import MarketDigests
 
 MONTH = r"^20\d\d-(0[1-9]|1[0-2])$"
 
@@ -13,7 +14,7 @@ MONTH = r"^20\d\d-(0[1-9]|1[0-2])$"
 class Options(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     book: str = Field(pattern=r"^[a-f0-9]{64}$")
-    release_id: Optional[int] = Field(default=None, ge=1)
+    release_id: RecordId | None = None
     expected_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     expected_supplement: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     save: bool = False
@@ -35,7 +36,7 @@ class Fetch(BaseModel):
     domain: Literal["industry", "battery", "structure"]
     month: str = Field(pattern=MONTH)
     url: str = Field(min_length=12, max_length=300)
-    base_id: Optional[int] = Field(default=None, ge=1)
+    base_id: RecordId | None = None
 
 
 class Overview(BaseModel):
@@ -51,7 +52,7 @@ class Overview(BaseModel):
     methods: list[str]
 
 
-class Experiment(MarketProvenance):
+class Experiment(MarketDigests):
     id: int | None
     vehicle: str
     algorithm: str

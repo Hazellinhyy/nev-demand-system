@@ -18,8 +18,8 @@ from ..repositories.task_repository import (
     create_task_run,
     finish_task_run,
     get_scheduler_config,
-    get_task_run_by_id,
     interrupt_unfinished_runs,
+    require_task_run,
     save_context,
     schedule_due,
     update_task_progress,
@@ -33,6 +33,7 @@ from ..verification.audit import (
 from . import market_service as market
 from . import offline_sales
 from . import spec_service as sc
+from .auth_service import check_write_access
 from .sales_publication import add_snapshot, ingest_months, next_month, reload_view, verdict
 
 LOCK = threading.Lock()
@@ -81,7 +82,7 @@ def sales_job(idx, kind, actor):
     month = ""
     try:
         with db_conn() as c:
-            task = get_task_run_by_id(c, idx)
+            task = require_task_run(c, idx)
             months = list(TARGETS) if kind == "verify" else [next_month(c)]
             # 下一月取自 SQLite。上次提交后若前台刷新中断，即使本次已到截止月
             # 或来源仍是空榜，也必须先将已入库的月份重新发布到市场视图。
@@ -94,7 +95,7 @@ def sales_job(idx, kind, actor):
         if stale:
             _refresh_committed_sales()
             restored = "已从入库快照恢复最新发布版本。"
-        cutoff = task["context"].get("sales_cutoff", datetime.now(CST).strftime("%Y-%m"))
+        cutoff = task.context.get("sales_cutoff", datetime.now(CST).strftime("%Y-%m"))
         if months[0] >= cutoff:
             return "已是最新", restored + "已覆盖所有结束的月份，本月尚未结束。"
         ids = {}
@@ -143,7 +144,10 @@ def sales_job(idx, kind, actor):
                     return state, restored + message
                 raise ValueError(f"查询失败，未确认是否有新数据。{s['error']}")
             if kind == "next":
-                new_count += len(s["rows"])
+                rows = s["rows"]
+                if not isinstance(rows, list):
+                    raise ValueError("销量记录格式异常")
+                new_count += len(rows)
                 with db_conn() as c:
                     following = next_month(c)
                 if following < cutoff and following > month:
@@ -202,7 +206,7 @@ def execute(idx, kind, actor, sid=None, limit=8):
     try:
         if kind in ("offline", "both"):
             with db_conn() as c:
-                context = get_task_run_by_id(c, idx)["context"]
+                context = require_task_run(c, idx).context
             if kind == "offline" or context.get("update_mode") == "auto":
                 progress("检查本机离线销量包")
                 offline = offline_sales.publish_pending(
@@ -216,7 +220,7 @@ def execute(idx, kind, actor, sid=None, limit=8):
             from .history_service import run_full, transfer
 
             with db_conn() as c:
-                context = get_task_run_by_id(c, idx)["context"]
+                context = require_task_run(c, idx).context
             if kind == "full" and "release" not in context:
                 outcomes.append(run_full(actor, progress, task_id=idx, context=context))
             if "release" in context:
@@ -261,14 +265,15 @@ def execute(idx, kind, actor, sid=None, limit=8):
 def _register(c, kind, actor, sid, limit, parent_task_id, schedule):
     targets, completed, context = None, [], {}
     if parent_task_id is not None:
-        parent = get_task_run_by_id(c, parent_task_id)
-        if (
-            not parent
-            or not (parent["can_retry"] or parent["can_resume"])
-            or parent["params"] != task_parameters(kind, sid, limit)
+        try:
+            parent = require_task_run(c, parent_task_id)
+        except LookupError as exc:
+            raise HTTPException(409, "原任务记录不存在，请刷新任务详情") from exc
+        if not (parent.can_retry or parent.can_resume) or parent.params != task_parameters(
+            kind, sid, limit
         ):
             raise HTTPException(409, "原任务状态或参数已变化，请刷新任务详情")
-        targets, completed, context = parent["targets"], parent["completed"], parent["context"]
+        targets, completed, context = parent.targets, parent.completed, parent.context
     else:
         if kind in ("specs", "both", "sweep"):
             sweep = kind == "sweep"
@@ -311,12 +316,33 @@ def _register(c, kind, actor, sid, limit, parent_task_id, schedule):
     return idx
 
 
+def record_dispatch(conn, user, idx, kind, sid=None, limit=8, parent_task_id=None):
+    """和本次登记共用写事务。研究重试由同步执行路径在归档成功时调用。"""
+    retry = parent_task_id is not None
+    detail = (
+        f"基于历史任务 #{parent_task_id} ({kind}) 触发重试/续跑 -> 新任务 #{idx}"
+        if retry
+        else f"触发数据更新任务 kind={kind}, sid={sid}, limit={limit}"
+    )
+    record_audit_log(
+        actor_id=user["id"],
+        actor_username=user["username"],
+        action=f"update_center.{'retry' if retry else 'run'}.{kind}",
+        target_type="ev_run",
+        target_id=str(idx),
+        result="completed" if kind in ("research", "research_fetch") else "running",
+        detail=detail,
+        conn=conn,
+    )
+
+
 def start(
     kind,
     actor,
     sid=None,
     limit=8,
     *,
+    user=None,
     parent_task_id=None,
     schedule=None,
     cancel: Event | None = None,
@@ -345,9 +371,13 @@ def start(
                 return None
             if cancel is not None and cancel.is_set():
                 return None
+            operator = check_write_access(c, user) if user is not None else None
+            if operator is not None:
+                actor = operator["username"]
             idx = _register(c, kind, actor, sid, limit, parent_task_id, schedule)
             if kind in ("sweep", "full"):
-                sc.STOP_SWEEP.clear()
+                # 旧任务的停止请求可能在提交审计之后才发出。每个任务持有独立信号。
+                sc.STOP_SWEEP = Event()
             try:
                 threading.Thread(target=worker, daemon=True).start()
                 if schedule is not None and not schedule.get("inbox_changed"):
@@ -361,7 +391,7 @@ def start(
                 message = f"任务线程启动失败：{exc}"[:400]
                 finish_task_run(c, idx, "失败", message, now(), error_detail=message)
                 record_audit_log(
-                    actor_id=None,
+                    actor_id=operator["id"] if operator is not None else None,
                     actor_username=actor,
                     action=f"update_center.start.{kind}",
                     target_type="ev_run",
@@ -370,6 +400,10 @@ def start(
                     detail=message,
                     conn=c,
                 )
+            else:
+                if operator is not None:
+                    # 写入失败直接回滚。尚未收到 ready 的线程不会执行任务。
+                    record_dispatch(c, operator, idx, kind, sid, limit, parent_task_id)
         if failure is not None:
             raise failure
         accepted = True

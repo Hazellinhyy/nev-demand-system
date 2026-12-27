@@ -15,7 +15,7 @@ NEV = {"energy_type": "新能源汽车"}
 def test_vehicle_spelling_from_candidate_through_export(client, version):
     headers = {"X-NEV-Version": version}
     sales = (market_service.BASELINE if version == "baseline" else market_service.EXTENDED).sales
-    expected = sales[sales.vehicle.eq("Model Y")]
+    expected = sales.loc[sales.vehicle.eq("Model Y")]
     assert not expected.empty and set(expected.energy_type) == {"纯电动"}
     total = int(expected.sales.sum())
     keyword = "ｍＯＤＥＬｙ"
@@ -64,7 +64,7 @@ def test_alias_and_name_collision_do_not_select_another_identity(client):
     # 在隔离快照中模拟未来导入两个只差空格的不同名称。即使筛选的月份排除了其中一行，
     # 也不能把输入自动匹配到另外一个车系。
     sales = market_service.get_extended_sales()
-    rows = sales[sales.vehicle.eq("Model Y")].sort_values("month").iloc[:2].copy()
+    rows = sales.loc[sales.vehicle.eq("Model Y")].sort_values("month").iloc[:2].copy()
     rows.loc[rows.index[0], "vehicle"] = "ModelY"
     market_service.publish_extended(rows, 0, None)
     params = {"vehicle": "model y", "start": rows.month.iloc[1].strftime("%Y-%m")}

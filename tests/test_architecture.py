@@ -58,6 +58,7 @@ def test_dependency_direction(modules, sources, forbidden):
         for source, (package, tree) in modules.items()
         if belongs(source, sources)
         for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
         for target in imports(node, package, modules)
         if belongs(target, forbidden)
     ]

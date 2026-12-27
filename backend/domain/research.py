@@ -5,15 +5,26 @@ from __future__ import annotations
 from collections.abc import Callable
 from math import cos, pi, sin, sqrt
 from statistics import mean
+from typing import TypedDict
 
 import numpy as np
 
 from .teacher_books import month_at
 
+
+class AlgorithmSpec(TypedDict):
+    name: str
+    kind: str
+    family: str
+    parameters: dict[str, object]
+    min_train_months: int
+    dependencies: list[str]
+
+
 STAGES = ("上月值", "上年同月", "近三月均值", "销量回归", "特征修正")
 POWER = ("上月值", "上年同月", "近三月均值", "近十二月阻尼趋势")
-RESEARCH_ALGORITHMS = [
-    dict(
+RESEARCH_ALGORITHMS: list[AlgorithmSpec] = [
+    AlgorithmSpec(
         name="两阶段滚动回测",
         kind="rolling",
         family="动态回归",
@@ -21,7 +32,7 @@ RESEARCH_ALGORITHMS = [
         min_train_months=18,
         dependencies=["numpy"],
     ),
-    dict(
+    AlgorithmSpec(
         name="全国装车量基准",
         kind="battery",
         family="趋势与季节基准",
@@ -230,10 +241,14 @@ def rolling_analysis(data: dict) -> dict:
 
 
 def _scenario(structure: dict, capacity: dict, change: float) -> float | None:
-    pairs = [(structure.get(k), capacity.get(k + "_kwh")) for k in ("bev", "phev", "erev")]
-    if not all(a is not None and b is not None for a, b in pairs):
-        return None
-    return sum(a * b for a, b in pairs) / 100 * (1 + change / 100)
+    demand = []
+    for kind in ("bev", "phev", "erev"):
+        sales, kwh = structure.get(kind), capacity.get(kind + "_kwh")
+        if sales is None or kwh is None:
+            return None
+        demand.append(sales * kwh)
+    # 销量单位为万辆，容量为 kWh/辆，换算得到 GWh。
+    return sum(demand) / 100 * (1 + change / 100)
 
 
 def battery_conflict(row: dict) -> bool:

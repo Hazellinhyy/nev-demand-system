@@ -12,8 +12,15 @@ from ..domain.forecasting import (
     extract_last_contiguous_series,
     peer,
 )
-from ..domain.forecasting.algorithms import checked_forecast
+from ..domain.forecasting.algorithms import (
+    SARIMA_INITIALIZATION,
+    SARIMA_SEASONAL_START,
+    ForecastRangeError,
+    checked_forecast,
+    effective_model,
+)
 from ..domain.forecasting.registry import PRESETS
+from ..domain.forecasting.validation import last_observation
 from . import peer_forecast
 from .market_service import (
     MarketSnapshot,
@@ -29,7 +36,7 @@ def _vehicle_rows(
     vehicle: str, energy_type: Optional[str], snapshot: MarketSnapshot
 ) -> pd.DataFrame:
     d = filtered_sales(energy_type, snapshot)
-    d = d[d.vehicle.eq(query_name(vehicle, snapshot.sales))]
+    d = d.loc[d.vehicle.eq(query_name(vehicle, snapshot.sales))]
     if d.empty:
         raise HTTPException(404, "没有找到该车型在当前能源类型筛选下的销量记录")
     # 车系请求没有厂商和编号参数。身份不唯一时拒绝合计，禁止将不同车系拼接为连续序列。
@@ -46,17 +53,20 @@ def _series_for_vehicle(vehicle: str, energy_type: Optional[str]) -> pd.Series:
 
 
 def _observations(rows: pd.DataFrame, series: pd.Series) -> list[dict]:
-    d = rows[rows.month.isin(series.index)].sort_values(["month", "rank"])
+    columns = ["month", "rank", "maker", "sales", "energy_type", "energy_note"]
+    d = rows.loc[rows.month.isin(series.index), columns].sort_values(["month", "rank"])
     return [
         {
-            "月份": r.month.strftime("%Y-%m"),
-            "排名": int(r.rank) if pd.notna(r.rank) else None,
-            "厂商": r.maker,
-            "销量": int(r.sales),
-            "能源类别": r.energy_type,
-            "依据及生效月": r.energy_note,
+            "月份": month.strftime("%Y-%m"),
+            "排名": int(rank) if pd.notna(rank) else None,
+            "厂商": maker,
+            "销量": int(sales),
+            "能源类别": energy_type,
+            "依据及生效月": energy_note,
         }
-        for r in d.itertuples()
+        for month, rank, maker, sales, energy_type, energy_note in d.itertuples(
+            index=False, name=None
+        )
     ]
 
 
@@ -92,7 +102,7 @@ def named_metrics(values: np.ndarray, name: str, minimum: int) -> Optional[dict]
         **forecasting._metrics(values[-test_size:], pred),
         "test_months": test_size,
         "train_months": size - test_size,
-        "validation_model": name,
+        "validation_model": effective_model(values[:-test_size], name),
     }
 
 
@@ -128,6 +138,8 @@ def estimate(
             raise HTTPException(409, "该实验缺少三个月车群参数，无法复算。")
         try:
             return peer.forecast(values, peer_inputs)
+        except ForecastRangeError as exc:
+            raise HTTPException(409, str(exc)) from exc
         except (ValueError, KeyError, TypeError) as exc:
             raise HTTPException(409, "车群参数不完整或版本不符，无法复算。") from exc
     if selected == AUTO_ALGORITHM:
@@ -155,6 +167,8 @@ def estimate(
                     f"{selected} 使用完整历史拟合未收敛，未生成预测。请更换算法或使用自动选择。",
                 )
             metrics = named_metrics(values, selected, minimum)
+        except ForecastRangeError as exc:
+            raise HTTPException(409, str(exc)) from exc
         except (
             ValueError,
             RuntimeError,
@@ -170,13 +184,33 @@ def estimate(
             raise HTTPException(
                 400, f"{selected} 未能产生完整有效的预测，请核对样本或更换算法。"
             ) from exc
-        model_name = selected
+        model_name = effective_model(values, selected)
     return (
         [int(round(x)) for x in checked_forecast(forecast_values, horizon)],
         model_name,
         metrics,
         selected,
     )
+
+
+def model_note(algorithm: str | None, model: str, months: int, metrics: dict | None) -> str:
+    """实际执行的回退策略与标定方法，供单车页和归档报告共同说明。"""
+    if algorithm and model != algorithm:
+        return f"选择了{algorithm}，当前历史只能使用{model}。"
+    selection = (
+        f"按所选算法 {algorithm} 重新拟合全部连续月份。"
+        if algorithm
+        else "按可用样本长度与收敛状态自动选择，留出验证和最终拟合分别选模。"
+    )
+    if model.startswith("SARIMA") and months < SARIMA_SEASONAL_START:
+        return selection + SARIMA_INITIALIZATION
+    if (
+        metrics
+        and metrics["validation_model"].startswith("SARIMA")
+        and (metrics.get("train_months") or months - metrics["test_months"]) < SARIMA_SEASONAL_START
+    ):
+        return selection + "留出检验中，" + SARIMA_INITIALIZATION
+    return selection
 
 
 def get_forecast(
@@ -189,7 +223,7 @@ def get_forecast(
     d, series, scope, obs = capture_history(vehicle, energy_type, snapshot)
     if scope["stale"]:
         raise HTTPException(409, scope["date_note"] + "请进入模型比较查看回测。")
-    values = series.astype(float).values
+    values = series.to_numpy(dtype=float)
     peer_inputs = None
     if (algorithm or "").strip() == peer.NAME:
         peer_inputs = peer_forecast.inputs(snapshot, energy_type, series, horizon)
@@ -197,7 +231,7 @@ def get_forecast(
         values, horizon, algorithm, peer_inputs=peer_inputs
     )
     future_idx = pd.date_range(
-        series.index.max() + pd.offsets.MonthBegin(1),
+        last_observation(series) + pd.offsets.MonthBegin(1),
         periods=horizon,
         freq="MS",
     )
@@ -222,7 +256,11 @@ def get_forecast(
         "peer_inputs": peer_inputs,
         "series_note": scope["date_note"],
         "note": scope["date_note"]
-        + (peer_forecast.explanation(peer_inputs) if peer_inputs else "")
+        + (
+            peer_forecast.explanation(peer_inputs)
+            if peer_inputs
+            else model_note(selected, model_name, len(values), metrics)
+        )
         + snapshot.label
         + "。从该车系最近连续销量记录的下一个月起预测。预测值为统计估计，不能替代实际销量。"
         "当前算法不提供预测区间，结果中不展示区间。",

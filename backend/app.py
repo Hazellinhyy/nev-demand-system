@@ -6,7 +6,6 @@ from threading import Lock
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
-from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -104,7 +103,12 @@ def _build_base_app() -> FastAPI:
                     "detail": [{"msg": "请检查账号、角色、状态或分页参数，不能提交空值或多余字段"}]
                 },
             )
-        return await request_validation_exception_handler(request, exc)
+        # 只返回调用方定位字段所需的信息。原输入可能包含报告、来源地址或不可编码的非有限数值。
+        problems = [
+            {key: error[key] for key in ("type", "loc", "msg") if key in error}
+            for error in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": problems})
 
     application.middleware("http")(version_scope_middleware)
     application.middleware("http")(_request_id)

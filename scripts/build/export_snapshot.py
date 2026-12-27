@@ -8,6 +8,8 @@ import io
 import json
 from pathlib import Path
 
+import pandas as pd
+
 from backend.core.database import db_conn
 from scripts.paths import RECHECKS, ROOT, directory_url
 from scripts.snapshot import isolated_snapshot
@@ -73,7 +75,10 @@ def generate(out):
         with writer(out / "在售配置异常.csv") as fp:
             w = csv.writer(fp)
             w.writerow(["车系", "车系编号", "异常配置数", "自动校验说明", "快照时间", "来源"])
-            for r in info["items"]:
+            items = info["items"]
+            if not isinstance(items, list) or len(items) != info["checked"]:
+                raise ValueError("已核验配置页数与明细不符")
+            for r in items:
                 if not r["issue"]:
                     continue
                 _, pg = sc.page_for(c, r["id"])
@@ -90,11 +95,12 @@ def generate(out):
     entries = []
     for name, part in d.groupby("vehicle"):
         sums = part.groupby("month").sales.sum().sort_index()
-        idx = sums.index.to_period("M").asi8
+        dates = pd.DatetimeIndex(sums.index)
+        idx = dates.to_period("M").to_numpy(dtype="int64")
         n = 1
         while n < len(idx) and idx[-n] - idx[-n - 1] == 1:
             n += 1
-        months = sums.index[-n:].strftime("%Y-%m").tolist()
+        months = dates.strftime("%Y-%m").tolist()[-n:]
         volume = list(map(int, sums.values[-n:]))
         if sums.index.max() < cutoff:
             state = "仅回测" if n >= 22 else "观测滞后"
@@ -111,31 +117,25 @@ def generate(out):
     with writer(out / "分析用销量与能源依据.csv") as fp:
         w = csv.writer(fp)
         w.writerow(["年月", "排名", "车型", "销量", "厂商", "能源类别", "依据与生效月", "来源"])
-        for row in m.view().sort_values(["month", "rank"]).itertuples():
-            period = row.month.strftime("%Y-%m")
+        fields = ["month", "rank", "vehicle", "sales", "maker", "energy_type", "energy_note"]
+        rows = m.view().loc[:, fields].sort_values(["month", "rank"])
+        for month, rank, vehicle, sales, maker, energy, note in rows.itertuples(
+            index=False, name=None
+        ):
+            period = month.strftime("%Y-%m")
+            pos = int(rank)
+            volume = int(sales)
             source = "教师月表" if period <= "2026-05" else "鸥维网页"
-            if period < "2026-05" and (row.vehicle, row.maker) in ALIASES.values():
+            if period < "2026-05" and (vehicle, maker) in ALIASES.values():
                 source = "教师月表 · 分析名已关联"
             if period == "2026-05":
-                pos = int(row.rank)
                 if pos >= 601:
                     source = "鸥维并列组复核" if pos != 607 else "鸥维两次复采补入"
-                elif (row.vehicle, row.maker) in ALIASES.values():
+                elif (vehicle, maker) in ALIASES.values():
                     source = "教师销量 · 鸥维名称对照"
-                assert (row.vehicle, int(row.sales), row.maker) == tuple(revised[pos - 1][2:5])
-            source = notes().get((period, int(row.rank)), source)
-            w.writerow(
-                [
-                    period,
-                    int(row.rank),
-                    row.vehicle,
-                    int(row.sales),
-                    row.maker,
-                    row.energy_type,
-                    row.energy_note,
-                    source,
-                ]
-            )
+                assert (vehicle, volume, maker) == tuple(revised[pos - 1][2:5])
+            source = notes().get((period, pos), source)
+            w.writerow([period, pos, vehicle, volume, maker, energy, note, source])
     template = (ROOT / "docs/overview_template.html").read_text(encoding="utf8")
     target = out.parent / "打开即看.html"
     target.write_text(

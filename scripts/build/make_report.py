@@ -59,7 +59,13 @@ def build(dest, report_dir=None):
     moved = sum(r[-1] == "同销量调序" for r in by_car)
     matched = sum(r[-1] == "原排名相同" for r in by_car) + moved
     assert matched == 594 and moved == 8
-    assert sum(r[3] for r in may["rows"]) == sum(r[3] for r in teacher()) == 1522225
+    total = 0
+    for row in teacher():
+        sales = row[3]
+        if type(sales) is not int or sales < 0:
+            raise ValueError(f"五月教师原表第 {row[1]} 名销量不是非负整数")
+        total += sales
+    assert sum(r[3] for r in may["rows"]) == total == 1522225
     new = [r for k, v in live.items() if k > "2026-05" and v["complete"] for r in v["rows"]]
     (dest / "increment.csv").write_bytes(csv_data([FIELDS] + new))
     page_log = [

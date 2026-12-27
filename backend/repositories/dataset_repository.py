@@ -4,7 +4,7 @@ import json
 import sqlite3
 from typing import Dict, List, Optional
 
-from ..core.database import db_conn
+from ..core.database import db_conn, inserted_id
 
 SOURCE_CATEGORIES: Dict[str, str] = {
     "教师两阶段销量": "四车销量、回测与预测分开存储，供独立实验使用",
@@ -93,7 +93,7 @@ def insert_dataset(
             json.dumps(columns, ensure_ascii=False),
         ),
     )
-    return int(cur.lastrowid)
+    return inserted_id(cur)
 
 
 def list_datasets_rows() -> List[Dict[str, object]]:

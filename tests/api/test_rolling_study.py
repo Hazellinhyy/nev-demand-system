@@ -63,9 +63,12 @@ def test_reconstruct_rolling_pairs_and_predictions():
 
 def test_development_period_stops_before_scored_months():
     trial = development()
+    assert isinstance(trial["origins"], list) and trial["origins"]
     assert study.targets(trial["origins"][-1])[-1] == study.ORIGINS[0]
     assert trial["paired"] == 360
-    assert trial["scores"]["adjusted"]["mae"] == 1923.128
+    scores = trial["scores"]
+    assert isinstance(scores, dict)
+    assert scores["adjusted"]["mae"] == 1923.128
 
 
 def test_weighted_zero_short_and_extreme_history():

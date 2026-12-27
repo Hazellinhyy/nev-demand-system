@@ -12,6 +12,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from ..schemas.inventory import InventoryRequest, InventoryResponse
 from .experiment_service import run_compare_models
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -190,6 +191,18 @@ def _response(output: BytesIO, filename: str, mime: str) -> StreamingResponse:
             "Cache-Control": "private, no-store",
         },
     )
+
+
+def _workbook() -> Workbook:
+    book = Workbook()
+    book.remove(book.worksheets[0])
+    return book
+
+
+def _workbook_response(book: Workbook, filename: str) -> StreamingResponse:
+    output = BytesIO()
+    book.save(output)
+    return _response(output, filename, _XLSX)
 
 
 def _text(value):
@@ -462,8 +475,7 @@ def saved_excel_response(run: dict, *, include_reproduction: bool = True) -> Str
         return _response(
             BytesIO(excel_bytes(run["result"]["single"])), f"nev_run_{run['id']}.xlsx", _XLSX
         )
-    book = Workbook()
-    book.remove(book.worksheets[0])
+    book = _workbook()
     _sheet(book, "报告信息", [{"字段": k, "内容": v} for k, v in _metadata(run).items()])
     _sheet(book, "指标摘要", [{"指标": k, "数值": v} for k, v in _metrics(run).items()])
     if not run["summary_only"]:
@@ -487,9 +499,7 @@ def saved_excel_response(run: dict, *, include_reproduction: bool = True) -> Str
             ],
         )
         book["完整快照"].sheet_state = "hidden"
-    output = BytesIO()
-    book.save(output)
-    return _response(output, f"nev_run_{run['id']}.xlsx", _XLSX)
+    return _workbook_response(book, f"nev_run_{run['id']}.xlsx")
 
 
 def saved_markdown_response(run: dict, *, include_reproduction: bool = True) -> StreamingResponse:
@@ -543,12 +553,9 @@ def build_experiment_excel_response(
     version_digest: str | None = None,
 ) -> StreamingResponse:
     comp = run_compare_models(vehicle, horizon, energy_type, version_digest=version_digest)
-    book = Workbook()
-    book.remove(book.worksheets[0])
+    book = _workbook()
     _comparison_sheets(book, comp)
-    output = BytesIO()
-    book.save(output)
-    return _response(output, "nev_experiment_report.xlsx", _XLSX)
+    return _workbook_response(book, "nev_experiment_report.xlsx")
 
 
 def build_experiment_markdown_response(
@@ -564,3 +571,60 @@ def build_experiment_markdown_response(
     return _response(
         BytesIO("\n".join(lines).encode("utf-8-sig")), "nev_experiment_report.md", "text/markdown"
     )
+
+
+def inventory_excel_response(
+    report: dict, params: InventoryRequest, plan: InventoryResponse
+) -> StreamingResponse:
+    """试算依据与逐月到货计划独立交付，经营输入不混入原预测档案。"""
+    book = _workbook()
+    info = {
+        "用途": "按月估算可售车源缺口，不构成采购单或交付承诺。",
+        "单车报告编号": plan.run_id,
+        "厂商 / 车系": f"{report['maker']} / {report['vehicle']}",
+        "能源范围": report.get("energy_type") or "全部能源类型",
+        "归档模型": report["model"],
+        "归档市场版本": _version(report),
+        "归档数据摘要": params.expected_digest,
+        "本次所选版本数据截至": plan.market_cutoff,
+        "当前版本与归档": "不同，沿用原预测" if plan.version_changed else "相同",
+        "本月（北京时间）": plan.current_month,
+        "试算起月": params.opening_month,
+        "时间口径": "以起月月初为决策点。过去或已有市场实绩的月份仅供复盘。本月需用月初库存。",
+        "月初可售（辆）": params.opening_stock,
+        "月末库存目标（辆）": params.target_stock,
+        "到货提前期（月）": params.lead_months,
+        "本店假设份额（%）": params.share_percent if params.share_percent is not None else "未使用",
+        "需求依据": "按月手填优先，空白按归档预测乘自填份额四舍五入，门店需求均为假设。",
+        "对照口径": "仅计确定到货，缺车量按月累计，当月未满足的需求不转入下月。",
+        "补货口径": "假设月内销售前到货。建议到货补足需求和目标库存，提前期不足时不追加。",
+        "累计需求（辆）": plan.total_demand,
+        "不追加时缺车（辆）": plan.total_shortage,
+        "建议追加（辆）": plan.total_additional,
+        "追加后仍缺（辆）": plan.total_unmet,
+        "试算摘要": plan.plan_digest,
+    }
+    _sheet(book, "试算依据", [{"项目": k, "内容": v} for k, v in info.items()])
+    _sheet(
+        book,
+        "逐月计划",
+        [
+            {
+                "月份": row.month,
+                "市场预测（辆）": row.market_sales,
+                "门店需求（辆）": row.demand,
+                "需求依据": "手填" if row.manual else "份额估算",
+                "确定到货（辆）": row.incoming,
+                "不追加时缺车（辆）": row.shortage,
+                "试算期初（辆）": row.opening,
+                "建议追加到货（辆）": row.additional,
+                "最晚下单月": row.order_month,
+                "追加后仍缺（辆）": row.unmet,
+                "试算期末（辆）": row.closing,
+            }
+            for row in plan.rows
+        ],
+    )
+    for index in range(2, len(info) + 2):
+        book["试算依据"].row_dimensions[index].height = 34
+    return _workbook_response(book, f"nev_inventory_{plan.run_id}.xlsx")

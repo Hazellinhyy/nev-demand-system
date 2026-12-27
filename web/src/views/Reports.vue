@@ -12,6 +12,7 @@ import { useSession } from '../stores/session'
 import ReportFilterPanel from '../components/ReportFilterPanel.vue'
 import Feedback from '../components/Feedback.vue'
 import ForecastOutcomes from '../components/ForecastOutcomes.vue'
+import InventoryPlan from '../components/InventoryPlan.vue'
 import Modal from '../components/Modal.vue'
 import LineChart from '../components/LineChart.vue'
 
@@ -641,6 +642,12 @@ const metrics = computed(() =>
                 </tbody>
               </table>
             </div>
+            <InventoryPlan
+              v-if="session.analyst && selected.can_rerun && single.forecast_labels.length"
+              :key="selected.id"
+              :run-id="selected.id"
+              :forecast="single"
+            />
             <details>
               <summary>历史实际销量 · {{ single.history_labels.length }} 个月</summary>
               <div class="table-wrap">

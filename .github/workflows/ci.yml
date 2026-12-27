@@ -82,6 +82,7 @@ jobs:
           python web/tests/browser_graduation.py --channel chromium
           python web/tests/browser_energy.py --channel chromium
           python web/tests/browser_accessibility.py --channel chromium
+          python web/tests/browser_inventory.py --channel chromium
           python web/tests/browser_offline.py --channel chromium
 
   desktop-smoke:

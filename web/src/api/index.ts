@@ -99,11 +99,15 @@ export const post = <T = unknown>(url: string, body?: unknown) =>
 export const patch = <T = unknown>(url: string, body: unknown) =>
   api<T>(url, { method: 'PATCH', body: JSON.stringify(body) })
 
-export async function download(url: string, filename: string, signal: AbortSignal) {
+export async function download(url: string, filename: string, signal: AbortSignal, payload?: unknown) {
   const token = localStorage.getItem(TOKEN_KEY)
   const version = activeVersion()
   const identity = sessionRequests.signal
-  const blob = await (await request(url, { signal })).blob()
+  const response = await request(url, {
+    signal,
+    ...(payload === undefined ? {} : { method: 'POST', body: JSON.stringify(payload) }),
+  })
+  const blob = await response.blob()
   if (
     identity.aborted ||
     signal.aborted ||

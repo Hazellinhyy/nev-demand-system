@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
@@ -68,6 +69,9 @@ def test_documented_api_and_access_levels():
         for method in methods:
             actual[method, route.path] = next(iter(roles), "公开")
     assert actual == documented
+    totals = re.findall(r"^\| (公开|登录|分析|管理) \|[^\n]*\| (\d+) \|$", doc, re.M)
+    assert {role: int(count) for role, count in totals} == Counter(actual.values())
+    assert f"{len({path for _, path in actual})} 个业务路径、{len(actual)} 个业务操作" in doc
 
 
 def test_app_factory_and_lifecycle(isolated_local_db, monkeypatch):
@@ -84,8 +88,8 @@ def test_app_factory_and_lifecycle(isolated_local_db, monkeypatch):
     for app in (first, second):
         paths = app.openapi()["paths"]
         actual = list(_operations(app.routes))
-        assert len(paths) == 76
-        assert len(actual) == len(set(actual)) == 79
+        assert len(paths) == 77
+        assert len(actual) == len(set(actual)) == 80
         assert {
             ("/api/market/overview", "get"),
             ("/api/market/vehicle", "get"),
@@ -95,6 +99,7 @@ def test_app_factory_and_lifecycle(isolated_local_db, monkeypatch):
             ("/api/forecast/reports", "post"),
             ("/api/forecast-runs/{run_id}/report.pdf", "get"),
             ("/api/forecast-runs/{run_id}/outcomes", "get"),
+            ("/api/forecast-runs/{run_id}/inventory-plan", "post"),
             ("/api/forecast/recommendation", "get"),
             ("/api/forecast/recommendation/study", "get"),
             ("/api/research/comparison", "post"),

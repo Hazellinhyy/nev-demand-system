@@ -569,6 +569,14 @@ def experiment_detail(run_id: int, user: dict) -> dict:
     return items[0]
 
 
+def verified_single(run_id: int, user: dict) -> dict:
+    """只从有权读取且通过完整性检查的单车档案取数。"""
+    run = experiment_detail(run_id, user)
+    if run["kind"] != "single" or not run["can_rerun"]:
+        raise HTTPException(409, "仅支持有完整输入和摘要的单车预测报告。")
+    return run["result"]["single"]
+
+
 def rerun_experiment(run_id: int, user: dict) -> dict:
     run = experiment_detail(run_id, user)
     if not run["can_rerun"]:

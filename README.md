@@ -2,7 +2,7 @@
 
 以车系月销量近似市场需求，结合汽车之家配置按月识别动力类型。系统提供市场分析、销量预测与多模型对比、四车滚动回测、电池需求情景、数据核验及实验报告。FastAPI 与 SQLite 单机运行，随包提供 Vue 3 构建，日常使用无需 Node.js。
 
-[车群预测实验与本轮验收](docs/车群季节修正与复核.md) · [架构复审与性能验收](docs/架构复审与性能验收.md) · [工程复审与回归](docs/系统工程复审与回归.md) · [整改报告与三平台验收](docs/毕业设计整改与三平台验收.md) · [原评审记录](docs/毕业设计评审与专项复核.md) · [需求与系统设计](docs/毕业设计需求与系统设计.md) · [答辩演示流程](docs/答辩演示流程.md)
+[质量目标与持续验收](docs/质量目标与持续验收.md) · [车群预测实验与验收](docs/车群季节修正与复核.md) · [架构复审与性能验收](docs/架构复审与性能验收.md) · [工程复审与回归](docs/系统工程复审与回归.md) · [整改报告与三平台验收](docs/毕业设计整改与三平台验收.md) · [原评审记录](docs/毕业设计评审与专项复核.md) · [需求与系统设计](docs/毕业设计需求与系统设计.md) · [答辩演示流程](docs/答辩演示流程.md)
 
 分析员和管理员可以在「模型评估与比较 → 九期滚动检验」逐期比较五种方法，或在「多车外部检验」复核原八模型规则。在「报告中心」打开单车报告，选择「实绩复核版本」并点击「核对后续实绩」，可直接对照两版的后到销量。离线交付请保留完整的 `docs/验收样例/` 目录。
 
@@ -57,6 +57,16 @@ python3 start.py --profile demo
 
 采集证据与复核步骤见[离线更新与实采验收](docs/销量离线更新与实采验收.md)。软件需求和设计图见[毕业设计需求与系统设计](docs/毕业设计需求与系统设计.md)，功能与测试结果见[改造验收记录](docs/毕业设计改造与验收.md)。
 
+## 门店如何试算补货
+
+分析员或管理员可以从「需求预测」生成单车报告，或在「报告中心」打开可重跑的单车档案，展开预测表下方的「经销商库存试算」。
+
+1. 选一个预测月作为起点。填该月月初可售库存、月末库存目标、从下单到到货需要的整月数。
+2. 逐月填销售之前能确定到货的数量，并填本店预计需求。可直接从 Excel 粘贴「月份、确定到货、门店需求」三列，月份用 `YYYY-MM`。需求空白时须另填本店假设份额。
+3. 比较仅靠确定到货时的缺车量和追加后的缺车量，检查提前期内来不及补货的月份，导出试算 Excel。关闭报告前请自行保存工作簿，门店输入不会写回原实验。
+
+已过的月份只用于复盘。库存按月滚动，无法反映月内到货顺序。门店需求来自使用者的假设，操作不会生成实际订单。详见[口径和适用范围](docs/质量目标与持续验收.md#库存试算)。
+
 ## 开发与测试
 
 激活虚拟环境，macOS 和 Linux 运行 `source .venv/bin/activate`，Windows 命令提示符运行 `.venv\Scripts\activate.bat`。前端重建需要 Node.js 20.19+ 或 22.12+ 和 npm。浏览器测试默认使用本机 Chrome，也可按[前端说明](web/README.md)指定 Chromium 或 Edge。
@@ -67,16 +77,18 @@ python -m pip check
 python -m playwright install chromium
 python -m ruff check backend scripts tests web/tests start.py
 python -m ruff format --check backend scripts tests web/tests start.py
+ty check backend --error-on-warning
 python -m compileall -q backend scripts tests
-python -m pytest --collect-only -q
-python -m pytest -q
 cd web
 npm ci
 npm run lint
+npm run check:python
+npm run check:spelling
 npm run format:check
 npm run typecheck
 npm run build
 cd ..
+python -m pytest -q
 python web/tests/browser_vue.py --channel chromium
 python web/tests/browser_research.py --channel chromium
 python web/tests/browser_concurrency.py --channel chromium
@@ -85,6 +97,8 @@ python web/tests/browser_market.py --channel chromium
 python web/tests/browser_reports.py --channel chromium
 python web/tests/browser_graduation.py --channel chromium
 python web/tests/browser_energy.py --channel chromium
+python web/tests/browser_accessibility.py --channel chromium
+python web/tests/browser_inventory.py --channel chromium
 python web/tests/browser_desktop.py --channel chromium
 python web/tests/browser_offline.py --channel chromium
 python web/tests/browser_offline.py --channel chromium --feed

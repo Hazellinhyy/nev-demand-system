@@ -4,7 +4,7 @@ import numpy as np
 from fastapi import HTTPException
 
 from ..domain.forecasting import _metrics
-from .experiment_service import experiment_detail
+from .experiment_service import verified_single
 from .market_service import (
     BASELINE,
     current_snapshot,
@@ -16,10 +16,7 @@ from .market_service import (
 
 
 def get_outcomes(run_id: int, user: dict) -> dict:
-    run = experiment_detail(run_id, user)
-    if run["kind"] != "single" or not run["can_rerun"]:
-        raise HTTPException(409, "仅支持有完整输入和摘要的单车预测报告。")
-    original = run["result"]["single"]
+    original = verified_single(run_id, user)
     scope = original.get("energy_type")
     maker = original.get("maker")
     snap = current_snapshot()

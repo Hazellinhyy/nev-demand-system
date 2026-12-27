@@ -1,6 +1,6 @@
 # API 兼容性与权限清单
 
-接口清单覆盖 76 个业务路径、79 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
+接口清单覆盖 77 个业务路径、80 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
 
 ## 访问范围
 
@@ -8,13 +8,14 @@
 |---|---|---|---|---|---:|
 | 公开 | 可用 | 可用 | 可用 | 可用 | 16 |
 | 登录 | — | 可用 | 可用 | 可用 | 8 |
-| 分析 | — | — | 可用 | 可用 | 21 |
+| 分析 | — | — | 可用 | 可用 | 22 |
 | 管理 | — | — | — | 可用 | 34 |
 
 - 游客表示未登录，不建立账号。下表的登录、分析、管理权限适用于已完成首次改密的用户。管理员创建的账号在首次改密前只能访问公开接口、查看本人身份和修改本人密码。
 - 受保护请求携带 `Authorization: Bearer <token>`，登录会话有效期 12 小时。文件下载也要带凭据。令牌缺失、过期或已失效通常返回 `401`。角色不足、尚未完成强制改密时访问业务接口、停用账号登录均返回 `403`。
-- 涉及当前市场数据的请求可带 `X-NEV-Version: extended` 选择最新发布版本，缺省或其他值使用 `baseline`。截止月份取 `/api/versions` 当前响应。研究补证版本用独立的 `release_id`。历史实验按保存时的数据读取。
+- 涉及当前市场数据的请求可带 `X-NEV-Version: extended` 选择最新发布版本，省略此头时使用 `baseline`，也可显式传入 `baseline`。空值、其他值和重复头均返回 `400`。截止月份取 `/api/versions` 当前响应。研究补证版本用独立的 `release_id`。历史实验按保存时的数据读取。
 - 报告列表、详情和下载共用可见范围。普通用户仅能访问已发布记录，下载内容为报告正文与业务结果。分析员和管理员在授权范围可导出含复现信息的完整快照，分析员仅能访问自己的记录，管理员可访问全部。列表在同一读事务中按权限过滤、计数和分页。请求页超出末页时返回最后一页，空列表的页码为 1。带有效父编号的详情另有 `can_open_parent`，表示当前账号能否打开来源实验。撤回后普通用户不能再获取该记录。数据集的分析员可见范围为本人上传或已审核通过的档案。
+- 数据库记录编号的取值范围是 `1` 至 `9223372036854775807`。历史核验文件的清单下标另计。参数校验失败时，常规 `422` 响应只保留错误类别、位置和说明，客户端不能依赖 `input` 或 `ctx` 取回原值。会话在写事务前失效时返回 `401`，权限或账号版本变化可返回 `403`。保存失败不返回新实验编号。
 - 表中 `{...}` 为路径变量，其余输入默认为查询参数，标明 JSON 时为请求体。默认响应为 JSON。错误原因通常在 `detail` 中。常见状态含业务参数错误 `400`、记录不存在或报告不可见 `404`、数据变化或运行冲突 `409`、参数校验失败 `422`。
 
 ## 页面及静态入口
@@ -105,6 +106,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `POST` | `/api/forecast-runs` | 分析 | JSON `comparison` 传回完整对比响应，含临时校验标记。兼容原 `vehicle, energy_type, horizon, algorithm, metrics` 摘要提交 | `id, saved`。账号、样本、版本或结果校验失败返回 `409` | 模型评估与比较 |
 | `GET` | `/api/forecast-runs` | 登录 | 可选 `vehicle, energy_type, algorithm, username, date_from, date_to, version, kind, compact, page, page_size` | `items, total, page, page_size`，默认包含 `metrics, result` 和按角色过滤的序列化字段 | 报告中心 |
 | `GET` | `/api/forecast-runs/{run_id}` | 登录 | 实验编号 | 单条记录含 `kind, title, parent_id, config, metrics, result, status, summary_only, can_rerun`，结果按类型存入 `result.single`、`result.comparison` 或 `result.research` | 报告中心 |
+| `POST` | `/api/forecast-runs/{run_id}/inventory-plan` | 分析 | 原单车报告、月初库存、已确认到货、需求或份额、提前期、目标库存。导出时传 `format=xlsx` 和上次响应的 `plan_digest` | 返回库存试算及摘要，或两张表的工作簿。版本或输入不一致返回 `409`，详见[库存试算](质量目标与持续验收.md#库存试算) | 报告中心 |
 | `GET` | `/api/forecast-runs/{run_id}/outcomes` | 分析 | 本人或管理员有权查看的单车报告，`X-NEV-Version` 指定复核版本 | `forecast_digest, version_digest, cutoff, energy_type, paired, points, metrics, note`。按原报告整数预测核对，缺测为空，不写回原档 | 报告中心 |
 | `GET` | `/api/forecast-runs/{run_id}/export.xlsx` | 登录 | 实验编号 | 从已存实验导出 Excel，单车报告含可编辑图表，其他类型为分析员与管理员附快照分片 | 报告中心、模型评估与比较 |
 | `GET` | `/api/forecast-runs/{run_id}/report.pdf` | 登录 | 有权限的单车报告编号 | 从已保存记录渲染中文 PDF，其他类型返回 `409` | 报告中心 |
@@ -140,7 +142,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `POST` | `/api/research/rolling` | 分析 | JSON `book, release_id, save, gate`，可选 `expected_digest, expected_supplement` 防止保存时样本变化，`gate=0.25`，范围 0–1 | `id, series, metrics, scores, details, later, reference, events, checks, protocol` | 专题研究 |
 | `POST` | `/api/research/battery` | 分析 | JSON `book, release_id, save`，可选 `expected_digest, expected_supplement, cutoff` 和 `information_date`（YYYY-MM-DD），`horizon=6` 为 1–12，`method=3` 为 0–3，`change=0` 为 −100 至 200 | `id, series, metrics, scores, details, later, vehicles, protocol` | 专题研究 |
 | `POST` | `/api/research/sync` | 管理 | 无 | `id, release_id, inserted, message`。校验内置补证包并按摘要归档 | 专题研究 |
-| `POST` | `/api/research/collect` | 管理 | JSON `domain, month, url`，可选正整数 `base_id`。领域为 `industry`、`battery` 或 `structure`，限支持的公开页面 | `id, release_id, message, items`。新增补证版本，使用时显式选择 | 专题研究 |
+| `POST` | `/api/research/collect` | 管理 | JSON `domain, month, url`，可选正整数 `base_id`。领域为 `industry`、`battery` 或 `structure`，限支持的公开页面 | `id, release_id, message, items`。新增补证版本，使用时显式选择。指定的基础批次不存在时返回 `404`，不会创建采集任务 | 专题研究 |
 
 两种研究计算均要求 `book` 为概览中对应模板的 `key`（64 位小写十六进制摘要）。`release_id` 可选，默认 `save=false` 时 `id` 为空，传 `true` 时直接生成报告编号。研究月份格式为 `YYYY-MM`。电池概览返回可用的 `cutoffs`，信息日分别限制装车量最终训练区间、乘用车结构与容量的可用月份，未知日期按次月末推定。电池算法编号依次为上月值、上年同月、近三月均值、近十二月阻尼趋势。`change` 是乘用车销量变化百分比。教师数据和补证包不覆盖市场主表。
 
@@ -153,7 +155,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/update-center/tasks/{task_id}` | 管理 | 任务编号 | `task, related_snapshots, related_spec_pages, retry_attempts_logged, retry_logs, supported_actions` | 数据采集任务、历史核验 |
 | `POST` | `/api/update-center/tasks/{task_id}/retry` | 管理 | 历史任务编号 | `id, kind, retried_from`。沿用原参数并新建关联任务，原任务运行中或缺少关键重放依据时返回 `409` | 数据采集任务、历史核验 |
 | `POST` | `/api/update-center/run/{kind}` | 管理 | `kind` 取 `offline, verify, next, both, specs, catalog, sweep, full, transfer` 之一。可选 `sid` 仅供 `specs`，`limit=8`，范围 1–50 | `id`，已有运行任务时返回 `409` | 数据采集任务、历史核验 |
-| `POST` | `/api/update-center/stop-sweep` | 管理 | 无 | `message`。请求在当前页面完成后停止，无可停止的批次时返回 `409` | 数据采集任务、历史核验 |
+| `POST` | `/api/update-center/stop-sweep` | 管理 | 可选 `task_id`，新版页面传入正在显示的任务编号 | `message`。请求在当前采集页完成后停止。任务已更换或无可停止批次时返回 `409`。旧客户端省略编号时作用于当前批次 | 数据采集任务、历史核验 |
 | `PATCH` | `/api/update-center/schedule` | 管理 | JSON `enabled` 布尔值、`hours` 整数，范围 24–8760，可选 `update_mode` 为 `auto, offline, online`。页面提交读取时的 `schedule_version`，旧客户端省略时维持原行为 | `enabled, hours, update_mode, schedule_version, next_run_iso`。计划版本冲突返回 409，不覆盖已保存的计划 | 数据采集任务 |
 | `GET` | `/api/update-center/compare.csv` | 管理 | `mode=rank`，另可选 `model, release` | 按排名、车系或复核口径导出 CSV | 数据采集任务 |
 | `POST` | `/api/update-center/offline-packages` | 管理 | `multipart/form-data` 的 `file`，最大 8 MiB | `name, month, sha256, row_count, created`，仅校验暂存。用 `run/offline` 或定时任务发布 | 数据采集任务 |

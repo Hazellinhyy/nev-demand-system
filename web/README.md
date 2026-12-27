@@ -14,7 +14,7 @@ npm run typecheck
 npm run build
 ```
 
-ESLint 检查 Vue、TypeScript 和构建配置。Prettier 检查手写源码及入口文件格式，可用 `npm run format` 修正。
+ESLint 检查 Vue、TypeScript 和构建配置，警告也会阻止验收。`npm run typecheck` 同时校验未使用的参数和局部变量。`npm run check:python` 检查整个项目，需先按[根目录说明](../README.md#开发与测试)准备 `.venv` 和可选算法依赖。`npm run check:spelling` 使用仓库内的术语表检查前后端源码。Prettier 检查手写源码及入口文件格式，可用 `npm run format` 修正。
 
 构建会先运行 `vue-tsc --noEmit`，再生成包含哈希资源名的 `dist/` 目录。仅修改 `src/`、`public/` 和构建配置，从锁文件安装后提交完整的 `dist/`，包括移除失去引用的旧哈希资源。打包时同时保留 `dist/.vite/manifest.json`，启动校验会读取清单中的路由分块。
 
@@ -67,6 +67,8 @@ python web/tests/browser_market.py --channel chromium
 python web/tests/browser_reports.py --channel chromium
 python web/tests/browser_graduation.py --channel chromium
 python web/tests/browser_energy.py --channel chromium
+python web/tests/browser_accessibility.py --channel chromium
+python web/tests/browser_inventory.py --channel chromium
 python web/tests/browser_desktop.py --channel chromium
 python web/tests/browser_offline.py --channel chromium
 python web/tests/browser_offline.py --channel chromium --feed
@@ -78,6 +80,8 @@ python web/tests/browser_offline.py --channel chromium --feed
 
 - 固定能源、版本、车型和期数，根据随包样本核对市场指标、能源分布、逐月销量、单车预测及多模型对比。核对 API、SVG 提示值和页面表格。显示的整车销量和指标须一致，未取整的浮点数组允许相对误差 1e-12 或绝对误差 1e-9。
 - 检查认证与版本请求头、四类菜单、角色变更、快照保存及导出、发布前后普通用户所见范围、归档上传审核删除、关闭定时调度、配置详情与文件、历史报告、账号退出。
+- `browser_inventory.py` 从真实单车档案发起库存试算，核对逐月结果、版本切换、请求失效、Excel 回读和移动端布局。运行前同样需要 `npm ci`。
+- `browser_accessibility.py` 需要 `web` 下先执行 `npm ci`。用本地 axe-core 检查管理员可访问的 14 条路由和登录框、移动导航、搜索候选、表格等交互状态。脚本对所有命中规则的违规节点报错，不按严重度跳过。键盘可用性还由主流程和市场脚本验证。
 - `browser_vue.py` 在 1440、1024、768、390 像素下检查 13 个路由是否出现页面级横向溢出，表格可在内部横向滚动。遇到未处理异常、控制台错误或失败的 HTTP 请求时测试失败。
 - `browser_workspace.py` 验证并发修改更新计划、权限变更、停用账号、错版筛选重读和过期的模型比较链接。脚本将计划冲突的 409 与停用会话的 401 作为预期拒绝逐一断言。
 - `browser_market.py` 核对真实车系检索、同名分项、列表与详情往返、全量 CSV 和版本信息缺失时的近 12 个月查询。

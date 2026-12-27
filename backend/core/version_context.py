@@ -7,11 +7,6 @@ from starlette.responses import JSONResponse
 ACTIVE: ContextVar[str] = ContextVar("active_version", default="baseline")
 
 
-def get_active_version() -> str:
-    """获取当前请求上下文的数据版本（'baseline' 或 'extended'）。"""
-    return "extended" if ACTIVE.get() == "extended" else "baseline"
-
-
 def is_extended_version() -> bool:
     """判断当前请求上下文是否为自动更新版（extended）。"""
     return ACTIVE.get() == "extended"

@@ -127,10 +127,6 @@ def review_snapshot(
     )
 
 
-def snapshot_note(conn: sqlite3.Connection, idx: int) -> str:
-    return conn.execute("SELECT note FROM ev_snapshots WHERE id=?", (idx,)).fetchone()[0]
-
-
 def snapshots_for_task(conn: sqlite3.Connection, task_id: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT id,month,state,origin,created,note,body,task_id FROM ev_snapshots "

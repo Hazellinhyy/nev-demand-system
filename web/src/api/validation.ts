@@ -5,7 +5,7 @@ export const methods = [
 ] as const
 export const peerName = '车群季节修正'
 export const holdoutMethods = [...methods, ['weighted', '季节修正加权均值'], ['peer', peerName]] as const
-export type Method = (typeof methods)[number][0]
+type Method = (typeof methods)[number][0]
 export type Scoring = {
   mae: number
   rmse: number
@@ -13,10 +13,10 @@ export type Scoring = {
   smape: number
   wape?: number | null
 }
-export type Scores = Record<Method, Scoring>
+type Scores = Record<Method, Scoring>
 type HoldoutKey = (typeof holdoutMethods)[number][0]
 export type HoldoutScores = Partial<Record<HoldoutKey, Scoring>>
-export interface Evaluation {
+interface Evaluation {
   algorithm: string | null
   reason: string
   actual: (number | null)[]

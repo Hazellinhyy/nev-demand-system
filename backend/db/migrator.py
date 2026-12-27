@@ -17,7 +17,7 @@ from ..core.database import db_conn
 from ..core.files import file_sha256
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
-DEFAULT_BACKUP_ROOT = BACKUP_DIR
+DEFAULT_BACKUP_ROOT: Path = BACKUP_DIR
 
 _ALTER_ADD_COL_RE = re.compile(
     r"^ALTER\s+TABLE\s+([A-Za-z0-9_]+)\s+ADD\s+(?:COLUMN\s+)?([A-Za-z0-9_]+)\b",
@@ -410,7 +410,7 @@ def create_backup_bundle(
     db = Path(db_path or get_db_file())
     if not db.is_file() or not db.stat().st_size:
         raise FileNotFoundError(f"源数据库不存在或为空：{db}")
-    root = Path(backup_root or DEFAULT_BACKUP_ROOT)
+    root = Path(backup_root) if backup_root is not None else DEFAULT_BACKUP_ROOT
     folders = {
         "uploads": Path(upload_dir or get_upload_dir()),
         "updates": Path(updates_dir or UPDATES_DIR),

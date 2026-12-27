@@ -11,7 +11,7 @@ export interface Versions {
   spec_revision: string
 }
 
-export interface Vehicle {
+interface Vehicle {
   vehicle: string
   maker: string
   energy_type: string

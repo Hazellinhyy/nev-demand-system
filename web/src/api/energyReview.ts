@@ -7,7 +7,7 @@ export const reviewKinds = {
 }
 
 export type ReviewFilter = keyof typeof reviewKinds
-export type ReviewTotals = {
+type ReviewTotals = {
   rows: number
   sales: number
   matched: number

@@ -1,4 +1,4 @@
-export type CoreField = 'month' | 'rank' | 'vehicle' | 'sales' | 'maker' | 'price_range'
+type CoreField = 'month' | 'rank' | 'vehicle' | 'sales' | 'maker' | 'price_range'
 export type IssueKind =
   | 'unclassified'
   | 'unmatched'
@@ -9,7 +9,7 @@ export type IssueKind =
   | 'volatility'
   | 'gap'
   | 'ambiguous'
-export type ReasonCode = 'early' | 'no_evidence' | 'multiple' | 'unknown' | 'unspecified'
+type ReasonCode = 'early' | 'no_evidence' | 'multiple' | 'unknown' | 'unspecified'
 
 interface ReasonCount {
   code: ReasonCode
@@ -17,7 +17,7 @@ interface ReasonCount {
   rows: number
 }
 
-export interface EnergyCounts {
+interface EnergyCounts {
   total_sales: number
   matched_sales: number
   weighted_rate: number | null

@@ -17,7 +17,7 @@ import {
 } from '@lucide/vue'
 import { useSession } from '../stores/session'
 
-export interface Section {
+interface Section {
   path: string
   title: string
   /** 顶部栏显示的一级模块名称。 */

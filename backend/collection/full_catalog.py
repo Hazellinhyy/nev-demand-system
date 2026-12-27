@@ -10,7 +10,6 @@ import time
 import aiohttp
 from lxml import html
 
-from ..domain.param_data import catalog_map, key, load_fixture, read_clean
 from .autohome import CONFIG
 from .oweidata import digest, now
 
@@ -74,14 +73,6 @@ def extract_current(body):
     ):
         raise ValueError("参数表不完整")
     return dict(name=h[:-4].strip(), count=count, specs=specs, values=rows, year=None)
-
-
-def get_ids():
-    cat = catalog_map(load_fixture("catalogue"))
-    src = read_clean()
-    next(src)
-    names = {key(re.split(r"(?:19|20)\d\d款", r[0])[0]) for r in src}
-    return sorted(cat, key=lambda i: (key(cat[i][1]) not in names, "万" not in cat[i][-1], int(i)))
 
 
 def save(folder, sid, data):

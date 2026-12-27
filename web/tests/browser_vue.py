@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.error import URLError
@@ -46,7 +47,9 @@ VEHICLE = "Model Y"
 
 
 @contextmanager
-def server(admin_name, *, prepare=None):
+def server(
+    admin_name: str, *, prepare: Callable[[Path, dict[str, str]], None] | None = None
+) -> Iterator[tuple[str, str]]:
     """No external URL parameter: mutations are permitted only on the fresh DB."""
     if not (ROOT / "web/dist/index.html").is_file():
         raise SystemExit("请先在 web/ 运行 npm run build")

@@ -586,6 +586,8 @@ def inventory_excel_response(
         "归档模型": report["model"],
         "归档市场版本": _version(report),
         "归档数据摘要": params.expected_digest,
+        "本次所选市场版本": plan.market_version,
+        "本次市场版本摘要": plan.market_digest,
         "本次所选版本数据截至": plan.market_cutoff,
         "当前版本与归档": "不同，沿用原预测" if plan.version_changed else "相同",
         "本月（北京时间）": plan.current_month,

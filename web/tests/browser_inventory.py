@@ -157,6 +157,25 @@ def run(tab: Page, url: str, password: str):
     tab.set_viewport_size({"width": 1440, "height": 900})
     print("PASS 原市场预测、份额估算、手填覆盖、提前期与独立库存滚存，四个宽度及无障碍扫描")
 
+    def publish(action: str, next_action: str):
+        tab.once("dialog", lambda dialog: dialog.accept())
+        modal = tab.locator("dialog[open]")
+        modal.get_by_role("button", name=action, exact=True).click()
+        expect(modal.get_by_role("button", name=next_action, exact=True)).to_be_enabled()
+
+    expected_inputs = form.locator("input").evaluate_all("fields => fields.map(x => x.value)")
+    for action, next_action in (("发布报告", "撤回发布"), ("撤回发布", "发布报告")):
+        publish(action, next_action)
+        expect(form).to_be_visible()
+        assert (
+            form.locator("input").evaluate_all("fields => fields.map(x => x.value)")
+            == expected_inputs
+        )
+        expect(totals.locator("dd")).to_have_text([f"{n:,}" for n in expected])
+        expect(export).to_be_enabled()
+    assert count(tab, endpoint) == 1
+    print("PASS 同一报告发布和撤回保留全部输入、展开状态和已完成的试算，无重新计算")
+
     with tab.expect_download() as download:
         saved = response(tab, endpoint, export.click, auth=True)
     assert saved.request.post_data_json == payload
@@ -213,21 +232,42 @@ def run(tab: Page, url: str, password: str):
     expect(totals).to_have_count(0)
     expect(export).to_have_count(0)
     expect(form).to_contain_text("请重新试算")
+    expect(opening).to_have_value(months[1])
+    expect(stock).to_have_value("1")
+    expect(lead).to_have_value("12")
+    expect(tab.locator("#demand-" + months[1])).to_have_value("9")
     btn(tab, "清空试算").click()
     for field in form.locator("input").all():
         expect(field).to_have_value("")
     print("PASS 编辑取消迟到响应、起月切换、纯手填需求、版本失效和清空")
 
-    tab.once("dialog", lambda dialog: dialog.accept())
-    btn(tab, "发布报告").click()
-    expect(btn(tab, "撤回发布")).to_be_visible()
+    stock.fill("37")
+    tab.locator("#inventoryPaste").fill("未应用的门店计划")
+    publish("发布报告", "撤回发布")
+    expect(stock).to_have_value("37")
+    expect(tab.locator("#inventoryPaste")).to_have_value("未应用的门店计划")
     btn(tab, "关闭").click()
-    logout(tab)
-    account(tab, "inventory_viewer", secrets.token_urlsafe(18))
+    expect(tab.locator("dialog[open]")).to_have_count(0)
+    tab.goto(url + f"/web/#/reports?id={run_id}")
+    btn(tab, "展开试算").click()
+    for field in form.locator("input, textarea").all():
+        expect(field).to_have_value("")
+    expect(totals).to_have_count(0)
+    print("PASS 关闭再打开同一报告，库存与未应用的粘贴草稿全部清空")
+    stock.fill("37")
+    other = tab.context.new_page()
+    try:
+        other.goto(url + "/web/")
+        logout(other)
+        expect(tab.locator("#inventoryPlan")).to_have_count(0)
+        account(other, "inventory_viewer", secrets.token_urlsafe(18))
+        expect(tab.locator(".identity b")).to_have_text("inventory_viewer")
+    finally:
+        other.close()
     tab.goto(url + f"/web/#/reports?id={run_id}")
     expect(tab.locator("#singleForecastTable")).to_be_visible()
     expect(tab.locator("#inventoryPlan")).to_have_count(0)
-    print("PASS 普通用户可读发布报告，无法在页面上使用试算")
+    print("PASS 另一标签页退出登录时销毁草稿，换普通用户可读发布报告但不可试算")
 
 
 def main():
@@ -237,7 +277,8 @@ def main():
     with server("test_inventory") as (url, password), sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=args.channel)
         try:
-            tab = browser.new_page(viewport={"width": 1440, "height": 900})
+            context = browser.new_context(viewport={"width": 1440, "height": 900})
+            tab = context.new_page()
             expect.set_options(timeout=15000)
             errors = []
             tab.on("pageerror", lambda error: errors.append(str(error)))

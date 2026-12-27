@@ -69,6 +69,10 @@ def test_plan_and_workbook_are_bound_to_inputs_and_original_forecast(client, sce
     info = {str(field): value for field, value in list(book.worksheets[0].values)[1:]}
     assert info["试算摘要"] == result["plan_digest"]
     assert info["归档数据摘要"] == archive["version_digest"]
+    versions = client.get("/api/versions").json()
+    assert info["本次市场版本摘要"] == result["market_digest"] == versions["extended_digest"]
+    assert info["本次所选市场版本"] == result["market_version"] == "最新发布版本"
+    assert info["本次市场版本摘要"] != info["归档数据摘要"]
     for excel, row in zip(list(book.worksheets[1].values)[1:], result["rows"], strict=True):
         assert excel == (
             row["month"],

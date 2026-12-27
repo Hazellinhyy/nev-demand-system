@@ -42,15 +42,18 @@ def inventory_plan(
         raise HTTPException(422, str(exc)) from exc
 
     # 输入不同也可能得到相同的补货数。导出时一并核对原始条件、版本和当月，防止跨月或跨版本误用。
-    data = result.model_dump()
+    data = {
+        **result.model_dump(),
+        "market_version": snapshot.label,
+        "market_digest": snapshot.version_digest,
+    }
     digest = snapshot_digest(
         {
             "request": payload.model_dump(mode="json"),
-            "market": snapshot.version_digest,
             "result": data,
         }
     )
-    plan = InventoryResponse(**data, plan_digest=digest)
+    plan = InventoryResponse.model_validate({**data, "plan_digest": digest})
     if not export:
         return plan
     if plan_digest != digest:

@@ -179,10 +179,16 @@ function publish(item: RecordItem) {
     : '撤回后，普通用户将无法再访问该报告。'
   if (!window.confirm('实验 #' + item.id + ' · ' + prompt + '确认继续？')) return
   void perform(async (signal) => {
-    await patch('/api/admin/forecast-runs/' + item.id + '/publish', { published })
+    const updated = await patch<Pick<RecordItem, 'id' | 'status'>>(
+      '/api/admin/forecast-runs/' + item.id + '/publish',
+      { published },
+    )
     if (signal.aborted) return
+    if (updated.id !== item.id || updated.status !== (published ? 'published' : 'private'))
+      throw new Error('未能确认报告发布状态，请刷新列表后核对。')
+    // 发布只变更可见性。保留原快照及本次打开的试算，换报告或换身份时仍由页面销毁。
+    if (selected.value?.id === updated.id) selected.value = { ...selected.value, status: updated.status }
     session.notify(published ? '报告已发布' : '报告已撤回', 'success')
-    if (selected.value?.id === item.id) readDetail()
     await loadPage()
   })
 }

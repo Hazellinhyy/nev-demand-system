@@ -123,4 +123,6 @@ class InventoryResult(_InventoryModel):
 
 
 class InventoryResponse(InventoryResult):
+    market_version: str
+    market_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
     plan_digest: str = Field(pattern=r"^[a-f0-9]{64}$")

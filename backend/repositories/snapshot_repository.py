@@ -7,6 +7,18 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 from ..core.database import inserted_id
 
 
+def has_upload_receipt(conn: sqlite3.Connection, month: str, detail: str) -> bool:
+    return (
+        conn.execute(
+            """SELECT 1 FROM audit_logs WHERE action='update_center.stage_package'
+           AND target_type='sales_package' AND result='staged'
+           AND target_id=? AND detail=? LIMIT 1""",
+            (month, detail),
+        ).fetchone()
+        is not None
+    )
+
+
 def get_snapshot_body(conn: sqlite3.Connection, idx: Optional[int]) -> Optional[Dict[str, object]]:
     if idx is None:
         return None

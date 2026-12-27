@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import math
 import os
 import stat
@@ -10,6 +11,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
+from uuid import uuid4
 
 from ..verification.audit import BUNDLE, verify_snapshot
 
@@ -17,6 +19,11 @@ PACKAGE_FORMAT = "nev-sales-v1"
 PACKAGE_SUFFIX = ".nev-sales.json"
 MAX_PACKAGE_BYTES = 8 * 1024 * 1024
 _STAGE_LOCK = Lock()
+_WEB_PREFIX = ".nev-upload-"
+
+
+class DeliveryPending(OSError):
+    """审核已提交，文件仍待转入收件目录。"""
 
 
 def _json(value) -> bytes:
@@ -158,17 +165,34 @@ def list_packages(directory: Path, *, external: bool = False) -> list[Path]:
 
 def receive_package(directory: Path, data: bytes) -> dict:
     """投递端与管理员上传使用相同协议。先完整校验，在目标目录写入临时文件后原子改名。"""
-    with pending_delivery(directory, data) as result:
+    with pending_delivery(directory, data) as (result, _):
         return result
+
+
+def _package_name(month: str, data: bytes) -> str:
+    return f"{month}-{hashlib.sha256(data).hexdigest()}{PACKAGE_SUFFIX}"
+
+
+def _receipt(name: str, temp: Path) -> str:
+    # 每次上传绑定独立凭据。同名历史审计不能授权本次未提交的暂存件。
+    return f"{name} · 暂存凭据 {temp.name}"
+
+
+def _publish(temp: Path, target: Path, before: os.stat_result) -> None:
+    if _identity(temp.lstat()) != _identity(before):
+        raise OSError("暂存文件发生变化")
+    if target.is_symlink() or target.exists():
+        raise FileExistsError("保留收件目录内已有的同名文件")
+    temp.replace(target)
 
 
 @contextmanager
 def pending_delivery(directory: Path, data: bytes, *, commit: Callable[[], None] | None = None):
-    """改名后在同一把锁内提交审计。提交失败则只撤回本次新增的月包。"""
+    """网页上传先提交含暂存凭据的审计，再公开文件。独立投递工具不依赖数据库。"""
     snap = unpack_snapshot(data)
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("请先接入可信的月包目录，不支持符号链接")
-    name = f"{snap['month']}-{hashlib.sha256(data).hexdigest()}{PACKAGE_SUFFIX}"
+    name = _package_name(snap["month"], data)
     target = directory / name
     with _STAGE_LOCK:
         created = not target.exists() and not target.is_symlink()
@@ -182,26 +206,45 @@ def pending_delivery(directory: Path, data: bytes, *, commit: Callable[[], None]
         if not created:
             if read_package(target) != data:
                 raise ValueError("同名离线包内容不一致，已保留原文件")
-            yield result
+            yield result, name
             if commit is not None:
                 commit()
         else:
-            file = NamedTemporaryFile(dir=directory, suffix=".part", delete=False)
+            prefix = f"{_WEB_PREFIX}{uuid4().hex}-" if commit is not None else None
+            file = NamedTemporaryFile(dir=directory, prefix=prefix, suffix=".part", delete=False)
             temp = Path(file.name)
+            committed = False
             try:
                 with file:
                     file.write(data)
                     file.flush()
                     os.fsync(file.fileno())
-                yield result
                 staged = temp.stat()
-                temp.replace(target)
+                yield result, _receipt(name, temp)
                 if commit is not None:
-                    try:
-                        commit()
-                    except BaseException:
-                        if target.exists() and os.path.samestat(staged, target.lstat()):
-                            target.unlink(missing_ok=True)
-                        raise
+                    commit()
+                    committed = True
+                try:
+                    _publish(temp, target, staged)
+                except OSError as exc:
+                    if committed:
+                        raise DeliveryPending("已暂存，等待恢复") from exc
+                    raise
             finally:
-                temp.unlink(missing_ok=True)
+                if not committed:
+                    temp.unlink(missing_ok=True)
+
+
+def recover_uploads(directory: Path, approved: Callable[[str, str], bool]) -> None:
+    """仅恢复本机已登记的完整暂存件。无凭据、损坏和冲突的文件留在原位。"""
+    with _STAGE_LOCK:
+        for temp in directory.glob(f"{_WEB_PREFIX}*.part"):
+            try:
+                before = temp.lstat()
+                data = read_package(temp)
+                month = unpack_snapshot(data)["month"]
+                name = _package_name(month, data)
+                if approved(month, _receipt(name, temp)):
+                    _publish(temp, directory / name, before)
+            except (OSError, ValueError):
+                logging.warning("暂存月包异常或存在同名文件，已跳过恢复")

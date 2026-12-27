@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 from ..collection.oweidata import CST, FIELDS, SITE
-from ..collection.sales_package import MAX_PACKAGE_BYTES, pending_delivery
+from ..collection.sales_package import MAX_PACKAGE_BYTES, DeliveryPending, pending_delivery
 from ..core.config import get_db_file
 from ..core.database import db_conn
 from ..db.migrator import DEFAULT_BACKUP_ROOT, get_migration_status
@@ -53,7 +53,7 @@ def stage_sales_package(data: bytes, user: dict) -> dict:
     try:
         directory = inbox()
         with db_conn() as conn:
-            with pending_delivery(directory, data, commit=conn.commit) as result:
+            with pending_delivery(directory, data, commit=conn.commit) as (result, detail):
                 # 文件解析和临时写入完成后才获取写锁，审核失败时月包不可被扫描。
                 conn.execute("BEGIN IMMEDIATE")
                 actor = check_write_access(conn, user)
@@ -64,12 +64,17 @@ def stage_sales_package(data: bytes, user: dict) -> dict:
                     target_type="sales_package",
                     target_id=result["month"],
                     result="staged" if result["created"] else "duplicate",
-                    detail=result["name"],
+                    detail=detail,
                     conn=conn,
                 )
         return result
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    except DeliveryPending as exc:
+        raise HTTPException(
+            503,
+            "离线包已暂存，尚未转入收件目录。请检查目录权限或同名文件，重启服务后核对收件状态。",
+        ) from exc
     except OSError as exc:
         raise HTTPException(500, "写入离线包失败，请检查目录权限与可用空间") from exc
 

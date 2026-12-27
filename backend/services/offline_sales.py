@@ -1,6 +1,7 @@
 """本机离线更新。只处理由销量采集器打包的单月快照，不访问网络、不覆盖任何原件。"""
 
 import errno
+import logging
 import os
 from datetime import datetime
 from hashlib import sha256
@@ -11,6 +12,7 @@ from ..collection.sales_package import (
     list_packages,
     read_package,
     receive_package,
+    recover_uploads,
     unpack_snapshot,
 )
 from ..core import config
@@ -29,6 +31,20 @@ def inbox() -> Path:
         raise ValueError("离线包目录不能是符号链接")
     directory.mkdir(parents=True, exist_ok=True)
     return directory.absolute()
+
+
+def recover_web_uploads() -> None:
+    """在调度器启动前检查收件目录。故障不应阻止读取已发布的市场版本。"""
+    try:
+        if not (config.UPDATES_DIR / "sales-inbox").exists():
+            return
+        directory = inbox()
+        with db_conn() as conn:
+            recover_uploads(
+                directory, lambda month, detail: snapshots.has_upload_receipt(conn, month, detail)
+            )
+    except Exception:
+        logging.exception("暂存月包恢复未完成，请检查收件目录与审计记录后重启服务")
 
 
 def _feed(local: Path) -> tuple[list[Path], dict | None]:

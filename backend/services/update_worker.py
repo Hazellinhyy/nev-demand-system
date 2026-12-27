@@ -63,6 +63,7 @@ def init_update_db():
     with db_conn() as c:
         sc.initialize(c)
     reload_view()
+    offline_sales.recover_web_uploads()
 
 
 def _refresh_committed_sales():

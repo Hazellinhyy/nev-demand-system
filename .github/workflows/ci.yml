@@ -132,6 +132,7 @@ jobs:
           tests/api/test_forecast_outcomes.py tests/test_single_export.py tests/test_research_restore.py
           tests/api/test_workspace_consistency.py tests/test_update_recovery.py tests/test_request_log.py
           tests/api/test_dataset_integrity.py tests/test_scheduler_lifecycle.py tests/test_singleflight.py
+          tests/api/test_offline_receipts.py tests/api/test_inventory_plan.py tests/test_inventory.py
       - run: ${{ matrix.python }} -m playwright install --with-deps chromium
       - name: Launch through the native entry point and drill a backup
         run: ${{ matrix.python }} web/tests/browser_desktop.py --channel chromium

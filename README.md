@@ -69,7 +69,7 @@ python3 start.py --profile demo
 
 ## 开发与测试
 
-激活虚拟环境，macOS 和 Linux 运行 `source .venv/bin/activate`，Windows 命令提示符运行 `.venv\Scripts\activate.bat`。前端重建需要 Node.js 20.19+ 或 22.12+ 和 npm。浏览器测试默认使用本机 Chrome，也可按[前端说明](web/README.md)指定 Chromium 或 Edge。
+激活虚拟环境，macOS 和 Linux 运行 `source .venv/bin/activate`，Windows 命令提示符运行 `.venv\Scripts\activate.bat`。前端重建使用 npm 和 Node.js，支持 22.18.0 起的 22.x 及 24 以上版本（含 24）。浏览器测试默认使用本机 Chrome，也可按[前端说明](web/README.md)指定 Chromium 或 Edge。
 
 ```sh
 python -m pip install -r requirements-dev.txt -r requirements-optional.txt
@@ -81,6 +81,7 @@ ty check backend --error-on-warning
 python -m compileall -q backend scripts tests
 cd web
 npm ci
+npm audit
 npm run lint
 npm run check:python
 npm run check:spelling

@@ -10,7 +10,6 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "types": ["vite/client"],
-    "skipLibCheck": true,
     "noEmit": true
   },
   "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts"]

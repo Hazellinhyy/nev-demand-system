@@ -1,6 +1,7 @@
 """后到榜单评分不得重训或覆盖预测。使用已发布月份检查拒收和证据回放。"""
 
 import json
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -12,7 +13,7 @@ from scripts.audit import forward_study as forward
 from scripts.audit import recommendation_study as old
 from scripts.audit import rolling_study as study
 
-SAMPLES = forward.ARCHIVE.parent
+SAMPLES: Path = forward.ARCHIVE.parent
 
 
 def test_real_captures_match_archive_and_empty_is_not_zero():

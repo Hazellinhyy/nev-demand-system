@@ -138,10 +138,15 @@ def test_detail_distinguishes_same_name_energy_and_missing_number(client):
 
 def test_detail_guards_version_scope_and_price_gaps(client):
     frame = market_service.filtered_sales("纯电动")
-    frame = frame.loc[frame.vehicle.eq("Model Y")].tail(4).copy()
-    frame["price_range"] = ["20 - 25", "0.0-0", None, "暂无报价"]
-    frame["month"] = pd.to_datetime(["2024-03-01", "2024-04-01", "2024-06-01", "2025-03-01"])
-    frame["sales"] = [10, 0, 40, 50]
+    frame = (
+        frame.loc[frame.vehicle.eq("Model Y")]
+        .tail(4)
+        .assign(
+            price_range=pd.array(["20 - 25", "0.0-0", None, "暂无报价"], dtype="object"),
+            month=pd.to_datetime(["2024-03-01", "2024-04-01", "2024-06-01", "2025-03-01"]),
+            sales=[10, 0, 40, 50],
+        )
+    )
     market_service.publish_extended(frame, 0, None)
     params = {**NEV, "vehicle": "Model Y"}
     data = client.get(DETAIL, params=params, headers=EXTENDED).json()

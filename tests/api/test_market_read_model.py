@@ -47,9 +47,8 @@ def test_concurrent_reads_do_not_recompute_or_hide_same_month_revision(monkeypat
             values = list(pool.map(query, range(6)))
         assert all(value == values[0] for value in values)
         assert scan.call_count == 1
-        updated = sales.copy()
-        first = updated.index[updated.vehicle.eq("Model Y")][0]
-        updated["sales"] = updated.sales + (updated.index == first)
+        first = sales.index[sales.vehicle.eq("Model Y")][0]
+        updated = sales.assign(sales=sales.sales + (sales.index == first))
         monkeypatch.setattr(market, "BASELINE", market._snapshot(updated, "baseline"))
         revised = analysis.overview(energy_type=NEV)
         assert revised["kpis"]["total_sales"] == values[0]["kpis"]["total_sales"] + 1

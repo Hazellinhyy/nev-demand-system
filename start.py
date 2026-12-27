@@ -19,6 +19,7 @@ ENV = BASE / ".venv"
 PY = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 MODULES = {
     "python-multipart": "multipart",
+    "opentelemetry-api": "opentelemetry",
     "scikit-learn": "sklearn",
     "xgboost-cpu": "xgboost",
 }

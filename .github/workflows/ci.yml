@@ -86,7 +86,7 @@ jobs:
           python web/tests/browser_offline.py --channel chromium
 
   desktop-smoke:
-    name: Desktop smoke on ${{ matrix.os }}
+    name: Desktop smoke on ${{ matrix.os }} (Python ${{ matrix.version }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -94,10 +94,16 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            version: "3.12"
             python: ./.venv/Scripts/python.exe
           - os: macos-latest
+            version: "3.10"
+            python: ./.venv/bin/python
+          - os: macos-latest
+            version: "3.12"
             python: ./.venv/bin/python
           - os: ubuntu-latest
+            version: "3.12"
             python: ./.venv/bin/python
     env:
       PYTHONUTF8: "1"
@@ -110,7 +116,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.version }}
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: python -m venv .venv
@@ -133,6 +139,7 @@ jobs:
           tests/api/test_workspace_consistency.py tests/test_update_recovery.py tests/test_request_log.py
           tests/api/test_dataset_integrity.py tests/test_scheduler_lifecycle.py tests/test_singleflight.py
           tests/api/test_offline_receipts.py tests/api/test_inventory_plan.py tests/test_inventory.py
+          tests/api/test_forecast_initialization.py
       - run: ${{ matrix.python }} -m playwright install --with-deps chromium
       - name: Launch through the native entry point and drill a backup
         run: ${{ matrix.python }} web/tests/browser_desktop.py --channel chromium

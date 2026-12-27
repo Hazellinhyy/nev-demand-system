@@ -17,7 +17,7 @@ def test_energy_label_is_time_and_maker_gated():
     )
     from backend.domain.energy import label
 
-    data["vehicle"] = data.base_name
+    data = data.assign(vehicle=data.base_name)
     specs = pd.DataFrame(
         [
             dict(

@@ -143,9 +143,9 @@ def test_zero_observation_is_distinct_from_no_record(client):
     frame = market_service.scoped_rows(
         start="2026-09", snapshot=market_service.EXTENDED, identify=True, **NEV
     )
-    sample = frame.loc[frame.vehicle.isin(["Model Y", "星愿"])].copy()
-    sample = sample.loc[~(sample.vehicle.eq("星愿") & sample.month.eq("2026-10-01"))].copy()
-    sample["sales"] = sample.month.eq("2026-09-01").astype(int)
+    sample = frame.loc[frame.vehicle.isin(["Model Y", "星愿"])]
+    sample = sample.loc[~(sample.vehicle.eq("星愿") & sample.month.eq("2026-10-01"))]
+    sample = sample.assign(sales=sample.month.eq("2026-09-01").astype(int))
     result = market_analysis._page(
         market_analysis._rank(sample, "vehicle"), "vehicle", sort="latest_sales", order="asc"
     )

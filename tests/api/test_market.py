@@ -66,10 +66,11 @@ def test_monthly_coverage_uses_row_weights_and_skips_unobserved_months(client):
     from backend.services import market_service as market
 
     headers = {"X-NEV-Version": "extended"}
-    frame = market.RAW_SALES.head(10).copy()
-    frame["month"] = pd.to_datetime(["2025-01-01"] + ["2025-03-01"] * 9)
-    frame["energy_type"] = [" 纯电动 ", "纯电动"] + [" 未匹配 "] * 8
-    frame["sales"] = 0
+    frame = market.RAW_SALES.head(10).assign(
+        month=pd.to_datetime(["2025-01-01"] + ["2025-03-01"] * 9),
+        energy_type=[" 纯电动 ", "纯电动"] + [" 未匹配 "] * 8,
+        sales=0,
+    )
     market.publish_extended(frame, 0, None)
     quality = client.get("/api/data-quality", headers=headers).json()
     coverage = quality["coverage"]
@@ -95,11 +96,12 @@ def test_quality_weights_and_trend_share_the_same_published_sample(client):
     from backend.services import market_service as market
 
     headers = {"X-NEV-Version": "extended"}
-    frame = market.RAW_SALES.head(4).copy()
-    frame["month"] = pd.to_datetime(["2025-01-01", "2025-01-01", "2025-03-01", "2025-04-01"])
-    frame["sales"] = [20, 80, 0, 100]
-    frame["price_range"] = [None, "2", " ", "1"]
-    frame["energy_type"] = ["纯电动", "未匹配", "其他", "多种能源/待核验"]
+    frame = market.RAW_SALES.head(4).assign(
+        month=pd.to_datetime(["2025-01-01", "2025-01-01", "2025-03-01", "2025-04-01"]),
+        sales=[20, 80, 0, 100],
+        price_range=pd.array([None, "2", " ", "1"], dtype="object"),
+        energy_type=["纯电动", "未匹配", "其他", "多种能源/待核验"],
+    )
     market.publish_extended(frame, 3, None)
     for energy in ("新能源汽车", "纯电动", "插电式混合动力", "全部能源类型"):
         overview = client.get(
@@ -171,8 +173,9 @@ def test_quality_anomaly_details_and_real_model_admission_rules(client, register
             [months[-1], 3, "未分类", 5, "厂商", "1", "3", "未匹配"],
         ]
     )
-    frame = pd.DataFrame.from_records(rows, columns=market.SALES_COLUMNS + ["energy_type"])
-    frame["energy_note"] = "内部资料 · 纯电动 2023-01 上市月 #123"
+    frame = pd.DataFrame.from_records(rows, columns=market.SALES_COLUMNS + ["energy_type"]).assign(
+        energy_note="内部资料 · 纯电动 2023-01 上市月 #123"
+    )
     market.publish_extended(frame, 0, None)
     quality = client.get("/api/data-quality", headers=headers).json()
     assert quality["usability"] == {

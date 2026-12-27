@@ -187,10 +187,10 @@ void refresh()
       </section>
       <section class="panel">
         <header class="section-head">
-          <h2>系统资产</h2>
+          <h2 id="systemAssetsTitle">系统资产</h2>
           <small>只读 · {{ data.system_assets.length }} 份</small>
         </header>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="systemAssetsTitle">
           <table>
             <thead>
               <tr>

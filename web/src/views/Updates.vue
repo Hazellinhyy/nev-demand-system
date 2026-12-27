@@ -150,8 +150,9 @@ function retry(id: number, resume: boolean) {
   return command('/tasks/' + id + '/retry')
 }
 function stop() {
-  if (!busy.value && stoppable.value && confirm('请求停止当前轮查并保留已完成记录？'))
-    return command('/stop-sweep')
+  const taskId = active.value?.id
+  if (!busy.value && stoppable.value && taskId && confirm(`请求停止任务 #${taskId} 并保留已完成记录？`))
+    return command('/stop-sweep' + query({ task_id: taskId }))
 }
 function schedule() {
   const previous = saved.value

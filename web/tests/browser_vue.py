@@ -193,8 +193,8 @@ def menu(tab, names):
             tab.locator(".rail nav a").evaluate_all("items => items.map(a => a.hash.slice(2))")
         )
 
+    front = links()
     if names == ADMIN:
-        front = links()
         assert front == ANALYST - {"datasets"}
         tab.locator("#switchWorkspace").click()
         expect(tab.locator("#versionTable")).to_be_visible()
@@ -313,12 +313,18 @@ def market_controls(tab, initial):
     toggle = btn(tab, "打开导航")
     toggle.click()
     expect(btn(tab, "关闭导航")).to_be_focused()
-    expect(tab.locator("#navigation")).to_be_visible()
+    drawer = tab.get_by_role("dialog", name="工作区导航")
+    expect(drawer).to_have_attribute("aria-modal", "true")
+    tab.keyboard.press("Shift+Tab")
+    expect(drawer.get_by_role("link").last).to_be_focused()
+    tab.keyboard.press("Tab")
+    expect(btn(tab, "关闭导航")).to_be_focused()
     tab.keyboard.press("Escape")
     expect(toggle).to_be_focused()
     toggle.click()
     tab.get_by_role("link", name="市场分析", exact=True).click()
     expect(tab.locator("#navigation")).to_be_hidden()
+    expect(tab.locator("main h1")).to_be_focused()
     expect(tab.locator("#monthlyChart .plot")).to_be_visible()
     toggle.click()
     tab.get_by_role("link", name="市场总览", exact=True).click()
@@ -327,6 +333,8 @@ def market_controls(tab, initial):
     btn(tab, "折叠导航").click()
     expect(tab.get_by_role("link", name="市场分析", exact=True)).to_be_visible()
     btn(tab, "展开导航").click()
+    btn(tab, "跳至页面内容").press("Enter")
+    expect(tab.locator("main h1")).to_be_focused()
 
     def change(action):
         payload = response(tab, "/api/market/overview", action, auth=False).json()
@@ -681,7 +689,8 @@ def check_predictions(tab, url):
         "个月",
     )
     saved = response(tab, "/api/forecast-runs", tab.locator("#saveRunBtn").click, auth=True)
-    assert saved.request.post_data_json["comparison"] == prior
+    payload = saved.request.post_data_json
+    assert isinstance(payload, dict) and payload["comparison"] == prior
     rid = saved.json()["id"]
     md = downloaded(tab, tab.locator("#exportMdBtn")).read_text(encoding="utf-8")
     assert VEHICLE in md

@@ -34,29 +34,15 @@ const route = useRoute()
 const router = useRouter()
 const tab = computed(() => tabs.find((t) => route.query.tab === t.value)?.value ?? 'monthly')
 const ranked = computed(() => ['vehicle', 'maker', 'brand'].includes(tab.value))
-const initial = route.query
 const pageSizes = [10, 20, 50, 100]
 const sortFields = ['name', 'sales', 'latest_sales', 'share', 'mom', 'yoy']
-if (tab.value !== 'vehicle') sortFields.push('vehicles')
-const view = ref<'chart' | 'table'>(initial.view === 'table' ? 'table' : 'chart')
-const q = ref(ranked.value && typeof initial.q === 'string' ? initial.q.trim().slice(0, 120) : '')
-const search = ref(q.value)
-const sort = ref(
-  ranked.value && typeof initial.sort === 'string' && sortFields.includes(initial.sort)
-    ? initial.sort
-    : 'sales',
-)
-const order = ref<'asc' | 'desc'>(ranked.value && initial.order === 'asc' ? 'asc' : 'desc')
-const page = ref(
-  ranked.value && typeof initial.page === 'string' && /^[1-9]\d{0,5}$/.test(initial.page)
-    ? Number(initial.page)
-    : 1,
-)
-const pageSize = ref(
-  ranked.value && typeof initial.page_size === 'string' && pageSizes.includes(Number(initial.page_size))
-    ? Number(initial.page_size)
-    : 10,
-)
+const view = ref<'chart' | 'table'>('chart')
+const q = ref('')
+const search = ref('')
+const sort = ref('sales')
+const order = ref<'asc' | 'desc'>('desc')
+const page = ref(1)
+const pageSize = ref(10)
 function listQuery() {
   return {
     q: q.value || undefined,
@@ -88,7 +74,36 @@ const {
   trend,
 } = useMarket(listQuery)
 function selectTab(value: Tab) {
-  void router.replace({ path: '/analysis', query: { ...route.query, tab: value } })
+  if (value === tab.value) return
+  void router.replace({
+    path: '/analysis',
+    query: { ...appliedQuery(), tab: value, view: view.value === 'table' ? 'table' : undefined },
+  })
+}
+function navigateTabs(event: KeyboardEvent, index: number) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  const count = tabs.length
+  let next: number
+  switch (event.key) {
+    case 'ArrowRight':
+      next = (index + 1) % count
+      break
+    case 'ArrowLeft':
+      next = (index + count - 1) % count
+      break
+    case 'Home':
+      next = 0
+      break
+    case 'End':
+      next = count - 1
+      break
+    default:
+      return
+  }
+  event.preventDefault()
+  const target = tabs[next].value
+  document.getElementById('analysis-tab-' + target)?.focus()
+  selectTab(target)
 }
 const ranking = useLoad<Ranking>()
 const { busy, problem, perform } = useAction()
@@ -138,7 +153,6 @@ function sortBy(field: string, numeric: boolean) {
   }
   page.value = 1
 }
-watch(tab, resetRanking, { flush: 'sync' })
 watch(
   [filters, pageSize],
   () => {
@@ -147,6 +161,33 @@ watch(
     page.value = 1
   },
   { flush: 'sync' },
+)
+// 同一分析页的历史记录共享组件实例。读取完整榜单条件，防止地址已改变而导出仍沿用旧查询。
+watch(
+  () => route.query,
+  (params, previous) => {
+    if (route.path !== '/analysis') return
+    view.value = params.view === 'table' ? 'table' : 'chart'
+    if (!ranked.value) return resetRanking()
+    const keyword = typeof params.q === 'string' ? params.q.trim().slice(0, 120) : ''
+    // 翻页或切换视图仅更新已提交查询，保留尚未应用的输入。
+    if (q.value !== keyword || params.tab !== previous?.tab) search.value = keyword
+    q.value = keyword
+    const field = params.sort
+    sort.value =
+      typeof field === 'string' &&
+      (sortFields.includes(field) || (field === 'vehicles' && tab.value !== 'vehicle'))
+        ? field
+        : 'sales'
+    order.value = params.order === 'asc' ? 'asc' : 'desc'
+    pageSize.value =
+      typeof params.page_size === 'string' && pageSizes.includes(Number(params.page_size))
+        ? Number(params.page_size)
+        : 10
+    page.value =
+      typeof params.page === 'string' && /^[1-9]\d{0,5}$/.test(params.page) ? Number(params.page) : 1
+  },
+  { immediate: true },
 )
 watch(
   [params, page, pageSize],
@@ -238,12 +279,16 @@ function exportCsv() {
           <header class="section-head">
             <div class="tabs" role="tablist" aria-label="分析维度">
               <button
-                v-for="item in tabs"
+                v-for="(item, index) in tabs"
                 :key="item.value"
+                :id="'analysis-tab-' + item.value"
                 role="tab"
                 :aria-label="item.label"
                 type="button"
                 :aria-selected="tab === item.value"
+                :tabindex="tab === item.value ? 0 : -1"
+                aria-controls="analysis-panel"
+                @keydown="navigateTabs($event, index)"
                 @click="selectTab(item.value)"
               >
                 <span class="long-label">{{ item.label }}</span><span class="short-label">{{
@@ -281,7 +326,13 @@ function exportCsv() {
           </div>
         </section>
 
-        <section class="panel stack" role="tabpanel" :aria-label="tabLabel">
+        <section
+          class="panel stack"
+          id="analysis-panel"
+          role="tabpanel"
+          :aria-labelledby="'analysis-tab-' + tab"
+          tabindex="0"
+        >
           <template v-if="tab === 'monthly'">
             <header class="section-head">
               <h2>月度销量<small>逐月销量及环比、同比</small></h2>

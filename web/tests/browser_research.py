@@ -22,6 +22,7 @@ def run(tab, url, shots, admin):
     assert rid
     tab.locator("form.panel").wait_for()
     book = tab.get_by_label("研究档案")
+    data = None
     for i in range(4):
         book.select_option(index=i)
         with tab.expect_response("**/api/research/rolling") as response:
@@ -37,6 +38,7 @@ def run(tab, url, shots, admin):
             "33 matched + 2 later; rolling 114 / WAPE",
             round(data["metrics"]["wape"], 5),
         )
+    assert data is not None
     expect(tab.locator("main .plot svg").first).to_be_visible()
     if shots:
         tab.screenshot(path=shots / "rolling.png")

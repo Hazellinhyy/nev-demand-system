@@ -6,7 +6,7 @@ import { fmt, signed } from '../api/view'
 defineProps<{ monthly: MonthlyPoint[] }>()
 </script>
 <template>
-  <div class="table-wrap">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="月度销量明细">
     <table>
       <thead>
         <tr>

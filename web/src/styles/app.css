@@ -92,8 +92,10 @@ a {
   text-decoration: none;
   color: var(--blue);
 }
+p a,
 a:hover {
   text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 code,
 pre {
@@ -108,8 +110,11 @@ svg {
   flex-shrink: 0;
 }
 :focus-visible {
-  outline: 3px solid #2ba896;
+  outline: 3px solid var(--teal);
   outline-offset: 2px;
+}
+.rail :focus-visible {
+  outline-color: #62ecd0;
 }
 button,
 input,
@@ -132,7 +137,8 @@ textarea {
   width: min(225px, 100%);
 }
 input::placeholder {
-  color: #7e8ca0;
+  color: var(--muted);
+  opacity: 1;
 }
 input[type='checkbox'],
 input[type='radio'] {
@@ -361,6 +367,9 @@ dd {
   font-size: 14px;
   font-weight: 580;
 }
+dd.muted {
+  font-weight: 400;
+}
 details > summary {
   font-weight: 600;
 }
@@ -543,7 +552,7 @@ td select,
   color: var(--muted);
   font-size: 12px;
 }
-.kpi-strip dd,
+.kpi-strip dt + dd,
 .kpi-strip b {
   display: block;
   margin-top: 2px;
@@ -1161,7 +1170,7 @@ main > .error {
     border-left: 0;
   }
 
-  .kpi-strip dd,
+  .kpi-strip dt + dd,
   .kpi-strip b {
     font-size: 19px;
   }

@@ -27,16 +27,41 @@ const collapsed = ref(localStorage.getItem('nev_sidebar_collapsed') === '1')
 const drawer = ref(false)
 const openButton = ref<HTMLButtonElement>()
 const closeButton = ref<HTMLButtonElement>()
+const navigation = ref<HTMLElement>()
+const heading = ref<HTMLHeadingElement>()
 const compact = window.matchMedia('(max-width: 1000px)')
 function closeDrawer() {
   drawer.value = false
+}
+function onNavigationBlur(event: FocusEvent) {
+  // 缩到窄屏时桌面导航会立即隐藏，浏览器默认把焦点退回文档。
+  if (!event.relatedTarget && compact.matches && !drawer.value && !session.authOpen)
+    openButton.value?.focus({ preventScroll: true })
+}
+function keepDrawerFocus(event: KeyboardEvent) {
+  if (!drawer.value || !navigation.value) return
+  const links = navigation.value.querySelectorAll<HTMLAnchorElement>('nav a[href]')
+  const last = links[links.length - 1]
+  if (event.shiftKey && event.target === closeButton.value) {
+    event.preventDefault()
+    last?.focus()
+  } else if (!event.shiftKey && event.target === last) {
+    event.preventDefault()
+    closeButton.value?.focus()
+  }
+}
+function skipToContent() {
+  heading.value?.scrollIntoView({ block: 'start' })
+  heading.value?.focus({ preventScroll: true })
 }
 compact.addEventListener('change', closeDrawer)
 onScopeDispose(() => compact.removeEventListener('change', closeDrawer))
 watch(drawer, async (open) => {
   await nextTick()
+  if (open !== drawer.value || session.authOpen) return
   if (open) closeButton.value?.focus()
   else if (compact.matches) openButton.value?.focus({ preventScroll: true })
+  else navigation.value?.querySelector<HTMLAnchorElement>('a.router-link-active')?.focus()
 })
 const backOffice = computed(() => inBackOffice(route.path, session.admin))
 const visible = computed(() =>
@@ -81,13 +106,17 @@ onScopeDispose(() => {
 watch(collapsed, (value) => localStorage.setItem('nev_sidebar_collapsed', value ? '1' : '0'))
 watch(
   () => route.path,
-  () => {
-    drawer.value = false
+  async () => {
+    closeDrawer()
+    await nextTick()
+    // 仅在切换页面时移到正文，筛选与翻页改变查询参数时保留当前控件。
+    if (!session.authOpen && !drawer.value) heading.value?.focus({ preventScroll: true })
   },
 )
 watch(
   () => session.user,
   () => {
+    closeDrawer()
     if (!allowed(route.meta.access)) {
       if (session.authNotice) session.authOpen = true
       void router.replace('/')
@@ -98,8 +127,20 @@ watch(
 
 <template>
   <div class="shell" :class="{ collapsed, drawer, backOffice }" @keydown.esc="drawer = false">
-    <button v-if="drawer" aria-label="收起导航" class="scrim" @click="drawer = false"></button>
-    <aside class="rail" id="navigation" aria-label="工作区导航">
+    <button v-if="!drawer" type="button" class="skip-content" @click="skipToContent">
+      跳至页面内容
+    </button>
+    <div v-if="drawer" aria-hidden="true" class="scrim" @click="closeDrawer"></div>
+    <aside
+      ref="navigation"
+      class="rail"
+      id="navigation"
+      aria-label="工作区导航"
+      :role="drawer ? 'dialog' : undefined"
+      :aria-modal="drawer || undefined"
+      @keydown.tab="keepDrawerFocus"
+      @focusout="onNavigationBlur"
+    >
       <header class="brand">
         <svg viewBox="0 0 36 36" width="34" height="34" fill="none" aria-hidden="true">
           <rect rx="10" width="36" height="36" fill="#47dfba" />
@@ -220,7 +261,7 @@ watch(
         </p>
         <div class="section-head page-title">
           <div class="title-group">
-            <h1>{{ route.meta.title }}</h1>
+            <h1 ref="heading" tabindex="-1">{{ route.meta.title }}</h1>
             <p v-if="description" class="page-desc">{{ description }}</p>
           </div>
           <select
@@ -262,6 +303,19 @@ watch(
 </template>
 
 <style scoped>
+.skip-content {
+  position: fixed;
+  z-index: 50;
+  top: 10px;
+  left: 10px;
+  transform: translateY(-160%);
+}
+.skip-content:focus {
+  transform: none;
+}
+h1 {
+  scroll-margin-top: 80px;
+}
 .backOffice .rail {
   background: #172b42;
 }

@@ -72,14 +72,18 @@ def archives(admin, second, uploads, errors):
         return failed.value.request
 
     first = response(admin, review, btn(admin, "通过审核").click, auth=True)
-    assert first.request.post_data_json["expected_reviewed_at"] is None
+    initial = first.request.post_data_json
+    assert isinstance(initial, dict) and initial["expected_reviewed_at"] is None
     stale = conflict("DELETE", detail, "删除归档", "已由其他管理员审核")
     assert urlsplit(stale.url).query == "expected_reviewed_at="
     expect(second.locator("dialog .tag").first).to_have_text("已审核通过")
     changed = response(admin, review, btn(admin, "驳回").click, auth=True)
     stale = conflict("PATCH", review, "驳回", "已由其他管理员审核")
-    previous = changed.request.post_data_json["expected_reviewed_at"]
-    assert previous and stale.post_data_json["expected_reviewed_at"] == previous
+    current = changed.request.post_data_json
+    outdated = stale.post_data_json
+    assert isinstance(current, dict) and isinstance(outdated, dict)
+    previous = current["expected_reviewed_at"]
+    assert previous and outdated["expected_reviewed_at"] == previous
     expect(second.locator("dialog .tag").first).to_have_text("审核未通过")
     check_widths(second, "归档并发审核")
 

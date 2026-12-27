@@ -42,6 +42,10 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Create the project interpreter for Python and Pyright
+        run: |
+          python -m venv .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Install Python dependencies
         run: python -m pip install -r requirements-dev.txt -r requirements-optional.txt
       - name: Verify the delivered application
@@ -51,12 +55,15 @@ jobs:
           python start.py check --profile demo
           python -m ruff check backend scripts tests web/tests start.py
           python -m ruff format --check backend scripts tests web/tests start.py
+          ty check backend --error-on-warning
           python -m compileall -q backend scripts tests
       - name: Check, typecheck and build Vue
         working-directory: web
         run: |
           npm ci
           npm run lint
+          npm run check:python
+          npm run check:spelling
           npm run format:check
           npm run build
           git diff --exit-code -- dist
@@ -74,6 +81,7 @@ jobs:
           python web/tests/browser_reports.py --channel chromium
           python web/tests/browser_graduation.py --channel chromium
           python web/tests/browser_energy.py --channel chromium
+          python web/tests/browser_accessibility.py --channel chromium
           python web/tests/browser_offline.py --channel chromium
 
   desktop-smoke:

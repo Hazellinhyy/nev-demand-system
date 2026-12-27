@@ -20,9 +20,9 @@ def main():
         "--feed", action="store_true", help="使用自动计划和外部只读目录复验断网到件"
     )
     args = parser.parse_args()
+    prepared: list[tuple[Path, Path, Path]] = []
 
-    def prepare(root, env):
-        nonlocal db, package, destination
+    def prepare(root: Path, env: dict[str, str]):
         # 此时服务尚未启动，只变更本次新建的临时库。保留十月核验凭据。
         db = root / "system.db"
         package = root / "2026-10.nev-sales.json"
@@ -68,11 +68,11 @@ def main():
             check=True,
             capture_output=True,
         )
+        prepared.append((db, package, destination))
 
-    db: Path
-    package: Path
-    destination: Path
     with server("offline_admin", prepare=prepare) as (url, _), sync_playwright() as playwright:
+        assert len(prepared) == 1
+        db, package, destination = prepared[0]
         browser = playwright.chromium.launch(channel=args.channel, headless=True)
         try:
             tab = browser.new_page(viewport={"width": 1024, "height": 768})

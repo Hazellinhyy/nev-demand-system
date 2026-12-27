@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import openpyxl
 from browser_vue import account, btn, check_widths, response, server, visit
+from openpyxl.chart import LineChart
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -120,7 +121,9 @@ def single_report(tab, shots, algorithm):
         if ext == "xlsx":
             with file.value.path().open("rb") as f:
                 book = openpyxl.load_workbook(f)
-                assert book["预测报告"]._charts
+                # openpyxl 未公开工作表图表的读取接口，验证解析出的对象确为折线图。
+                charts = getattr(book["预测报告"], "_charts", None)
+                assert isinstance(charts, list) and any(isinstance(c, LineChart) for c in charts)
                 values = list(book["月度销量"].values)[-3:]
                 assert all(r[1] is None and r[2] is not None for r in values)
         elif ext == "pdf":

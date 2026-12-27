@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "vue-tsc --noEmit",
+    "check:python": "cd .. && pyright --warnings",
+    "check:spelling": "cd .. && cspell --config .cspell.json --no-progress --gitignore \"backend/**/*.py\" \"tests/**/*.py\" \"scripts/**/*.py\" \"web/tests/**/*.py\" \"web/src/**/*.{ts,vue,css}\" \"web/*.{js,ts}\" start.py",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "lint": "eslint src vite.config.ts eslint.config.js --max-warnings 0",
@@ -21,10 +23,13 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@vitejs/plugin-vue": "^6.0.1",
+    "axe-core": "4.14.1",
+    "cspell": "9.8.0",
     "eslint": "10.9.1",
     "eslint-plugin-vue": "^10.14.0",
     "globals": "17.15.1",
     "prettier": "^3.10.3",
+    "pyright": "1.1.414",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.77.0",
     "vite": "^7.3.1",

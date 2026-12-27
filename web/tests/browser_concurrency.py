@@ -98,7 +98,7 @@ def task_controls(tab, baseline):
                 "Bearer "
             )
             posted.append(path)
-            if path == "/stop-sweep":
+            if path == "/stop-sweep?task_id=71":
                 tasks[0] = stopped
             route.fulfill(json={"id": 75, "message": "已接受测试命令"})
         elif path == "/summary":
@@ -136,7 +136,7 @@ def task_controls(tab, baseline):
         btn(tab, "刷新状态").click()
         expect(tab.locator("#stopSweepBtn")).to_be_visible()
         expect(tab.locator("#nextBtn")).to_be_disabled()
-        command(tab.locator("#stopSweepBtn"), "/stop-sweep")
+        command(tab.locator("#stopSweepBtn"), "/stop-sweep?task_id=71")
         command(btn(tab, "续跑"), "/tasks/71/retry")
         dialog = tab.locator("dialog")
         tab.locator("tr", has_text="缺参任务").get_by_role("button", name="详情").click()

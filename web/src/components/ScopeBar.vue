@@ -18,6 +18,7 @@ const props = defineProps<{ months: string[]; makers: string[]; hasSearch?: bool
 const emit = defineEmits<{ reset: [] }>()
 const session = useSession()
 const draft = ref(vehicle.value)
+const vehicleInput = ref<HTMLInputElement>()
 const presets: { value: MarketPreset; label: string }[] = [
   { value: 'all', label: '全部' },
   { value: '12', label: '近 12 个月' },
@@ -107,6 +108,21 @@ function close() {
   open.value = false
   draft.value = vehicle.value
 }
+function clearVehicle() {
+  // 清空后按钮随即移除，把焦点交回输入框并关闭候选。
+  vehicleInput.value?.focus()
+  apply('')
+}
+function navigateOptions(event: KeyboardEvent) {
+  // 输入法选字期间保留原生方向键、回车和 Escape。
+  if (event.isComposing) return
+  if (event.key === 'Escape') close()
+  else if (event.key === 'Enter') apply(items.value[selected.value]?.vehicle)
+  else if (event.key === 'ArrowDown') move(1)
+  else if (event.key === 'ArrowUp') move(-1)
+  else return
+  event.preventDefault()
+}
 function move(direction: number) {
   open.value = true
   if (!items.value.length) return
@@ -162,31 +178,29 @@ function reset() {
       <div class="vehicle-input">
         <Search :size="15" aria-hidden="true" />
         <input
+          ref="vehicleInput"
           id="scopeVehicle"
           aria-label="车型"
           v-model="draft"
           role="combobox"
           aria-autocomplete="list"
           :aria-expanded="open"
-          aria-controls="scopeVehicleOptions"
-          :aria-activedescendant="selected >= 0 ? 'scope-option-' + selected : undefined"
+          :aria-controls="open ? 'scopeVehicleOptions' : undefined"
+          :aria-activedescendant="open && selected >= 0 ? 'scope-option-' + selected : undefined"
           placeholder="输入车型或选择"
           maxlength="100"
           autocomplete="off"
           @focus="open = true"
           @click="open = true"
           @input="open = true"
-          @keydown.down.prevent="move(1)"
-          @keydown.up.prevent="move(-1)"
-          @keydown.esc="close"
-          @keydown.enter.prevent="!$event.isComposing && apply(items[selected]?.vehicle)"
+          @keydown="navigateOptions"
         />
         <button
           v-if="draft || vehicle"
           type="button"
           class="icon clear"
           aria-label="清除车型"
-          @click="apply('')"
+          @click="clearVehicle"
         >
           <X :size="14" />
         </button>

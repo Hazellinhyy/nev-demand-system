@@ -104,14 +104,14 @@ function showData() {
             <div>
               <dt>样本累计销量（辆）</dt>
               <dd class="primary" id="kpiTotal">{{ fmt(kpis.total_sales) }}</dd>
-              <small>{{ period }}</small>
+              <dd class="muted">{{ period }}</dd>
             </div>
             <div>
               <dt>
                 {{ kpis.latest_month ? monthLabel(kpis.latest_month) + '销量（辆）' : '最新月份销量' }}
               </dt>
               <dd id="kpiLatest">{{ fmt(kpis.latest_sales) }}</dd>
-              <small class="changes">
+              <dd class="muted changes">
                 <span
                   >环比
                   <span class="delta" :class="trendClass(kpis.mom)">{{ signed(kpis.mom) }}</span></span
@@ -120,17 +120,17 @@ function showData() {
                   >同比
                   <span class="delta" :class="trendClass(kpis.yoy)">{{ signed(kpis.yoy) }}</span></span
                 >
-              </small>
+              </dd>
             </div>
             <div>
               <dt>车系数量（个）</dt>
               <dd id="kpiVehicles">{{ fmt(kpis.vehicle_count) }}</dd>
-              <small>按车系名称去重</small>
+              <dd class="muted">按车系名称去重</dd>
             </div>
             <div>
               <dt>厂商数量（家）</dt>
               <dd id="kpiMakers">{{ fmt(kpis.maker_count) }}</dd>
-              <small>按厂商名称去重</small>
+              <dd class="muted">按厂商名称去重</dd>
             </div>
           </dl>
           <div id="marketScope" class="meta-line">
@@ -277,9 +277,9 @@ function showData() {
                   profile.all_energy_match_rate == null ? '未评估' : pct(profile.all_energy_match_rate)
                 }}
               </dd>
-              <small
-                >{{ fmt(profile.all_energy_matched_rows) }} / {{ fmt(profile.all_sales_rows) }} 条</small
-              >
+              <dd class="muted">
+                {{ fmt(profile.all_energy_matched_rows) }} / {{ fmt(profile.all_sales_rows) }} 条
+              </dd>
             </div>
             <div>
               <dt>销量加权能源覆盖率</dt>
@@ -290,10 +290,9 @@ function showData() {
                     : pct(profile.all_energy_weighted_rate)
                 }}
               </dd>
-              <small
-                >{{ fmt(profile.all_energy_matched_sales) }} /
-                {{ fmt(profile.all_sales_volume) }} 辆</small
-              >
+              <dd class="muted">
+                {{ fmt(profile.all_energy_matched_sales) }} / {{ fmt(profile.all_sales_volume) }} 辆
+              </dd>
             </div>
           </dl>
           <p class="note">
@@ -419,7 +418,7 @@ function showData() {
   grid-template-columns: 1.7fr repeat(3, 1fr) 1.17fr 1.52fr;
   gap: 16px;
 }
-.scope-grid dd {
+.scope-grid dt + dd {
   font-size: 17px;
   font-weight: 590;
 }
@@ -453,7 +452,7 @@ function showData() {
   .scope-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .scope-grid dd {
+  .scope-grid dt + dd {
     font-size: 15px;
   }
   .definitions {
@@ -465,7 +464,7 @@ function showData() {
   .kpi-strip dd.primary {
     font-size: clamp(19px, 5.7vw, 24px);
   }
-  .kpi-strip small {
+  .kpi-strip .muted {
     font-size: 11px;
   }
   .kpi-panel .meta-line {

@@ -124,6 +124,56 @@ def same_name(tab):
     response(tab, "/api/market/ranking", tab.locator("#resetFiltersBtn").click)
 
 
+def same_page_history(tab, url):
+    # 同页深链接不重建组件。前进、后退、导出必须和地址中已提交的榜单条件一致。
+    def rank(action):
+        return response(tab, "/api/market/ranking", action).json()
+
+    path = url + "/web/#/analysis?tab=vehicle&"
+    search = tab.locator("#rankSearch")
+    first = rank(lambda: tab.goto(path + "q=Model&sort=name&order=asc&view=table"))
+    assert first["q"] == "Model" and first["sort"] == "name" and first["order"] == "asc"
+    expect(search).to_have_value("Model")
+    expect(tab.locator("#topTable td:first-child a")).to_have_text(
+        [row["name"] for row in first["items"]]
+    )
+    second = rank(lambda: tab.goto(path + "q=比亚迪&page=2&page_size=20"))
+    assert second["q"] == "比亚迪" and second["page"] == 2 and second["page_size"] == 20
+    expect(search).to_have_value("比亚迪")
+    expect(tab.locator("button.share-bar").first).to_contain_text(second["items"][0]["name"])
+    assert rank(tab.go_back) == first
+    expect(search).to_have_value("Model")
+    with tab.expect_download() as saved:
+        response(tab, "/api/market/export.csv", tab.locator("#exportCsvBtn").click)
+    with saved.value.path().open(encoding="utf-8-sig", newline="") as source:
+        rows = list(csv.DictReader(source))
+    assert len(rows) == first["total"] and all(r["榜单搜索"] == "Model" for r in rows)
+    assert [r["车型"] for r in rows[:10]] == [item["name"] for item in first["items"]]
+    assert rank(tab.go_forward) == second
+    search.fill("未应用")
+    btn(tab, "表格").click()
+    expect(search).to_have_value("未应用")
+    expect(tab.locator("#exportCsvBtn")).to_be_disabled()
+
+    def switch(key, label):
+        tab.keyboard.press(key)
+        selected = tab.get_by_role("tab", name=label)
+        expect(selected).to_be_focused()
+        expect(selected).to_have_attribute("aria-selected", "true")
+        expect(tab.get_by_role("tabpanel", name=label)).to_be_visible()
+
+    tab.get_by_role("tab", name="车型销量").focus()
+    switch("Home", "月度走势")
+    switch("ArrowLeft", "能源结构")
+    switch("ArrowRight", "月度走势")
+    switch("End", "能源结构")
+    switch("Home", "月度走势")
+    reset = rank(lambda: switch("ArrowRight", "车型销量"))
+    assert not reset["q"] and reset["page"] == 1 and reset["page_size"] == 10
+    expect(search).to_have_value("")
+    expect(tab.locator("#topTable")).to_be_visible()
+
+
 def run(tab, url):
     tab.goto(url + "/web/")
     tab.locator("#kpiTotal").wait_for()
@@ -131,11 +181,24 @@ def run(tab, url):
     options = response(tab, "/api/vehicles", lambda: field.fill("model y")).json()
     candidate = next(item for item in options["items"] if item["vehicle"] == "Model Y")
     expect(tab.locator("#scopeVehicleOptions")).to_contain_text("Model Y")
+    # 拼音输入法尚未结束选词时，方向键、回车与 Escape 都应由输入法处理。
+    assert field.evaluate(
+        """el => ['ArrowDown', 'Enter', 'Escape'].every(key => el.dispatchEvent(
+          new KeyboardEvent('keydown', {key, isComposing: true, cancelable: true, bubbles: true})
+        ))"""
+    )
+    expect(field).to_have_attribute("aria-expanded", "true")
+    field.press("ArrowDown")
+    expect(field).to_have_attribute("aria-activedescendant", "scope-option-0")
     selected = response(tab, "/api/market/overview", lambda: field.press("Enter")).json()
     assert selected["scope"]["vehicle"] == "Model Y"
     assert selected["kpis"]["total_sales"] == candidate["total_sales"] > 0
     kpis(tab, selected["kpis"])
-    response(tab, "/api/market/overview", tab.locator("#resetFiltersBtn").click)
+    response(tab, "/api/market/overview", btn(tab, "清除车型").click)
+    expect(field).to_be_focused()
+    expect(field).to_have_value("")
+    expect(field).to_have_attribute("aria-expanded", "false")
+    assert field.get_attribute("aria-activedescendant") is None
     manufacturer = tab.get_by_label("厂商", exact=True)
     response(tab, "/api/market/overview", lambda: manufacturer.select_option("比亚迪"))
 
@@ -199,6 +262,7 @@ def main():
             custom_period(tab, url)
             run(tab, url)
             same_name(tab)
+            same_page_history(tab, url)
             missing_version(tab, url)
             assert not errors, errors
             print(

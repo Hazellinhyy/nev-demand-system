@@ -180,24 +180,24 @@ const back = computed(() => ({
           <div>
             <dt>区间销量（辆）</dt>
             <dd class="primary">{{ fmt(kpis.total_sales) }}</dd>
-            <small>{{ data.scope.start_month }} 至 {{ data.scope.end_month }}</small>
+            <dd class="muted">{{ data.scope.start_month }} 至 {{ data.scope.end_month }}</dd>
           </div>
           <div>
             <dt>{{ kpis.latest_month }} 销量（辆）</dt>
             <dd>{{ fmt(kpis.latest_sales) }}</dd>
-            <small>环比 {{ signed(kpis.mom) }} · 同比 {{ signed(kpis.yoy) }}</small>
+            <dd class="muted">环比 {{ signed(kpis.mom) }} · 同比 {{ signed(kpis.yoy) }}</dd>
           </div>
           <div>
             <dt>市场份额</dt>
             <dd>{{ marketShare(kpis.share, kpis.total_sales) }}</dd>
-            <small>{{ energy }} · 全部厂商共 {{ fmt(kpis.market_sales) }} 辆</small>
+            <dd class="muted">{{ energy }} · 全部厂商共 {{ fmt(kpis.market_sales) }} 辆</dd>
           </div>
           <div>
             <dt>区间销量排名</dt>
             <dd>
               {{ fmt(kpis.rank) }} <small>/ {{ fmt(kpis.market_vehicles) }}</small>
             </dd>
-            <small>参照期 {{ data.market_start }} 至 {{ data.market_end }}</small>
+            <dd class="muted">参照期 {{ data.market_start }} 至 {{ data.market_end }}</dd>
           </div>
         </dl>
         <details>

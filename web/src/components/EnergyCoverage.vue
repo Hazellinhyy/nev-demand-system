@@ -80,6 +80,7 @@ const share = (count: number) =>
         <template v-for="(c, i) in categories" :key="c.name">
           <button
             v-if="c.count"
+            :aria-pressed="selected === i"
             :aria-label="c.name + ' ' + fmt(c.count) + ' 条'"
             :title="c.name + ' ' + fmt(c.count) + ' 条'"
             :style="{ flex: c.count, backgroundColor: c.color }"
@@ -112,7 +113,7 @@ const share = (count: number) =>
         </button>
       </div>
     </div>
-    <div v-if="expanded" id="coverageBreakdown" class="grid-2">
+    <div v-show="expanded" id="coverageBreakdown" class="grid-2">
       <div>
         <h3>无法明确能源类型的原因</h3>
         <p v-if="!coverage.unclassified_rows" class="muted">暂无未分类记录</p>
@@ -201,7 +202,7 @@ h3 small {
 .strip button {
   border: 0;
   border-radius: 0;
-  min-height: 13px;
+  min-height: 26px;
   padding: 0;
 }
 .strip button:focus-visible {

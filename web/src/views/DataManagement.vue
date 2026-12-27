@@ -205,7 +205,9 @@ void refresh()
             <div>
               <dt>有效配置占比</dt>
               <dd>{{ live.pass_rate == null ? '未评估' : pct(live.pass_rate) }}</dd>
-              <small>{{ fmt(live.active_spec_count) }} / {{ fmt(live.evaluated_spec_count) }} 款</small>
+              <dd class="muted">
+                {{ fmt(live.active_spec_count) }} / {{ fmt(live.evaluated_spec_count) }} 款
+              </dd>
             </div>
             <div>
               <dt>隔离销量快照</dt>

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
-from ..core.config import ALLOWED_ROLES
+from ..core.config import ALLOWED_ROLES, PROFILE
 from ..core.database import db_conn
 from ..core.security import (
     create_session,
@@ -102,6 +102,27 @@ def _create_account(
 def initialize_admin(username: str, password: str) -> dict:
     """仅供服务停机时的本机运维入口调用。"""
     return _create_account(username, password, "admin", initialize=True)
+
+
+def initialize_showcase() -> None:
+    """只为显式启动的临时答辩库创建三个账号。认证与会话仍走普通登录流程。"""
+    if PROFILE != "showcase":
+        raise ValueError("公开演示账号仅限临时答辩环境")
+    with db_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            raise ValueError("已有用户，拒绝写入公开演示账号")
+        for role in ALLOWED_ROLES:
+            username = f"demo_{role}"
+            digest, salt = _new_password(f"NEV@{role.capitalize()}26")
+            uid = users.create_user(conn, username, digest, salt, role, must_change_password=False)
+            _audit_user(
+                conn,
+                None,
+                uid,
+                "user.create",
+                f"临时答辩账号 {username}，角色为{users.ROLE_NAMES[role]}",
+            )
 
 
 def register_user(payload: Credentials) -> dict:

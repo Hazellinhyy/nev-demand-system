@@ -23,7 +23,11 @@ Linux 或 macOS 也可在项目根目录的终端运行 bash run_mac_linux.sh。
 管理员登录后进入「管理后台 → 系统管理 → 用户管理」，可创建用户、分配角色和查询操作审计。
 管理员创建的账号首次登录须修改初始密码，之后用新密码重新登录。
 
-仅作演示时，首次安装运行 python3 start.py install 。演示库与日常库相互独立。
+现场答辩运行 python3 start.py --profile showcase ，Windows 使用 py -3 start.py --profile showcase 。
+访问 http://127.0.0.1:8003/ ，三种角色的公开用户名、密码见 README.md「毕设答辩一键演示」。
+临时答辩库正常停服后清除，报告请提前导出。不要在此环境输入真实业务资料。
+
+若需保留实验，请使用下面的持久演示库。演示库与日常库相互独立。
 演示库需管理员时，先执行 python3 start.py init-admin --profile demo 。
 运行 python3 start.py --profile demo 启动演示环境。
 演示库默认使用 http://127.0.0.1:8002/ 。Windows 将 python3 换成 py -3。

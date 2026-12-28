@@ -223,10 +223,10 @@ def _backup(label: str) -> None:
     print(f"整包校验通过 {result['bundle_dir']}", flush=True)
 
 
-def _serve(no_browser: bool) -> None:
+def _serve(no_browser: bool, control: Path) -> None:
     import uvicorn
 
-    request = Path(str(cfg.DB_FILE) + ".stop")
+    request = Path(str(control) + ".stop")
     request.unlink(missing_ok=True)
     _logging()
     try:
@@ -268,11 +268,13 @@ def _serve(no_browser: bool) -> None:
         request.unlink(missing_ok=True)
 
 
-def execute(args) -> None:
+def execute(args, *, showcase_db: Path | None = None) -> None:
+    # 临时库路径每次不同，仅保留与端口绑定的锁和停服信号。
+    control = cfg.STATE_DIR / f"instance-{cfg.PORT}" if cfg.PROFILE == "showcase" else cfg.DB_FILE
     if args.command == "health":
         print(json.dumps(_health(), ensure_ascii=False))
     elif args.command == "stop":
-        _stop(cfg.DB_FILE)
+        _stop(control)
     elif args.command == "check":
         _check()
     elif args.command == "verify":
@@ -285,9 +287,21 @@ def execute(args) -> None:
             applied = migrator.run_migrations(Path(sandbox) / "system.db")
             print("临时库迁移通过", applied)
     else:
-        with instance_lock(cfg.DB_FILE):
+        with instance_lock(control):
             if args.command == "start":
-                _serve(args.no_browser)
+                if cfg.PROFILE == "showcase":
+                    from .services.auth_service import initialize_showcase
+
+                    if showcase_db != cfg.DB_FILE:
+                        raise ValueError("答辩模式需要启动器分配独立临时库")
+                    cfg.DB_FILE.touch(exist_ok=False)
+                    migrator.run_migrations()
+                    initialize_showcase()
+                    print(
+                        "临时答辩环境 · 公开账号见 README。退出时清除本次实验，请提前导出。",
+                        flush=True,
+                    )
+                _serve(args.no_browser, control)
             elif args.command == "init-admin":
                 _init_admin()
             elif args.command == "backup":

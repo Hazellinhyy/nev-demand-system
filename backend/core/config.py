@@ -10,12 +10,16 @@ DATA = ROOT / "data" / "raw"
 WEB_DIST = ROOT / "web" / "dist"
 
 PROFILE = os.getenv("NEV_PROFILE", "local")
-if PROFILE not in {"local", "demo", "dev"}:
-    raise ValueError("NEV_PROFILE 仅支持 local、demo、dev")
+if PROFILE not in {"local", "demo", "dev", "showcase"}:
+    raise ValueError("NEV_PROFILE 仅支持 local、demo、dev、showcase")
 STATE_DIR = ROOT / "data"
 if PROFILE != "local":
     STATE_DIR = STATE_DIR / "runtime" / PROFILE
-PORT = int(os.getenv("NEV_PORT", {"local": "8000", "demo": "8002", "dev": "8001"}[PROFILE]))
+PORT = int(
+    os.getenv(
+        "NEV_PORT", {"local": "8000", "demo": "8002", "dev": "8001", "showcase": "8003"}[PROFILE]
+    )
+)
 if not 1 <= PORT <= 65535:
     raise ValueError("NEV_PORT 必须在 1 至 65535 之间")
 SALES_FILE = Path(os.getenv("SALES_FILE", DATA / "monthly_vehicle_sales.xlsx"))

@@ -8,6 +8,13 @@ from backend.core.database import db_conn
 from backend.services import auth_service
 
 
+def test_public_showcase_accounts_cannot_be_created_in_regular_database(client):
+    with pytest.raises(ValueError, match="临时答辩环境"):
+        auth_service.initialize_showcase()
+    with db_conn() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+
+
 def test_first_and_later_public_accounts_are_viewers(register_login):
     first, _ = register_login()
     second, _ = register_login()

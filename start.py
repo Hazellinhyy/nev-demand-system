@@ -6,11 +6,14 @@ import argparse
 import importlib
 import importlib.metadata
 import importlib.util
+import logging
 import os
 import site
 import subprocess
 import sys
+import tempfile
 import venv
+from contextlib import ExitStack
 from io import TextIOWrapper
 from pathlib import Path
 
@@ -128,7 +131,11 @@ def main() -> None:
         ),
     )
     parser.add_argument("bundle", nargs="?", type=Path, help="备份包目录")
-    parser.add_argument("--profile", choices=("dev", "demo", "local"))
+    parser.add_argument(
+        "--profile",
+        choices=("dev", "demo", "local", "showcase"),
+        help="showcase 启动独立的临时答辩环境，公开账号见 README",
+    )
     parser.add_argument("--port", type=int)
     parser.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
     parser.add_argument("--apply", action="store_true", help="确认将备份包恢复到所选环境")
@@ -139,14 +146,38 @@ def main() -> None:
         parser.error("请先执行 drill 演练，正式恢复需加 --apply")
     if args.profile:
         os.environ["NEV_PROFILE"] = args.profile
+    if os.environ.get("NEV_PROFILE") == "showcase":
+        if args.profile != "showcase" or args.command not in {"start", "health", "stop"}:
+            parser.error("临时答辩环境须显式指定 --profile showcase，仅支持启动、health 和 stop")
+        os.environ.pop("NEV_PORT", None)
     if args.port is not None:
         os.environ["NEV_PORT"] = str(args.port)
     os.chdir(BASE)
     _environment(args.command)
-    if args.command != "install":
+    if args.command == "install":
+        return
+    with ExitStack() as stack:
+        db = None
+        if args.profile == "showcase" and args.command == "start":
+            # 配置在导入时读取。公开账号与附件只在本次进程的空目录中存在。
+            directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="nev-showcase-"))
+            stack.callback(logging.shutdown)  # Windows 清理临时目录前须关闭日志文件。
+            for key in (
+                "NEV_UPLOAD_DIR",
+                "NEV_UPDATES_DIR",
+                "NEV_BACKUP_DIR",
+                "NEV_LOG_DIR",
+                "NEV_RESEARCH_DIR",
+                "NEV_SALES_FEED_DIR",
+                "SALES_FILE",
+                "SPECS_FILE",
+            ):
+                os.environ.pop(key, None)
+            db = Path(directory) / "system.db"
+            os.environ["NEV_DB_FILE"] = str(db)
         from backend.cli import execute
 
-        execute(args)
+        execute(args, showcase_db=db)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { ArrowUpRight, ChevronRight, Download, Search } from '@lucide/vue'
 import { download, query } from '../api'
 import type { Ranking } from '../api/market'
@@ -14,6 +14,7 @@ import AdminPagination from '../components/AdminPagination.vue'
 import EnergyMix from '../components/EnergyMix.vue'
 import Feedback from '../components/Feedback.vue'
 import LineChart from '../components/LineChart.vue'
+import MarketLayers from '../components/MarketLayers.vue'
 import RankBars from '../components/RankBars.vue'
 import ScopeBar from '../components/ScopeBar.vue'
 import SortTh from '../components/SortTh.vue'
@@ -75,10 +76,17 @@ const {
 } = useMarket(listQuery)
 function selectTab(value: Tab) {
   if (value === tab.value) return
-  void router.replace({
+  return router.replace({
     path: '/analysis',
     query: { ...appliedQuery(), tab: value, view: view.value === 'table' ? 'table' : undefined },
   })
+}
+async function showPanel(value: Tab) {
+  await selectTab(value)
+  await nextTick()
+  const panel = document.getElementById('analysis-panel')
+  panel?.focus({ preventScroll: true })
+  panel?.scrollIntoView({ block: 'nearest' })
 }
 function navigateTabs(event: KeyboardEvent, index: number) {
   if (event.altKey || event.ctrlKey || event.metaKey) return
@@ -117,8 +125,49 @@ const params = computed(() => ({
 function detailLink(item: Ranking['items'][number]) {
   return vehicleLink(item, appliedQuery(), session.energy, listQuery())
 }
+// 下钻时保留来源榜单，手动改动筛选后则开始新的路径。能源条件由会话单独维护。
+const layers = ref<{ query: LocationQuery; energy: string; target: string }[]>([])
+function scopeKey(energy = session.energy, manufacturer = maker.value) {
+  return JSON.stringify([
+    session.version,
+    preset.value,
+    start.value,
+    end.value,
+    energy,
+    manufacturer,
+    vehicle.value,
+  ])
+}
+watch(
+  () => scopeKey(),
+  (key) => {
+    if (layers.value.at(-1)?.target !== key) layers.value = []
+  },
+)
+async function drillInto(dimension: 'energy' | 'maker', name: string) {
+  const energy = dimension === 'energy' ? name : session.energy
+  const manufacturer = dimension === 'maker' ? name : maker.value
+  const target = scopeKey(energy, manufacturer)
+  const next = dimension === 'energy' ? 'maker' : 'vehicle'
+  if (target === scopeKey()) return showPanel(next)
+  layers.value.push({ query: route.query, energy: session.energy, target })
+  session.energy = energy
+  // 等筛选变化引起的页码归一完成，再切换到下一维度，避免旧榜单参数覆盖新路由。
+  await nextTick()
+  await router.replace({
+    path: '/analysis',
+    query: { ...appliedQuery(), maker: manufacturer || undefined, tab: next, view: listQuery().view },
+  })
+}
+async function backLayer() {
+  const previous = layers.value.pop()
+  if (!previous) return
+  session.energy = previous.energy
+  await nextTick()
+  await router.replace({ path: '/analysis', query: previous.query })
+}
 function selectRank(item: Ranking['items'][number]) {
-  if (tab.value === 'maker') maker.value = item.name
+  if (tab.value === 'maker') void drillInto('maker', item.name)
   if (tab.value === 'vehicle') void router.push(detailLink(item))
 }
 function loadRanking() {
@@ -276,6 +325,13 @@ function exportCsv() {
       </section>
       <template v-else>
         <section class="panel">
+          <MarketLayers
+            :data="data"
+            @trend="showPanel('monthly')"
+            @energy="drillInto('energy', $event)"
+            @maker="drillInto('maker', $event)"
+            @vehicle="router.push(vehicleLink($event, appliedQuery(), session.energy))"
+          />
           <header class="section-head">
             <div class="tabs" role="tablist" aria-label="分析维度">
               <button
@@ -297,6 +353,9 @@ function exportCsv() {
               </button>
             </div>
             <div class="toolbar">
+              <button type="button" class="link" v-if="layers.length" @click="backLayer">
+                返回上层
+              </button>
               <ViewToggle v-model:view="view" />
               <button
                 id="exportCsvBtn"
@@ -367,7 +426,16 @@ function exportCsv() {
                 </thead>
                 <tbody id="energyTable">
                   <tr v-for="item in data.energy" :key="item.energy_type">
-                    <td>{{ item.energy_type }}</td>
+                    <td>
+                      <button
+                        type="button"
+                        class="link"
+                        :title="'查看' + item.energy_type + '厂商销量'"
+                        @click="drillInto('energy', item.energy_type)"
+                      >
+                        {{ item.energy_type }}
+                      </button>
+                    </td>
                     <td class="num">{{ fmt(item.sales) }}</td>
                     <td class="num">{{ marketShare(item.share, item.sales) }}</td>
                     <td class="num">{{ fmt(item.vehicles) }}</td>
@@ -540,7 +608,7 @@ function exportCsv() {
                       v-if="tab === 'maker' || (tab === 'vehicle' && session.analyst)"
                       class="wrap actions"
                     >
-                      <button v-if="tab === 'maker'" class="link" @click="maker = item.name">
+                      <button v-if="tab === 'maker'" class="link" @click="drillInto('maker', item.name)">
                         按此厂商筛选
                       </button>
                       <template v-else-if="session.analyst">

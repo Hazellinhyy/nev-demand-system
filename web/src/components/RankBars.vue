@@ -34,7 +34,7 @@ const largest = computed(() => Math.max(1, ...props.items.map((item) => item.sal
       "
       @click="selectable && emit('select', item)"
     >
-      <div class="identity">
+      <div class="rank-name">
         <span>{{ item.rank == null ? item.name : item.rank + '. ' + item.name }}</span>
         <span v-if="detail" class="variant">
           {{ item.maker }} · {{ item.energy_type }}
@@ -53,13 +53,33 @@ const largest = computed(() => Math.max(1, ...props.items.map((item) => item.sal
 <style scoped>
 .rank-bars {
   display: grid;
-  gap: 6px;
+  gap: 4px;
+  container-type: inline-size;
 }
+.rank-bars .track {
+  height: 7px;
+  background: #edf2fb;
+  border-radius: 6px;
+}
+.rank-bars .track i {
+  background: #91aff6;
+  border-radius: 6px;
+}
+.rank-bars .is-top .track i {
+  background: var(--blue);
+}
+.rank-bars .share-bar:nth-child(2) .track i {
+  background: #5b83ed;
+}
+.rank-bars .share-bar:nth-child(3) .track i {
+  background: #779af3;
+}
+
 .rank-bars .share-bar {
   grid-template-columns: minmax(90px, 33%) minmax(36px, 1fr) auto auto;
   gap: 8px;
 }
-.identity {
+.rank-name {
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -71,7 +91,8 @@ const largest = computed(() => Math.max(1, ...props.items.map((item) => item.sal
 }
 .rank-bars b {
   text-align: right;
-  min-width: 56px;
+  min-width: 74px;
+  font-weight: 610;
 }
 .rank-bars small {
   min-width: 52px;
@@ -91,10 +112,19 @@ button.selectable:not(:disabled):hover {
   border-color: transparent;
   color: var(--ink);
 }
-@media (max-width: 740px) {
+@container (max-width: 390px) {
   .rank-bars .share-bar {
     grid-template-columns: minmax(76px, 34%) minmax(24px, 1fr) auto auto;
-    gap: 6px;
+    gap: 5px;
+    font-size: 12px;
+    padding-inline: 2px;
+  }
+  .rank-bars b {
+    min-width: 59px;
+  }
+  .rank-bars small {
+    min-width: 46px;
+    font-size: 11px;
   }
 }
 </style>

@@ -1,13 +1,21 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query
 
+from ...schemas.assistant import MarketAnswer, MarketQuestion
 from ...schemas.experiments import SaveForecastRunResponse
-from ...schemas.forecast import ForecastHistoryResponse, ForecastResponse, SingleReportRequest
+from ...schemas.forecast import (
+    ContextResponse,
+    ForecastHistoryResponse,
+    ForecastResponse,
+    SingleReportRequest,
+)
+from ...services.context_study import run_context_study
 from ...services.experiment_service import create_single_report
 from ...services.forecast_service import AUTO_ALGORITHM, get_forecast, get_history
+from ...services.market_assistant import ask_market
 from ..dependencies import require_analyst
 
 router = APIRouter(tags=["forecast"])
@@ -41,3 +49,21 @@ def forecast(
     return get_forecast(
         vehicle=vehicle, horizon=horizon, energy_type=energy_type, algorithm=algorithm
     )
+
+
+@router.get("/api/forecast/context", response_model=ContextResponse)
+def forecast_context(
+    vehicle: str = Query(min_length=1, max_length=120),
+    version_digest: str = Query(pattern=r"^[a-f0-9]{64}$"),
+    horizon: Literal["1", "3", "6", "12"] = "3",
+    energy_type: str | None = Query(None, max_length=50),
+    user=Depends(require_analyst),
+):
+    """比较同车、同起点下日历与市场信号的增量价值，不修改原模型或发布记录。"""
+    return run_context_study(vehicle, energy_type, int(horizon), version_digest)
+
+
+@router.post("/api/forecast/ask", response_model=MarketAnswer)
+def forecast_question(payload: MarketQuestion, user=Depends(require_analyst)):
+    """分析员可在公开问答之外查询当前快照的单车滚动检验。"""
+    return ask_market(payload, analyst=True)

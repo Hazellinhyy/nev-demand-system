@@ -15,7 +15,7 @@ import time
 import urllib.request
 import warnings
 import webbrowser
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -82,6 +82,26 @@ def _health() -> dict:
     if body.get("status") != "ok" or not body.get("sales_rows"):
         raise RuntimeError("服务健康响应异常")
     return body
+
+
+def _open_running_showcase(control: Path) -> bool:
+    """再次双击时打开本项目已经就绪的实例，保留当前演示成果。"""
+    if not control.parent.exists() or not _locked(control):
+        return False
+    url = f"http://{HOST}:{cfg.PORT}/"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(url + "api/versions", timeout=5) as response:
+            if (
+                response.geturl() != url + "api/versions"
+                or json.load(response).get("showcase") is not True
+            ):
+                return False
+    except (OSError, ValueError, AttributeError):
+        return False
+    print(f"已在运行，请打开 {url} 。临时演示中的报告请在停服前导出。", flush=True)
+    webbrowser.open(url)
+    return True
 
 
 def _check() -> bool:
@@ -258,7 +278,10 @@ def _serve(no_browser: bool, control: Path) -> None:
 
         threading.Thread(target=watch, daemon=True).start()
         LOG.info("启动 %s %s，按 Ctrl+C 或运行 stop 命令退出", cfg.PROFILE, url)
-        server.run()
+        from .core import model_package
+
+        with model_package.runtime() if cfg.is_desktop() else nullcontext():
+            server.run()
         if not server.started:
             raise RuntimeError("服务启动失败，请查看 server.log")
     except Exception:
@@ -287,6 +310,13 @@ def execute(args, *, showcase_db: Path | None = None) -> None:
             applied = migrator.run_migrations(Path(sandbox) / "system.db")
             print("临时库迁移通过", applied)
     else:
+        if (
+            args.command == "start"
+            and cfg.PROFILE == "showcase"
+            and not args.no_browser
+            and _open_running_showcase(control)
+        ):
+            return
         with instance_lock(control):
             if args.command == "start":
                 if cfg.PROFILE == "showcase":
@@ -297,10 +327,16 @@ def execute(args, *, showcase_db: Path | None = None) -> None:
                     cfg.DB_FILE.touch(exist_ok=False)
                     migrator.run_migrations()
                     initialize_showcase()
+                    cfg.DESKTOP_DB = showcase_db if getattr(args, "desktop", False) else None
                     print(
-                        "临时答辩环境 · 公开账号见 README。退出时清除本次实验，请提前导出。",
+                        "点击「体验预测」即可进入，或点击「登录」选择角色。临时演示停服后清空，请提前导出报告。",
                         flush=True,
                     )
+                    if cfg.is_desktop():
+                        print(
+                            "更新中心可调整或关闭自动检查。仅保留公开数据缓存、检查状态和更新计划。",
+                            flush=True,
+                        )
                 _serve(args.no_browser, control)
             elif args.command == "init-admin":
                 _init_admin()

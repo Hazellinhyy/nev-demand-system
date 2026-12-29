@@ -1,10 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, CarFront, ChartNoAxesCombined, FileDown, FileText, Info } from '@lucide/vue'
+import {
+  ArrowRight,
+  FlaskConical,
+  CarFront,
+  ChartNoAxesCombined,
+  FileDown,
+  FileText,
+  Info,
+} from '@lucide/vue'
 import { api, download, post, query } from '../api'
 import { peerName } from '../api/validation'
 import { horizons, useForecastVehicle } from '../composables/useForecastVehicle'
+import ContextStudy from '../components/ContextStudy.vue'
 import ForecastEvidence from '../components/ForecastEvidence.vue'
 import { fmt, pct, useAction, useLoad } from '../api/view'
 import { versionTitle } from '../api/terms'
@@ -42,6 +51,10 @@ const {
   historyError,
   loadHistory,
 } = useForecastVehicle()
+const studyOpen = ref(false)
+watch([historyData, horizon], () => {
+  studyOpen.value = false
+})
 const routeAlgorithm = () =>
   typeof route.query.algorithm === 'string' ? route.query.algorithm.trim() || 'auto' : 'auto'
 const algorithm = ref(routeAlgorithm())
@@ -223,6 +236,36 @@ function exportFile(ext: 'xlsx' | 'md') {
 
 <template>
   <div class="stack forecast">
+    <section class="objective panel" aria-label="预测目标">
+      <div>
+        <h2>预测目标 · 车系月销量</h2>
+        <p>销量反映已实现的需求。缺车、交付延迟和退订都可能让销量偏离真实购买意愿。</p>
+        <details>
+          <summary>怎样进一步衡量购车需求？</summary>
+          <p>
+            需按同一渠道、车型和月份记录新增订单、取消量、实际交付和未交付订单。若没有其他订单调整，净新增订单等于当月交付量加上月末与月初未交付订单的差额。还要结合缺货天数和等车时长判断供给限制。
+          </p>
+          <p>
+            当前榜单未区分零售与批发，不能直接替代交付量。缺少可核验的订单与库存历史，本页只估计销量，不推算流失客户或未满足需求。
+          </p>
+        </details>
+      </div>
+      <button
+        class="context-launch"
+        id="openContextStudy"
+        :disabled="!historyData || historyData.stale || busy || loading"
+        aria-haspopup="dialog"
+        @click="studyOpen = true"
+      >
+        <FlaskConical :size="17" />多因素检验<ArrowRight :size="15" />
+      </button>
+    </section>
+    <ContextStudy
+      v-if="studyOpen && historyData"
+      :history="historyData"
+      :horizon="horizon"
+      @close="studyOpen = false"
+    />
     <ol class="stepper panel" aria-label="预测流程">
       <li
         v-for="(title, i) in steps"
@@ -286,7 +329,7 @@ function exportFile(ext: 'xlsx' | 'md') {
             <h2 id="historyHeading">
               历史销量<small>{{ historyData.vehicle }} · {{ historyData.mode }}</small>
             </h2>
-            <small>{{ historyData.version }}</small>
+            <small>单位为辆</small>
           </header>
           <dl class="facts">
             <div>
@@ -377,7 +420,12 @@ function exportFile(ext: 'xlsx' | 'md') {
           <button id="generateForecastReport" type="button" :disabled="blocked" @click="generateReport">
             <FileText :size="16" />{{ generating ? '正在生成报告…' : '生成预测报告' }}
           </button>
-          <small>直接按当前设置预测并保存至报告中心，可下载 PDF、Excel 和 Markdown。</small>
+          <small
+            >按当前设置生成报告，可在报告中心下载 PDF、Excel 和 Markdown。<template
+              v-if="session.showcase"
+              >临时演示结束前请导出。</template
+            ></small
+          >
           <p v-if="reportError" class="error" role="alert">{{ reportError }}</p>
           <button v-if="reportError" type="button" :disabled="busy || loading" @click="refreshHistory">
             刷新历史销量
@@ -542,6 +590,53 @@ function exportFile(ext: 'xlsx' | 'md') {
 </template>
 
 <style scoped>
+.objective {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 17px 21px;
+  background: #edf3ff;
+  border-color: #d9e4ff;
+  color: #213d75;
+}
+.objective h2 {
+  font-size: 16px;
+}
+.objective p {
+  font-size: 13px;
+  margin-top: 3px;
+  max-width: 80ch;
+}
+.objective details {
+  font-size: 12px;
+  margin-top: 5px;
+}
+.objective summary {
+  color: #234fbf;
+  width: fit-content;
+}
+.objective details[open] summary {
+  margin-bottom: 6px;
+}
+.context-launch {
+  background: white;
+  color: #244ebc;
+  border-color: #bfd0f5;
+  align-self: center;
+  padding-inline: 16px;
+}
+@media (max-width: 680px) {
+  .objective {
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+  }
+  .context-launch {
+    width: 100%;
+  }
+}
+
 .stepper {
   padding: 10px 12px;
 }
@@ -560,10 +655,31 @@ function exportFile(ext: 'xlsx' | 'md') {
 }
 .history .facts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr 1fr 0.85fr 1.35fr;
+  border: none;
+  gap: 0;
+  background: var(--surface-2);
 }
 .history .facts > div {
-  padding: 10px 14px;
+  background: transparent;
+  padding: 13px 16px;
+}
+.history .facts dd {
+  font-size: 15px;
+}
+.history .stack {
+  gap: 24px;
+}
+.history .section-head h2 {
+  font-size: 18px;
+}
+@media (max-width: 1150px) {
+  .history .facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .history .stack {
+    gap: 15px;
+  }
 }
 .setup,
 .vehicle-picker {
@@ -589,7 +705,7 @@ function exportFile(ext: 'xlsx' | 'md') {
   overflow-wrap: anywhere;
 }
 .quick button[aria-pressed='true'] {
-  background: #eff9f6;
+  background: #eef3ff;
   border-color: var(--teal);
   color: var(--teal);
 }
@@ -606,6 +722,29 @@ function exportFile(ext: 'xlsx' | 'md') {
   }
   .history {
     grid-area: auto;
+  }
+  .setup {
+    grid-row: 2;
+  }
+  .stepper {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 7px 10px;
+  }
+  .stepper li:not(.current) {
+    background: transparent;
+    padding: 0;
+  }
+  .stepper li:not(.current) span {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+  }
+  .stepper li.current {
+    padding: 6px;
   }
 }
 @media (max-width: 500px) {

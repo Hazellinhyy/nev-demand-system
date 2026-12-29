@@ -1,4 +1,4 @@
-"""本机启动器。仅 start / install 可以安装依赖，其余命令均可离线使用。"""
+"""本机启动器。start / install 管理 Python 依赖，install-model 单独安装并实测本机模型。"""
 
 from __future__ import annotations
 
@@ -111,6 +111,13 @@ def _environment(command: str) -> None:
         print("提示：缺少可选 XGBoost，可运行 start.py install")
 
 
+def _default_showcase(command: str) -> bool:
+    """无配置的桌面入口开独立体验库，显式部署和运维沿用原来的数据库。"""
+    return command in {"start", "health", "stop"} and not any(
+        key.startswith("NEV_") or key in {"SALES_FILE", "SPECS_FILE"} for key in os.environ
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="新能源汽车需求预测系统本机管理")
     parser.add_argument(
@@ -120,6 +127,7 @@ def main() -> None:
         choices=(
             "start",
             "install",
+            "install-model",
             "init-admin",
             "check",
             "health",
@@ -134,7 +142,7 @@ def main() -> None:
     parser.add_argument(
         "--profile",
         choices=("dev", "demo", "local", "showcase"),
-        help="showcase 启动独立的临时答辩环境，公开账号见 README",
+        help="直接启动即可体验。需要长期保存请显式选择 local 或 demo",
     )
     parser.add_argument("--port", type=int)
     parser.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
@@ -144,18 +152,42 @@ def main() -> None:
         parser.error("仅 verify、drill、restore 需要提供备份包目录")
     if args.command == "restore" and not args.apply:
         parser.error("请先执行 drill 演练，正式恢复需加 --apply")
-    if args.profile:
-        os.environ["NEV_PROFILE"] = args.profile
-    if os.environ.get("NEV_PROFILE") == "showcase":
-        if args.profile != "showcase" or args.command not in {"start", "health", "stop"}:
-            parser.error("临时答辩环境须显式指定 --profile showcase，仅支持启动、health 和 stop")
-        os.environ.pop("NEV_PORT", None)
-    if args.port is not None:
-        os.environ["NEV_PORT"] = str(args.port)
+    implicit_showcase = not args.profile and _default_showcase(args.command)
+    args.desktop = implicit_showcase and args.command == "start"
+    if implicit_showcase:
+        args.profile = "showcase"
+    if (args.profile or os.getenv("NEV_PROFILE")) == "showcase" and (
+        args.profile != "showcase" or args.command not in {"start", "health", "stop"}
+    ):
+        parser.error("临时演示仅支持启动、health 和 stop。请直接启动或显式指定 --profile showcase")
+    # 切换到项目解释器时可能会重新执行当前脚本，不能把本次推断的配置当作部署者的环境变量。
     os.chdir(BASE)
+    if args.command == "install-model":
+        if sys.version_info < (3, 10):
+            raise SystemExit("安装模型需要 Python 3.10 或更高版本")
+        from backend.core import model_package
+        from backend.services import local_model
+
+        with model_package.runtime(install=True):
+            model, _, _ = local_model.compose(
+                "月榜有什么用？",
+                ["月榜记录样本销量。"],
+                ["未交付订单需另行核对。"],
+                ["查看月度走势？"],
+            )
+            if model != model_package.MODEL:
+                raise RuntimeError("已检查本地权重，但项目模型未完成实际推理。请检查本机 Ollama。")
+            print(f"模型已就绪，本机推理通过。{model}")
+        return
     _environment(args.command)
     if args.command == "install":
         return
+    if args.profile:
+        os.environ["NEV_PROFILE"] = args.profile
+    if args.profile == "showcase":
+        os.environ.pop("NEV_PORT", None)
+    if args.port is not None:
+        os.environ["NEV_PORT"] = str(args.port)
     with ExitStack() as stack:
         db = None
         if args.profile == "showcase" and args.command == "start":

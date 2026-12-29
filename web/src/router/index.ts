@@ -50,7 +50,7 @@ export const sections: Section[] = [
     path: '/forecast',
     title: '需求预测',
     group: '预测与研究',
-    desc: '选择车型、查看历史销量、设定周期与算法后生成未来销量预测',
+    desc: '选择车型和周期，检验加入季节、同类市场和报价信息后，误差是否更小',
     icon: ChartNoAxesCombined,
     access: 'analyst',
     component: () => import('../views/Forecast.vue'),
@@ -249,5 +249,5 @@ router.beforeEach(async (to, from) => {
 })
 
 router.afterEach((to, _from, failure) => {
-  if (!failure) document.title = to.meta.title + ' · NEV Intelligence'
+  if (!failure) document.title = to.meta.title + ' · 新能源车市'
 })

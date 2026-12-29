@@ -11,6 +11,7 @@ from typing import Any, Dict
 from fastapi import HTTPException
 
 from ..collection.oweidata import CST
+from ..core import config
 from ..core.database import db_conn
 from ..repositories.task_repository import (
     get_scheduler_config,
@@ -19,6 +20,7 @@ from ..repositories.task_repository import (
     update_scheduler_config,
 )
 from ..repositories.user_repository import record_audit_log
+from . import desktop_updates
 from . import spec_service as spec_center
 from . import update_worker as update_center
 from .auth_service import check_write_access
@@ -78,6 +80,11 @@ def update_schedule(payload: dict, user: dict) -> Dict[str, Any]:
             ),
             conn=c,
         )
+        if config.is_desktop():
+            try:
+                desktop_updates.save_plan(current)
+            except (OSError, ValueError) as exc:
+                raise HTTPException(503, "桌面更新计划保存失败，请检查缓存目录是否可写") from exc
     next_iso = (
         datetime.fromtimestamp(next_ts, tz=CST).isoformat(timespec="seconds") if enabled else None
     )
@@ -170,9 +177,9 @@ def run_scheduler_tick(cancel: Event | None = None) -> None:
                 schedule["inbox_changed"] = True
             if cancel is not None and cancel.is_set():
                 return
-            job = update_center.start(
-                "offline" if local else "both", "定时任务", schedule=schedule, cancel=cancel
-            )
+            # 默认桌面只更新月榜，不自动抓取在售配置页。显式部署沿用原计划。
+            kind = "offline" if local else ("next" if config.is_desktop() else "both")
+            job = update_center.start(kind, "定时任务", schedule=schedule, cancel=cancel)
             if cancel is not None and cancel.is_set():
                 return
             if job and signature is not None:
@@ -182,6 +189,14 @@ def run_scheduler_tick(cancel: Event | None = None) -> None:
                     retry,
                     due if not early and mode == "auto" and arrived else None,
                 )
+            if job and kind == "next":
+                # 月榜已交给独立任务线程。任一来源空榜或报错不影响另一来源。
+                try:
+                    from .charging import refresh_charging
+
+                    refresh_charging()
+                except Exception:
+                    logging.exception("充电月报检查未完成")
         except HTTPException as exc:
             if exc.status_code == 409:
                 return  # 检查空闲后由其他任务先取得锁，下次检查仍可执行。

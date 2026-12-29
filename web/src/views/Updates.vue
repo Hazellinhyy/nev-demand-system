@@ -315,7 +315,7 @@ void refresh()
               >更新方式<select v-model="mode" id="updateMode" :disabled="busy">
                 <option value="auto">自动 · 到件导入和定期联网</option>
                 <option value="offline">仅离线 · 销量包</option>
-                <option value="online">仅联网 · 销量与配置</option>
+                <option value="online">仅联网 · 定期检查</option>
               </select></label
             >
             <label

@@ -16,3 +16,7 @@ backend/fonts/OFL.txt -text
 *.sh text eol=lf
 *.command text eol=lf
 *.bat text eol=crlf
+
+models/LICENSE-Qwen.txt -text
+models/SHA256SUMS text eol=lf
+data/industry/*.json -text

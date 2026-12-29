@@ -112,3 +112,45 @@ def test_offline_guard_allows_asyncio_and_rejects_external_addresses(no_external
         for operation in (sock.connect, sock.connect_ex):
             with pytest.raises(pytest.fail.Exception, match="外部网络"):
                 operation(("example.invalid", 443))
+
+
+def test_desktop_defaults_are_isolated_and_keep_explicit_deployments(monkeypatch):
+    for key in list(os.environ):
+        if key.startswith("NEV_") or key in {"SALES_FILE", "SPECS_FILE"}:
+            monkeypatch.delenv(key)
+    for command in ("start", "health", "stop"):
+        assert start._default_showcase(command)
+    for command in ("check", "backup", "restore", "init-admin"):
+        assert not start._default_showcase(command)
+    for key in ("NEV_PROFILE", "NEV_DB_FILE", "NEV_PORT", "SALES_FILE", "SPECS_FILE"):
+        with monkeypatch.context() as custom:
+            custom.setenv(key, "custom")
+            assert not start._default_showcase("start")
+
+
+def test_double_click_checks_the_actual_showcase_lock(tmp_path, monkeypatch, no_external_network):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    from backend import cli
+
+    control = tmp_path / "instance-8003"
+    monkeypatch.setattr(cli.cfg, "PORT", 8003)
+    opened = []
+    monkeypatch.setattr(cli.webbrowser, "open", opened.append)
+    opener = Mock()
+    monkeypatch.setattr(cli.urllib.request, "build_opener", lambda *_: opener)
+    url = "http://127.0.0.1:8003/"
+
+    class Reply(BytesIO):
+        def geturl(self):
+            return url + "api/versions"
+
+    with cli.instance_lock(control):
+        assert not control.exists()
+        opener.open.return_value = Reply(b'{"showcase":false}')
+        assert not cli._open_running_showcase(control)
+        opener.open.return_value = Reply(b'{"showcase":true}')
+        assert cli._open_running_showcase(control)
+    assert not cli._open_running_showcase(control)
+    assert opened == [url]

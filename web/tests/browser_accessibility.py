@@ -84,6 +84,14 @@ def run(tab: Page, url: str, password: str):
         expect(tab.locator("main .error, .toast.error")).to_have_count(0)
         count += audit_both(tab, route)
         if route == "":
+            tab.locator("#askMarket").click()
+            tab.locator("#askInput").wait_for()
+            count += audit_both(tab, " 车市助手")
+            tab.keyboard.press("Escape")
+            tab.locator("#dataFreshness").click()
+            tab.locator("#chargingHistory tbody tr").first.wait_for()
+            count += audit_both(tab, " 数据时效")
+            tab.keyboard.press("Escape")
             tab.locator(".rail a.router-link-active").focus()
             tab.set_viewport_size({"width": 390, "height": 900})
             toggle = btn(tab, "打开导航")
@@ -105,6 +113,11 @@ def run(tab: Page, url: str, password: str):
             tab.get_by_role("tab", name="车型销量").click()
             tab.locator("#topTable").wait_for()
             count += audit_both(tab, "analysis 车型排行")
+        elif route == "forecast":
+            tab.locator("#openContextStudy").click()
+            tab.locator("#contextStudy .spinner").wait_for(state="hidden")
+            count += audit_both(tab, " 多因素检验")
+            tab.keyboard.press("Escape")
         elif route == "quality":
             tab.locator("#showUnclassified").click()
             tab.locator("#sourceScope summary").click()

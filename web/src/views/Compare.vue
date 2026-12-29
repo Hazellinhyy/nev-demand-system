@@ -541,7 +541,7 @@ function exportFile(ext: 'xlsx' | 'md') {
   overflow-wrap: anywhere;
 }
 .samples button[aria-pressed='true'] {
-  background: #eff9f6;
+  background: #eef3ff;
   border-color: var(--teal);
   color: var(--teal);
 }

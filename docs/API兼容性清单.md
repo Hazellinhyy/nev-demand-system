@@ -1,14 +1,14 @@
 # API 兼容性与权限清单
 
-接口清单覆盖 77 个业务路径、80 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
+接口清单覆盖 81 个业务路径、84 个业务操作。启动后可用 `/openapi.json` 复核方法与路径，并在路由和服务中检查角色及记录范围。同一路径的读取与写入分别授权。页面、静态文件和 FastAPI 文档单独列出。
 
 ## 访问范围
 
 | 表中权限 | 游客 | viewer 普通用户 | analyst 分析员 | admin 管理员 | 操作数 |
 |---|---|---|---|---|---:|
-| 公开 | 可用 | 可用 | 可用 | 可用 | 16 |
+| 公开 | 可用 | 可用 | 可用 | 可用 | 18 |
 | 登录 | — | 可用 | 可用 | 可用 | 8 |
-| 分析 | — | — | 可用 | 可用 | 22 |
+| 分析 | — | — | 可用 | 可用 | 24 |
 | 管理 | — | — | — | 可用 | 34 |
 
 - 游客表示未登录，不建立账号。下表的登录、分析、管理权限适用于已完成首次改密的用户。管理员创建的账号在首次改密前只能访问公开接口、查看本人身份和修改本人密码。
@@ -38,7 +38,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | 方法 | 路径 | 权限 | 输入 | 主要输出 | 主要调用页面 |
 |---|---|---|---|---|---|
 | `GET` | `/api/health` | 公开 | 无 | `status, sales_rows, spec_rows, months` | 运行检查、接口测试 |
-| `GET` | `/api/versions` | 公开 | 无 | `baseline, extended, baseline_digest, extended_digest, approved_specs, spec_revision`。两版摘要可区分截止月相同的不同发布 | 全局会话与筛选 |
+| `GET` | `/api/versions` | 公开 | 无 | `baseline, extended, baseline_digest, extended_digest, approved_specs, spec_revision, showcase`。两版摘要可区分截止月相同的不同发布 | 全局会话与筛选 |
 | `GET` | `/api/filters` | 公开 | 无 | `energy_types, makers, months, version_key, version_digest`。按请求指定版本返回同一快照的可选项 | 全局会话与筛选 |
 | `GET` | `/api/overview` | 公开 | 可选 `energy_type` | `total_sales, vehicle_count, maker_count, latest_month, latest_sales, start_month, end_month, scope_rows, matched_rows, match_rate, energy_matched_ratio, all_sales_rows, all_energy_matched_rows, all_energy_match_rate, all_sales_start, all_sales_end, spec_rows, all_sales_volume, all_energy_matched_sales, all_energy_weighted_rate, nev_rows, energy_unmatched_rows, pending_verify_rows, energy_unknown_rows, version_digest` | 保留原查询口径，兼容已有调用 |
 | `GET` | `/api/monthly` | 公开 | 可选 `energy_type` | `labels, values` | 保留原查询口径，兼容已有调用 |
@@ -46,6 +46,9 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/vehicles` | 公开 | 可选 `q, energy_type, start, end, maker`，`limit=100`，范围 1–500 | `items` 含 `vehicle, maker, energy_type, total_sales, latest_month, latest_sales, ambiguous, vehicle_id` | 市场总览、市场分析、需求预测、模型评估与比较 |
 | `GET` | `/api/energy-distribution` | 公开 | 无 | `labels, sales, vehicles` | 保留原查询口径，兼容已有调用 |
 | `GET` | `/api/market/vehicle` | 公开 | 必填 `vehicle`，可选 `start, end, energy_type, variant, maker, vehicle_id, version_digest` | 车型、厂商、历史、价格、排名、份额、版本和预测可用性。`variant` 选择具体能源行，`energy_type` 限制参照市场 | 车型详情 |
+| `POST` | `/api/market/ask` | 公开 | JSON `question, version_digest, energy_type` | 公开月榜与充电月报的本机问答、来源和依据表 | 车市 AI 助手 |
+| `POST` | `/api/forecast/ask` | 分析 | 同上 | 允许额外检索滚动检验误差 | 车市 AI 助手 |
+| `GET` | `/api/market/freshness` | 公开 | 无，读取时不会触发联网 | `enabled, hours, mode, next_check, sales, charging` | 首页数据时效、能源局充电月报 |
 | `GET` | `/api/market/overview` | 公开 | 可选 `start, end, energy_type, maker, vehicle` | `scope, kpis, monthly, energy, top_vehicles, top_makers, meta, profile` | 市场总览、市场分析 |
 | `GET` | `/api/market/ranking` | 公开 | 同总览筛选，可选 `version_digest, dim, q, sort, order, page, page_size` | `scope, dim, q, sort, order, page, page_size, pages, total, items, meta` | 市场分析 |
 | `GET` | `/api/market/export.csv` | 公开 | 同总览筛选，可选 `version_digest, dim, q, sort, order` | 带 UTF-8 BOM 的 CSV，导出全部匹配行，空结果返回提示行 | 市场分析 |
@@ -97,6 +100,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/forecast/recommendation/windows` | 分析 | 可选 `study=rolling/peer`，默认 rolling | 默认返回原九期档案。peer 返回 `algorithm, parameters, sources, historical, additional, pending`。均不随当前版本变化。参数非法返回 422，档案损坏返回 409，缺失返回 503 | 模型评估与比较 |
 | `GET` | `/api/forecast/recommendation/study` | 分析 | 无，固定历史实验，不随市场筛选变化 | 多车检验档案 `cutoff, test_months, summary, records, version, libraries, parameters, sources, frozen_digest`。摘要不匹配返回 409，档案不可读返回 503 | 模型评估与比较 |
 | `POST` | `/api/forecast/reports` | 分析 | 必填 `vehicle, horizon, expected_digest`，可选 `energy_type, algorithm` | `id, saved`，由服务端计算单车报告，摘要过期返回 `409` | 需求预测 |
+| `GET` | `/api/forecast/context` | 分析 | 必填 `vehicle, version_digest`，可选 `energy_type, horizon=3`，周期限 1、3、6、12 | 销量代理对照的输入、报价覆盖、逐折实绩与预测、同窗误差及外推路径。短样本返回不可用原因，快照变化返回 409 | 需求预测 |
 | `GET` | `/api/forecast/history` | 分析 | 必填 `vehicle`，可选 `energy_type` | `vehicle, maker, energy_type, history_months, history_labels, history_values, observations, mode, stale, as_of, last_observation, date_note, version, version_key, version_digest` | 需求预测、模型评估与比较 |
 | `GET` | `/api/forecast` | 分析 | 必填 `vehicle`，可选 `energy_type, algorithm`，`horizon=6`，范围 1–12 | `mode, model, selected_model, algorithm, as_of, last_observation, history_labels, history_values, observations, forecast_labels, forecast_values, metrics, version_digest`。样本滞后返回 `409` | 需求预测 |
 | `GET` | `/api/compare` | 分析 | 必填 `vehicle`，可选 `energy_type`，`horizon=6`，范围 1–12 | `version, spec_revision, history_labels, history_values, train_months, test_months, stale, results, best_by_rmse, protocol, input_digest, snapshot_token`。滞后样本仅回测 | 模型评估与比较 |

@@ -183,3 +183,13 @@ def last_market_task(conn: sqlite3.Connection) -> dict | None:
         ORDER BY id DESC LIMIT 1"""
     ).fetchone()
     return dict(row) if row else None
+
+
+def last_sales_check(conn: sqlite3.Connection) -> dict | None:
+    row = conn.execute(
+        """SELECT r.state, r.finished,
+        (SELECT s.month FROM ev_snapshots s WHERE s.task_id = r.id
+         ORDER BY s.id DESC LIMIT 1) AS month
+        FROM ev_runs r WHERE r.kind IN ('next','both') ORDER BY r.id DESC LIMIT 1"""
+    ).fetchone()
+    return dict(row) if row else None

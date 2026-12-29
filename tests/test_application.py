@@ -88,14 +88,18 @@ def test_app_factory_and_lifecycle(isolated_local_db, monkeypatch):
     for app in (first, second):
         paths = app.openapi()["paths"]
         actual = list(_operations(app.routes))
-        assert len(paths) == 77
-        assert len(actual) == len(set(actual)) == 80
+        assert len(paths) == 81
+        assert len(actual) == len(set(actual)) == 84
         assert {
             ("/api/market/overview", "get"),
+            ("/api/market/freshness", "get"),
+            ("/api/market/ask", "post"),
+            ("/api/forecast/ask", "post"),
             ("/api/market/vehicle", "get"),
             ("/api/market/ranking", "get"),
             ("/api/market/export.csv", "get"),
             ("/api/forecast/history", "get"),
+            ("/api/forecast/context", "get"),
             ("/api/forecast/reports", "post"),
             ("/api/forecast-runs/{run_id}/report.pdf", "get"),
             ("/api/forecast-runs/{run_id}/outcomes", "get"),

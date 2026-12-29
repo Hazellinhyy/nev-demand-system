@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import platform
 import re
@@ -30,6 +31,59 @@ def launcher() -> list[str]:
 
 
 def check_showcase(tab) -> None:
+    expect(tab.locator("#startForecast")).to_have_text("体验预测")
+    tab.locator("#dataFreshness").click()
+    table = tab.locator("#chargingHistory tbody tr")
+    assert table.count() >= 11
+    assert "2,606.6" in table.first.inner_text()
+    assert table.first.locator("a").get_attribute("href").startswith("https://www.nea.gov.cn/")
+    expect(tab.locator("#chargingTrend .plot")).to_be_visible()
+    tab.keyboard.press("Escape")
+    # 一次点击走真实登录，并将市场页已选择的车系带入预测，退出后恢复筛选。
+    tab.locator("#scopeVehicle").fill("Model Y")
+    tab.locator("#scopeVehicle").press("Enter")
+    expect(tab.locator("#kpiVehicles")).to_have_text("1")
+    with tab.expect_response("**/api/auth/login") as seen:
+        tab.locator("#startForecast").click()
+    assert seen.value.json()["user"]["role"] == "analyst"
+    expect(tab.locator("#vehicleInput")).to_have_value("Model Y")
+    expect(tab.locator("#historyChart .plot")).to_be_visible()
+    expect(tab.locator("dialog[open]")).to_have_count(0)
+    tab.locator("#horizonSelect").select_option("3")
+    with tab.expect_response("**/api/forecast/context?*") as study:
+        tab.locator("#openContextStudy").click()
+    data = study.value.json()
+    assert data["vehicle"] == "Model Y" and data["horizon"] == 3 and data["points"] == 15
+    expect(tab.locator("#contextScores tbody tr")).to_have_count(len(data["methods"]))
+    expect(tab.locator("#priceEvidence")).to_contain_text("未加入报价")
+    tab.locator("#contextScores button").first.click()
+    expect(tab.locator("#contextScores button").first).to_have_attribute("aria-pressed", "true")
+    expect(tab.locator("#contextChart .plot")).to_be_visible()
+    tab.locator("#originReports summary").click()
+    expect(tab.locator("#originReports tbody tr").last).to_contain_text("2026-10-22")
+    expect(tab.locator("#originReports tbody tr").last).to_contain_text("2026-09")
+    with tab.expect_download() as download:
+        tab.locator("#contextStudy .link").first.click()
+    assert json.loads(download.value.path().read_text(encoding="utf-8")) == data
+    tab.keyboard.press("Escape")
+    logout(tab)
+    expect(tab.locator("#scopeVehicle")).to_have_value("Model Y")
+    tab.locator("#resetFiltersBtn").click()
+    expect(tab.locator("#kpiVehicles")).to_have_text("706")
+    tab.get_by_role("button", name="需求预测", exact=True).click()
+    expect(tab.locator("dialog")).to_contain_text("需求预测")
+    tab.locator("#demoAnalyst").click()
+    expect(tab.locator("#historyChart .plot")).to_be_visible()
+    logout(tab)
+    for role, links in (("admin", ADMIN), ("viewer", VIEWER)):
+        tab.locator("#openAuthBtn").click()
+        with tab.expect_response("**/api/auth/login") as seen:
+            tab.locator(f'button[data-demo-role="{role}"]').click()
+        assert seen.value.json()["user"]["role"] == role
+        expect(tab.locator(".identity b")).to_have_text("demo_" + role)
+        menu(tab, links)
+        logout(tab)
+    print("PASS 一键预测、车型带入、退出恢复、受限入口与三种快捷登录")
     # 登录信息直接来自答辩手册，手册与实际账号不一致时验收失败。
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     credentials = dict(re.findall(r"`(demo_[a-z]+)` \| `([^`]+)`", readme))
@@ -68,6 +122,11 @@ def exercise(url: str, channel: str, profile: str) -> str:
                 check_showcase(tab)
                 assert not errors, errors
                 return browser.version
+            expect(tab.locator("#startForecast")).to_have_text("开始预测")
+            tab.locator("#startForecast").click()
+            expect(tab.locator("#authUsername")).to_be_visible()
+            expect(tab.locator("[data-demo-role]")).to_have_count(0)
+            tab.locator("#continueGuest").click()
             previous = response(
                 tab,
                 path,

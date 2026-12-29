@@ -9,10 +9,31 @@ interface Series {
   dash?: boolean
   anchor?: number
 }
-const props = withDefaults(defineProps<{ labels: string[]; series: Series[]; unit?: string }>(), {
-  unit: '辆',
+const props = withDefaults(
+  defineProps<{ labels: string[]; series: Series[]; unit?: string; movingAverage?: boolean }>(),
+  {
+    unit: '辆',
+  },
+)
+const palette = ['#2959dc', '#0b998a', '#8870d9', '#d48130', '#cb4969', '#2280ac']
+const averageVisible = ref(true)
+// 月销量按自然月传入。三个连续月均已观测时才绘制该月的移动平均。
+const averages = computed(() => {
+  if (!props.movingAverage || props.series.length !== 1) return []
+  return props.series[0].values.map((v, i, a) => {
+    const previous = a[i - 1]
+    const before = a[i - 2]
+    if (v == null || previous == null || before == null) return null
+    return (before + previous + v) / 3
+  })
 })
-const palette = ['#0b877e', '#416ac0', '#ce7416', '#8c59b9', '#cd4d68', '#0881ab']
+const showAverage = computed(() => averages.value.some((v) => v != null))
+const lines = computed<Series[]>(() =>
+  showAverage.value && averageVisible.value
+    ? [...props.series, { name: '3 个月均线', values: averages.value, dash: true }]
+    : props.series,
+)
+
 const fills = useId()
 const host = ref<HTMLDivElement>()
 const width = ref(560)
@@ -32,11 +53,11 @@ watch(
   },
 )
 
-const colors = computed(() => props.series.map((s, i) => s.color || palette[i % palette.length]))
+const colors = computed(() => lines.value.map((s, i) => s.color || palette[i % palette.length]))
 const count = computed(() => props.labels.length)
 const left = 53
-const right = 26
-const bottom = 206
+const right = 30
+const bottom = computed(() => (props.movingAverage && width.value > 460 ? 236 : 206))
 const data = computed(() =>
   props.series.flatMap((s) => s.values).filter((v): v is number => v != null && Number.isFinite(v)),
 )
@@ -63,14 +84,14 @@ function x(i: number) {
 }
 function y(v: number) {
   const { lo, hi } = scale.value
-  return bottom - ((v - lo) / (hi - lo)) * (bottom - 16)
+  return bottom.value - ((v - lo) / (hi - lo)) * (bottom.value - (props.movingAverage ? 32 : 16))
 }
 const ticks = computed(() => {
   const n = Math.min(count.value, Math.max(2, Math.floor((width.value - left - right) / 90) + 1))
   return Array.from({ length: n }, (_, i) => Math.round((i / Math.max(1, n - 1)) * (count.value - 1)))
 })
 const paths = computed(() =>
-  props.series.map((item) => {
+  lines.value.map((item) => {
     const segments: { d: string; start: number; end: number; height: number }[] = []
     item.values.forEach((v, i) => {
       if (v == null || !Number.isFinite(v) || i >= count.value) return
@@ -85,6 +106,13 @@ const paths = computed(() =>
     return segments
   }),
 )
+const peak = computed(() => {
+  if (!props.movingAverage || data.value.length < 2) return
+  const value = Math.max(...data.value)
+  if (value <= 0) return
+  const index = props.series[0].values.indexOf(value)
+  return { x: x(index), y: y(value), label: '峰值 ' + axis(value) }
+})
 function point(event: PointerEvent) {
   if (!host.value) return
   const ratio =
@@ -97,14 +125,23 @@ function move(delta: number) {
 </script>
 
 <template>
-  <div class="linechart" ref="host">
+  <div class="linechart" :class="{ market: movingAverage }" ref="host">
     <div v-if="!count || !data.length" class="placeholder">该范围内没有可绘制的数据</div>
     <template v-else>
       <div class="legend">
         <span v-for="(s, i) in series" :key="s.name"
           ><i :style="{ background: colors[i] }"></i>{{ s.name }}</span
         >
-        <small>{{ unit }}</small>
+        <button
+          v-if="showAverage"
+          type="button"
+          :aria-pressed="averageVisible"
+          title="显示或隐藏当月与前两个月的平均销量"
+          @click="averageVisible = !averageVisible"
+        >
+          <i></i>3 个月均线
+        </button>
+        <small>单位 · {{ unit }}</small>
       </div>
       <div
         class="plot"
@@ -120,11 +157,11 @@ function move(delta: number) {
         @pointerdown="point"
         @pointerleave="$event.pointerType !== 'touch' && (hover = -1)"
       >
-        <svg width="100%" height="238" aria-hidden="true">
+        <svg width="100%" :height="bottom + 36" aria-hidden="true">
           <defs>
             <linearGradient :id="fills" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" :stop-color="colors[0]" stop-opacity=".25" />
-              <stop offset="100%" :stop-color="colors[0]" stop-opacity=".01" />
+              <stop offset="0%" :stop-color="colors[0]" stop-opacity=".21" />
+              <stop offset="100%" :stop-color="colors[0]" stop-opacity=".02" />
             </linearGradient>
           </defs>
           <g v-for="n in scale.ticks" :key="n">
@@ -133,12 +170,14 @@ function move(delta: number) {
               :y1="y(n)"
               :x2="width - right + 8"
               :y2="y(n)"
-              stroke="#dce7e9"
-              stroke-dasharray="4 4"
+              stroke="#dce4f0"
+              :stroke-dasharray="n === 0 ? undefined : '3 4'"
             />
             <text :x="left - 8" :y="y(n) + 4" text-anchor="end">{{ axis(n) }}</text>
           </g>
-          <text v-for="i in ticks" :key="i" :x="x(i)" y="227" text-anchor="middle">{{ labels[i] }}</text>
+          <text v-for="i in ticks" :key="i" :x="x(i)" :y="bottom + 22" text-anchor="middle">
+            {{ labels[i] }}
+          </text>
           <g v-for="(segments, i) in paths" :key="i">
             <g v-for="seg in segments" :key="seg.start">
               <path
@@ -150,20 +189,39 @@ function move(delta: number) {
                 :d="seg.d"
                 fill="none"
                 :stroke="colors[i]"
-                stroke-width="2.15"
+                :stroke-width="i === 0 && movingAverage ? 2.5 : 2"
                 stroke-linecap="round"
                 stroke-linejoin="round"
-                :stroke-dasharray="series[i].dash ? '6 4' : undefined"
+                :stroke-dasharray="lines[i].dash ? '5 4' : undefined"
               />
               <circle
                 :cx="x(seg.end)"
-                :cy="y(series[i].values[seg.end]!)"
+                :cy="y(lines[i].values[seg.end]!)"
                 r="3.5"
                 :fill="colors[i]"
                 stroke="#fff"
                 stroke-width="1.25"
               />
             </g>
+          </g>
+          <g v-if="peak && hover < 0" class="peak">
+            <circle :cx="peak.x" :cy="peak.y" r="9" :fill="colors[0]" fill-opacity=".14" />
+            <circle
+              :cx="peak.x"
+              :cy="peak.y"
+              r="4.5"
+              :fill="colors[0]"
+              stroke="#fff"
+              stroke-width="1.5"
+            />
+            <text
+              :x="Math.min(width - 62, Math.max(left + 58, peak.x))"
+              :y="peak.y - 15"
+              text-anchor="middle"
+              :style="{ fill: colors[0] }"
+            >
+              {{ peak.label }}
+            </text>
           </g>
           <g v-if="hover >= 0">
             <line
@@ -174,7 +232,7 @@ function move(delta: number) {
               stroke="#547090"
               stroke-dasharray="4 3"
             />
-            <template v-for="(s, i) in series" :key="i">
+            <template v-for="(s, i) in lines" :key="i">
               <circle
                 v-if="s.values[hover] != null && hover !== s.anchor"
                 :cx="x(hover)"
@@ -204,6 +262,9 @@ function move(delta: number) {
               <b>{{ fmt(s.values[hover]) }} {{ unit }}</b>
             </div>
           </template>
+          <p v-if="averageVisible && averages[hover] != null">
+            3 个月均线 <b>{{ fmt(averages[hover], 0) }} {{ unit }}</b>
+          </p>
         </div>
       </div>
     </template>
@@ -242,11 +303,11 @@ i {
 }
 text {
   font-size: 11px;
-  fill: #607580;
+  fill: #5d6e88;
   font-variant-numeric: tabular-nums;
 }
 .tip {
-  background: #0e323bf5;
+  background: #162742f5;
   position: absolute;
   top: 14px;
   color: #fff;
@@ -259,12 +320,55 @@ text {
   line-height: 1.8;
   pointer-events: none;
 }
-.tip div {
+.tip :is(div, p) {
   display: flex;
   align-items: center;
 }
-.tip div b {
+.tip :is(div, p) b {
   margin-left: auto;
   padding-left: 10px;
+}
+.market {
+  margin-top: 5px;
+  margin-bottom: 10px;
+}
+.market .legend {
+  gap: 2px 16px;
+}
+.legend span {
+  overflow-wrap: anywhere;
+}
+.market .legend i {
+  width: 17px;
+  height: 3px;
+  border-radius: 2px;
+}
+.market .legend button {
+  font-size: 12px;
+  font-weight: 460;
+  padding: 2px 4px;
+  border: 0;
+  gap: 0;
+  color: var(--muted);
+  min-height: 28px;
+}
+.market .legend button i {
+  height: 0;
+  border-top: 2px dashed #0b998a;
+}
+.market .legend button[aria-pressed='false'] i {
+  border-color: var(--muted);
+}
+.market .legend button[aria-pressed='false'] {
+  text-decoration: line-through;
+}
+.market text {
+  font-size: 12px;
+}
+.peak text {
+  font-weight: 650;
+  stroke: white;
+  stroke-width: 4px;
+  paint-order: stroke;
 }
 </style>

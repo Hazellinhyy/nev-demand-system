@@ -10,7 +10,7 @@ from typing import Optional
 import pandas as pd
 from fastapi import HTTPException
 
-from ..core.config import DATA, ROOT, get_sales_file, get_specs_file
+from ..core.config import DATA, ROOT, get_sales_file, get_specs_file, is_showcase
 from ..core.files import cached_sha256
 from ..core.version_context import is_extended_version
 from ..domain.energy import KNOWN_ENERGY as KNOWN_ENERGY
@@ -330,6 +330,7 @@ def filtered_sales(
 def get_versions() -> dict:
     extended = EXTENDED
     return {
+        "showcase": is_showcase(),
         "baseline": BASELINE.cutoff.strftime("%Y-%m") if not BASELINE.sales.empty else None,
         "extended": extended.cutoff.strftime("%Y-%m") if not extended.sales.empty else None,
         "baseline_digest": BASELINE.version_digest,

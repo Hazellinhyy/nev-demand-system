@@ -10,6 +10,7 @@ from threading import Event
 from fastapi import HTTPException
 
 from ..collection.oweidata import CST, TARGETS, collect, now
+from ..core import config
 from ..core.database import db_conn, is_database_busy
 from ..db.migrator import run_migrations
 from ..repositories import snapshot_repository as snapshots
@@ -30,8 +31,8 @@ from ..verification.audit import (
     BUNDLE,
     load_json,
 )
+from . import desktop_updates, offline_sales
 from . import market_service as market
-from . import offline_sales
 from . import spec_service as sc
 from .auth_service import check_write_access
 from .sales_publication import add_snapshot, ingest_months, next_month, reload_view, verdict
@@ -48,7 +49,8 @@ def init_update_db():
         c.execute("BEGIN IMMEDIATE")
         if not LOCK.locked():
             interrupt_unfinished_runs(c, now())
-        if not get_scheduler_config(c)["imported"]:
+        cfg = get_scheduler_config(c)
+        if not cfg["imported"]:
             ids = {}
             for path in sorted(BUNDLE.glob("20??-??.json")):
                 s = load_json(path)
@@ -60,6 +62,8 @@ def init_update_db():
             )
         snapshots.normalize_legacy_states(c)
         ingest_months(c)
+        if config.is_desktop() and not cfg["schedule_version"]:
+            desktop_updates.restore(c)
     with db_conn() as c:
         sc.initialize(c)
     reload_view()
@@ -81,6 +85,12 @@ def sales_job(idx, kind, actor):
     restored = ""
     new_count = 0
     month = ""
+
+    def result(status, detail):
+        if kind == "next" and config.is_desktop():
+            desktop_updates.record_check(month or None, status)
+        return status, detail[:400]
+
     try:
         with db_conn() as c:
             task = require_task_run(c, idx)
@@ -98,7 +108,7 @@ def sales_job(idx, kind, actor):
             restored = "已从入库快照恢复最新发布版本。"
         cutoff = task.context.get("sales_cutoff", datetime.now(CST).strftime("%Y-%m"))
         if months[0] >= cutoff:
-            return "已是最新", restored + "已覆盖所有结束的月份，本月尚未结束。"
+            return result("已是最新", restored + "已覆盖所有结束的月份，本月尚未结束。")
         ids = {}
         for month in months:
 
@@ -132,9 +142,13 @@ def sales_job(idx, kind, actor):
                         reason = current["note"] if current else "缺少当前快照"
                         note = f"{month} 未入库，{reason}"
                         if new_count:
-                            return "部分失败", restored + f"已自动入库 {new_count} 条。" + note
-                        return "异常隔离", restored + note
+                            return result(
+                                "部分失败", restored + f"已自动入库 {new_count} 条。" + note
+                            )
+                        return result("异常隔离", restored + note)
             if kind != "verify" and s.get("complete"):
+                if config.is_desktop():
+                    desktop_updates.cache_published(s)
                 _refresh_committed_sales()
             if not s["complete"]:
                 if s.get("unpublished"):
@@ -142,7 +156,7 @@ def sales_job(idx, kind, actor):
                     message = (
                         f"已自动入库 {new_count} 条。" if new_count else ""
                     ) + f"{month} 该月暂无数据，保留上次有效记录，稍后可再检查。"
-                    return state, restored + message
+                    return result(state, restored + message)
                 raise ValueError(f"查询失败，未确认是否有新数据。{s['error']}")
             if kind == "next":
                 rows = s["rows"]
@@ -174,7 +188,7 @@ def sales_job(idx, kind, actor):
         state = "部分失败" if new_count else "失败"
         progress = f"已自动入库 {new_count} 条。" if new_count else ""
         message = progress + (f"{month} " if month else "") + str(e)
-    return state, (restored + message)[:400]
+    return result(state, restored + message)
 
 
 def _finish_run(idx, state, message):
@@ -187,6 +201,15 @@ def _finish_run(idx, state, message):
                 finish_task_run(
                     c, idx, state, message, finished, result_summary=message, error_detail=error
                 )
+                if config.is_desktop() and state != "中断":
+                    task = require_task_run(c, idx)
+                    if task.trigger_source == "scheduled" and "scheduled_for" in task.context:
+                        # 仅当检查结束才记下次到期时间。中途退出后下次启动仍可补查。
+                        # 持写锁重读，避免覆盖运行期间用户刚保存的停用或改期操作。
+                        try:
+                            desktop_updates.save_plan(get_scheduler_config(c))
+                        except (OSError, ValueError):
+                            logging.exception("未能保存桌面下次检查时间")
             return
         except sqlite3.OperationalError as exc:
             if attempt or not is_database_busy(exc):

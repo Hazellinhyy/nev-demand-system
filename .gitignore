@@ -25,3 +25,7 @@ web/*.tsbuildinfo
 
 /.vscode/settings.json
 /data/system.db-journal
+
+# 端侧权重单独随模型 Release 发布，不纳入源码历史。
+/models/*.gguf
+/models/*.part

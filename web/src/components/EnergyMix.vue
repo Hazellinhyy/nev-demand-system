@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { fmt, marketShare } from '../api/view'
 import Feedback from './Feedback.vue'
 
@@ -14,22 +14,29 @@ const props = withDefaults(
   { title: '能源结构', note: '全部能源 · 累计销量（辆）' },
 )
 const colors = [
-  '#126e69',
-  '#6d94b3',
-  '#e4a754',
-  '#30bfa1',
-  '#405784',
-  '#9b85bb',
-  '#b96351',
-  '#608465',
-  '#cb85a4',
-  '#889bac',
-  '#ce8651',
-  '#516e7e',
-  '#80519e',
+  '#315fe0',
+  '#20b59e',
+  '#9c8aec',
+  '#f6b658',
+  '#619fdb',
+  '#d4678a',
+  '#58709a',
+  '#97a8c8',
+  '#897c5a',
+  '#228596',
+  '#ac78ac',
+  '#e18b68',
+  '#5b7194',
 ]
 const focus = ref<number>()
 const pinned = ref(0)
+watch(
+  () => props.distribution,
+  () => {
+    focus.value = undefined
+    pinned.value = 0
+  },
+)
 const total = computed(() => props.distribution.sales.reduce((a, b) => a + b, 0))
 const items = computed(() => {
   const d = props.distribution
@@ -50,6 +57,7 @@ const items = computed(() => {
       color: colors[i % colors.length],
       offset,
       ratio,
+      gap: ratio === 100 ? 0 : Math.min(0.45, ratio * 0.14),
     }
     offset += ratio
     return item
@@ -58,7 +66,7 @@ const items = computed(() => {
 const current = computed(() => items.value[focus.value ?? pinned.value] || items.value[0])
 </script>
 <template>
-  <section class="mix" :class="{ panel: !embedded }" id="energyBars">
+  <section class="mix" :class="{ panel: !embedded, expanded }" id="energyBars">
     <header class="section-head">
       <h2>{{ title }}</h2>
       <small>{{ note }}</small>
@@ -68,7 +76,7 @@ const current = computed(() => items.value[focus.value ?? pinned.value] || items
         <div class="ring">
           <svg viewBox="0 0 120 120" aria-hidden="true">
             <circle
-              v-for="item in items"
+              v-for="(item, i) in items"
               :key="item.label"
               cx="60"
               cy="60"
@@ -76,9 +84,11 @@ const current = computed(() => items.value[focus.value ?? pinned.value] || items
               fill="none"
               pathLength="100"
               :stroke="item.color"
-              :stroke-width="current === item ? 15 : 11"
-              :stroke-dasharray="item.ratio + ' ' + (100 - item.ratio)"
-              :stroke-dashoffset="-item.offset"
+              :stroke-width="current === item ? 17 : 13"
+              :stroke-dasharray="item.ratio - item.gap + ' ' + (100 - item.ratio + item.gap)"
+              :stroke-dashoffset="-item.offset - item.gap / 2"
+              @mouseenter="focus = i"
+              @mouseleave="focus = undefined"
               transform="rotate(-90 60 60)"
             />
           </svg>
@@ -102,16 +112,20 @@ const current = computed(() => items.value[focus.value ?? pinned.value] || items
           >
             <i :style="{ background: item.color }"></i>
             <span>{{ item.label }}</span>
+            <em>{{ marketShare(+item.ratio.toFixed(2), item.sales) }}</em>
             <strong v-if="item.count != null">{{ fmt(item.sales) }}</strong>
             <b v-else>{{ fmt(item.sales) }}</b>
           </button>
         </div>
       </div>
       <footer>
-        <b :style="{ color: current.color }">●</b> {{ current.label }} · {{ fmt(current.sales) }} 辆
-        <template v-if="current.count != null"> · {{ fmt(current.count) }} 个车系</template>
+        <div>
+          <b :style="{ color: current.color }">●</b> {{ current.label }} · {{ fmt(current.sales) }} 辆
+          <template v-if="current.count != null"> · {{ fmt(current.count) }} 个车系</template>
+        </div>
+        <slot />
       </footer>
-      <small v-if="distribution.labels.length > items.length"
+      <small v-if="items.some((item) => item.count == null)"
         >其余类别合并展示，占比以当前筛选的全部销量计算。</small
       >
     </template>
@@ -125,94 +139,167 @@ const current = computed(() => items.value[focus.value ?? pinned.value] || items
   gap: 12px;
   container-type: inline-size;
 }
+.mix h2 {
+  font-size: 17px;
+}
+.mix .section-head {
+  min-height: 36px;
+}
 .composition {
   display: flex;
-  gap: 10px;
+  gap: 4cqw;
   align-items: center;
   flex: 1;
 }
 .ring {
-  max-width: 242px;
+  max-width: 246px;
   position: relative;
   display: grid;
   place-items: center;
-  flex: 0 0 39%;
+  flex: 0 0 44%;
 }
 .ring svg {
   width: 100%;
   display: block;
 }
 .ring div {
+  pointer-events: none;
   position: absolute;
   text-align: center;
-  max-width: 72%;
+  max-width: 64%;
 }
 .ring b,
 .ring small {
   display: block;
 }
 .ring b {
-  font-size: clamp(17px, 5cqw, 26px);
-  letter-spacing: -0.04em;
+  font-size: clamp(18px, 6cqw, 32px);
+  font-weight: 680;
+  letter-spacing: -0.045em;
+  line-height: 1.25;
 }
 .ring small {
-  font-size: 11px;
+  font-size: 12px;
+  margin-top: 3px;
+  line-height: 1.35;
 }
 circle {
-  transition: stroke-width 0.18s;
+  transition: stroke-width 0.17s;
 }
 .mix-legend {
+  display: grid;
   flex: 1;
+  gap: 2px;
   min-width: 0;
 }
 .mix-legend button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 7px;
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  gap: 0 8px;
+  padding: 7px 9px;
   width: 100%;
   border: none;
   background: transparent;
-  font-size: 12px;
-  font-weight: 450;
-  min-height: 32px;
+  font-size: 13px;
+  font-weight: 520;
+  min-height: 46px;
+  text-align: left;
+  border-radius: 8px;
 }
-.mix-legend button.selected {
-  background: #edf6f5;
+.mix-legend button.selected,
+.mix-legend button:hover {
+  background: #f1f5ff;
+  color: var(--ink);
 }
 .mix-legend i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
 }
 .mix-legend span {
   overflow-wrap: anywhere;
   white-space: normal;
-  text-align: left;
-  line-height: 1.25;
+  line-height: 1.4;
 }
 .mix-legend strong,
 .mix-legend b {
-  margin-left: auto;
-  font-weight: 610;
+  grid-column: 2 / -1;
+  font-size: 12px;
+  font-weight: 450;
+  color: #55647d;
+}
+.mix-legend em {
+  font-weight: 620;
+  font-style: normal;
+  text-align: right;
 }
 footer {
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
   color: var(--muted);
   font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
 }
-@container (max-width:365px) {
+footer b {
+  margin-right: 3px;
+}
+@container (min-width: 780px) {
+  .expanded .mix-legend {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
+  }
+}
+@container (max-width: 445px) {
+  .mix-legend button {
+    font-size: 12px;
+    column-gap: 6px;
+    padding: 6px;
+  }
   .composition {
-    flex-direction: column;
+    gap: 2cqw;
   }
   .ring {
-    width: 152px;
+    flex-basis: 40%;
+  }
+  .ring b {
+    font-size: 5.5cqw;
+  }
+  .ring small {
+    font-size: 11px;
+  }
+}
+@container (max-width: 344px) {
+  .composition {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ring {
+    width: 164px;
     flex-basis: auto;
+  }
+  .ring b {
+    font-size: 21px;
   }
   .mix-legend {
     width: 100%;
+  }
+  .mix-legend button {
+    grid-template-columns: 9px minmax(0, 1fr) auto 54px;
+    min-height: 36px;
+  }
+  .mix-legend strong,
+  .mix-legend b {
+    grid-column: 3;
+    grid-row: 1;
+    text-align: right;
+  }
+  .mix-legend em {
+    grid-column: 4;
   }
 }
 </style>

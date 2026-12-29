@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
-from ..core.config import ALLOWED_ROLES, PROFILE
+from ..core import config
+from ..core.config import ALLOWED_ROLES
 from ..core.database import db_conn
 from ..core.security import (
     create_session,
@@ -106,7 +107,7 @@ def initialize_admin(username: str, password: str) -> dict:
 
 def initialize_showcase() -> None:
     """只为显式启动的临时答辩库创建三个账号。认证与会话仍走普通登录流程。"""
-    if PROFILE != "showcase":
+    if config.PROFILE != "showcase":
         raise ValueError("公开演示账号仅限临时答辩环境")
     with db_conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -123,6 +124,7 @@ def initialize_showcase() -> None:
                 "user.create",
                 f"临时答辩账号 {username}，角色为{users.ROLE_NAMES[role]}",
             )
+    config.SHOWCASE_DB = config.get_db_file()
 
 
 def register_user(payload: Credentials) -> dict:

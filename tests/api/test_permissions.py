@@ -4,6 +4,7 @@ from threading import Barrier
 import pytest
 from fastapi import HTTPException
 
+from backend.core import config
 from backend.core.database import db_conn
 from backend.services import auth_service
 
@@ -13,6 +14,27 @@ def test_public_showcase_accounts_cannot_be_created_in_regular_database(client):
         auth_service.initialize_showcase()
     with db_conn() as conn:
         assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+
+
+def test_versions_only_reports_the_initialized_showcase_database(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "SHOWCASE_DB", None)
+    monkeypatch.setattr(config, "PROFILE", "showcase")
+    before = client.get("/api/versions").json()
+    assert before["showcase"] is False
+    auth_service.initialize_showcase()
+    for version in ("baseline", "extended"):
+        response = client.get("/api/versions", headers={"X-NEV-Version": version})
+        assert response.status_code == 200
+        assert response.json() == {**before, "showcase": True}
+        assert response.json()["showcase"] is True
+
+    for profile in ("local", "demo", "dev"):
+        monkeypatch.setattr(config, "PROFILE", profile)
+        assert client.get("/api/versions?showcase=true").json() == before
+    monkeypatch.setattr(config, "PROFILE", "showcase")
+    monkeypatch.setattr(config, "DB_FILE", tmp_path / "other.db")
+    assert client.get("/api/versions").json() == before
+    assert not config.get_db_file().exists()
 
 
 def test_first_and_later_public_accounts_are_viewers(register_login):

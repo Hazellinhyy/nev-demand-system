@@ -141,9 +141,8 @@ function reset() {
 </script>
 
 <template>
-  <section class="panel filter-bar" id="marketFilters" aria-label="筛选条件">
+  <section class="filter-bar" id="marketFilters" aria-label="筛选条件">
     <div class="period-field">
-      时间范围
       <div class="segmented" role="group" aria-label="时间范围">
         <button
           v-for="item in presets"
@@ -157,16 +156,14 @@ function reset() {
         </button>
       </div>
     </div>
-    <label
-      >能源类型
+    <label>
       <select id="energyFilter" v-model="session.energy" aria-label="能源类型">
         <option v-for="t in session.filters.length ? session.filters : [session.energy]" :key="t">
           {{ t }}
         </option>
       </select>
     </label>
-    <label
-      >厂商
+    <label>
       <select v-model="maker" aria-label="厂商">
         <option value="">全部厂商</option>
         <option v-if="maker && !makers.includes(maker)" :value="maker">{{ maker }}</option>
@@ -174,7 +171,6 @@ function reset() {
       </select>
     </label>
     <div class="vehicle-field" @focusout="leave">
-      <label for="scopeVehicle">车型</label>
       <div class="vehicle-input">
         <Search :size="15" aria-hidden="true" />
         <input
@@ -187,7 +183,7 @@ function reset() {
           :aria-expanded="open"
           :aria-controls="open ? 'scopeVehicleOptions' : undefined"
           :aria-activedescendant="open && selected >= 0 ? 'scope-option-' + selected : undefined"
-          placeholder="输入车型或选择"
+          placeholder="搜索车型，如 Model Y"
           maxlength="100"
           autocomplete="off"
           @focus="open = true"
@@ -261,21 +257,72 @@ function reset() {
 .filter-bar {
   display: grid;
   scroll-margin-top: 80px;
-  grid-template-columns: auto minmax(140px, 0.8fr) minmax(130px, 0.85fr) minmax(172px, 1.3fr) auto;
-  padding-block: 14px;
-  gap: 10px 16px;
+  grid-template-columns:
+    minmax(322px, 1.28fr) minmax(138px, 0.66fr) minmax(140px, 0.75fr) minmax(190px, 1fr)
+    auto;
+  gap: 12px;
+  align-items: center;
 }
 .period-field,
 .vehicle-field {
   display: grid;
-  gap: 4px;
   min-width: 0;
-  font-size: 12px;
-  color: #435c65;
+}
+.period-field {
+  margin-right: clamp(0px, 2vw, 30px);
+}
+.segmented {
+  border: 1px solid #e2e7f1;
+  background: #e9edf5;
+  padding: 3px;
+  min-height: 40px;
+  border-radius: 11px;
 }
 .segmented button {
   flex: auto;
-  padding-inline: 9px;
+  font-size: 13px;
+  padding-inline: 7px;
+  color: #475571;
+  border-radius: 8px;
+}
+.segmented button[aria-pressed='true'] {
+  color: #224ec8;
+  box-shadow: 0 1px 4px #16284d18;
+}
+.filter-bar select,
+#scopeVehicle,
+#resetFiltersBtn {
+  height: 40px;
+  border-radius: 10px;
+}
+.filter-bar label {
+  position: relative;
+}
+.filter-bar label::after {
+  position: absolute;
+  content: '';
+  right: 15px;
+  top: calc(50% - 5px);
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid #53647d;
+  border-bottom: 1.5px solid #53647d;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.filter-bar label select {
+  appearance: none;
+  padding-right: 30px;
+  text-overflow: ellipsis;
+}
+#resetFiltersBtn {
+  font-size: 13px;
+  color: var(--muted);
+  padding-inline: 11px;
+}
+.filter-bar select:hover,
+#scopeVehicle:hover {
+  border-color: #9eb3f3;
 }
 .range {
   grid-column: 1/-1;
@@ -337,44 +384,65 @@ function reset() {
   font-weight: 400;
 }
 .suggestions [aria-selected='true'] {
-  background: #e7f6f2;
+  background: #edf3ff;
 }
-@media (max-width: 1160px) {
+
+@media (max-width: 1080px) {
+  .period-field {
+    margin-right: 0;
+  }
   .filter-bar {
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 9px;
+    grid-template-columns: auto minmax(130px, 0.7fr) minmax(124px, 0.8fr) minmax(170px, 1fr) auto;
+  }
+  .segmented button {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 935px) {
+  .filter-bar {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(140px, 1fr) auto;
   }
   .period-field {
-    grid-column: 1;
+    grid-column: 1/3;
   }
-  .filter-bar label[for] {
-    display: none;
-  }
-  .filter-bar > label:nth-child(3) {
-    grid-column: 3 / -1;
+  .filter-bar > label:nth-child(2) {
+    grid-column: 3/-1;
   }
   .vehicle-field {
-    grid-column: 1/4;
+    grid-column: 2/4;
   }
 }
-@media (max-width: 679px) {
+@media (max-width: 610px) {
   .filter-bar {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-    gap: 10px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.54fr) auto;
   }
   .period-field {
     grid-column: 1/-1;
   }
+  .filter-bar > label:nth-child(2) {
+    grid-column: 1/2;
+  }
   .filter-bar > label:nth-child(3) {
-    grid-column: 2 / -1;
+    grid-column: 2/-1;
   }
   .vehicle-field {
     grid-column: 1/3;
   }
+  .filter-bar select,
+  #scopeVehicle,
+  #resetFiltersBtn {
+    height: 37px;
+  }
   .segmented button {
-    padding-inline: 5px;
+    padding-inline: 4px;
   }
   .suggestions {
     width: min(310px, 84vw);
+  }
+  .range select {
+    width: calc(50% - 18px);
   }
 }
 </style>

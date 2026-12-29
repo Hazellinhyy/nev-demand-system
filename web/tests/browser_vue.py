@@ -992,6 +992,7 @@ def guest_pages(tab, url, calls):
         "/api/top",
         "/api/energy-distribution",
         "/api/market/overview",
+        "/api/market/freshness",
         "/api/vehicles",
         "/api/data-quality",
     }, calls

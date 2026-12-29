@@ -244,6 +244,25 @@ def run(tab, url):
     assert restored["scope"]["maker"] is None and not restored["q"]
     assert restored["sort"] == "sales" and restored["page"] == 1 and restored["page_size"] == 10
 
+    # 按动力和厂商逐层查看车型，再回到这份未筛选的榜单。
+    layers = tab.locator("#marketLayers button")
+    expect(layers).to_have_count(4)
+    energy = layers.nth(1).locator("strong").inner_text()
+    layers.nth(1).click()
+    expect(tab.locator("#analysis-tab-maker")).to_have_attribute("aria-selected", "true")
+    expect(tab.locator("#energyFilter")).to_have_value(energy)
+    expect(tab.locator(".spinner")).to_have_count(0)
+    name = layers.nth(2).locator("strong").inner_text()
+    layers.nth(2).click()
+    expect(tab.locator("#analysis-tab-vehicle")).to_have_attribute("aria-selected", "true")
+    expect(manufacturer).to_have_value(name)
+    btn(tab, "返回上层").click()
+    expect(manufacturer).to_have_value("")
+    expect(tab.locator("#analysis-tab-maker")).to_have_attribute("aria-selected", "true")
+    btn(tab, "返回上层").click()
+    expect(tab.locator("#energyFilter")).to_have_value(restored["scope"]["energy_type"])
+    expect(btn(tab, "返回上层")).to_have_count(0)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

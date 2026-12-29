@@ -4,6 +4,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .freshness import ChargingMonth
 from .market import MarketProvenance
 
 
@@ -84,3 +85,60 @@ class ForecastResponse(MarketProvenance):
     metrics: Optional[SingleForecastMetrics] = None
     note: str
     series_note: Optional[str] = None
+
+
+class ContextHistory(BaseModel):
+    months: list[str]
+    sales: list[int]
+    other_sales: list[int]
+    competitors: list[int]
+    prices: list[float | None]
+
+
+class ContextMethod(BaseModel):
+    key: str
+    name: str
+    mae: float
+    rmse: float
+    wape: float | None
+    smape: float | None
+    forecast: list[int]
+
+
+class ContextWindow(BaseModel):
+    train_end: str
+    months: list[str]
+    actual: list[int]
+    predictions: dict[str, list[float]]
+    price_used: bool
+
+
+class ContextResponse(BaseModel):
+    """同窗比较所用的真实输入、逐折预测及使用完整历史生成的外推。"""
+
+    vehicle: str
+    maker: str | None
+    energy_type: str
+    history_months: int
+    as_of: str
+    version_key: str
+    version_digest: str
+    target: str
+    limitation: str
+    inputs: ContextHistory
+    charging_at_origin: dict[str, ChargingMonth | None]
+    price_break: str
+    forecast_labels: list[str]
+    horizon: int
+    available: bool
+    reason: str | None
+    min_months: int
+    folds: int
+    points: int
+    methods: list[ContextMethod]
+    windows: list[ContextWindow]
+    price_used: bool
+    price_count: int
+    price_folds: int
+    price_reason: str | None = None
+    protocol: str

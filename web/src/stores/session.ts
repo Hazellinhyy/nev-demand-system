@@ -37,6 +37,8 @@ export const DEFAULT_ENERGY = '新能源汽车'
 export const useSession = defineStore('session', () => {
   const version = ref<'baseline' | 'extended'>(activeVersion())
   const versions = ref<Versions>()
+  // 由服务端确认是独立的临时库，不根据地址或本地存储判断。
+  const showcase = ref(false)
   const revision = ref(0)
   const energy = ref(sessionStorage.getItem('nev-energy') || DEFAULT_ENERGY)
   watch(energy, (value) => sessionStorage.setItem('nev-energy', value))
@@ -89,7 +91,9 @@ export const useSession = defineStore('session', () => {
           (!attempt && knownVersions) || api<Versions>('/api/versions', { signal }),
           !attempt && checkPublication && previous ? undefined : loadFilters(),
         ])
-        if (!current() || (!attempt && checkPublication && samePublication(previous, v))) return
+        if (!current()) return
+        if (typeof v.showcase === 'boolean') showcase.value = v.showcase
+        if (!attempt && checkPublication && samePublication(previous, v)) return
         const f = initial ?? (await loadFilters())
         if (!current()) return
         if (!digest(v) || f.version_key !== scope || digest(v) !== f.version_digest) continue
@@ -162,6 +166,14 @@ export const useSession = defineStore('session', () => {
     authNotice.value = ''
     authOpen.value = !!result.user.must_change_password
     if (!authOpen.value) notify('已登录 · ' + result.user.username, 'success')
+  }
+
+  async function loginDemo(role: User['role']) {
+    if (!showcase.value || user.value || localStorage.getItem(TOKEN_KEY))
+      throw new Error('当前不能使用演示账号，请刷新后重试。')
+    // 仅使用随项目公开的演示凭据。登录、停用、改密和权限检查均走常规认证。
+    await login('demo_' + role, 'NEV@' + role.charAt(0).toUpperCase() + role.slice(1) + '26')
+    if (signedIn.value) notify('已进入' + roleName[role] + '演示，停服前请导出报告。', 'success')
   }
 
   async function changePassword(current: string, next: string) {
@@ -237,6 +249,8 @@ export const useSession = defineStore('session', () => {
   })
   return {
     version,
+    showcase,
+    loginDemo,
     versions,
     revision,
     cutoff,

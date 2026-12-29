@@ -25,6 +25,9 @@ if not 1 <= PORT <= 65535:
 SALES_FILE = Path(os.getenv("SALES_FILE", DATA / "monthly_vehicle_sales.xlsx"))
 SPECS_FILE = Path(os.getenv("SPECS_FILE", DATA / "autohome_vehicle_specs.csv"))
 DB_FILE = Path(os.getenv("NEV_DB_FILE", STATE_DIR / "system.db"))
+# 仅本进程初始化答辩账号成功后登记，不从端口、环境变量或请求推断。
+SHOWCASE_DB: Path | None = None
+DESKTOP_DB: Path | None = None
 UPLOAD_DIR = Path(os.getenv("NEV_UPLOAD_DIR", DB_FILE.parent / "uploads"))
 UPDATES_DIR = Path(os.getenv("NEV_UPDATES_DIR", DB_FILE.parent / "updates"))
 BACKUP_DIR = Path(os.getenv("NEV_BACKUP_DIR", DB_FILE.parent / "backups"))
@@ -37,6 +40,19 @@ ALLOWED_ROLES = ("admin", "analyst", "viewer")
 
 def get_db_file() -> Path:
     return Path(DB_FILE)
+
+
+def is_showcase() -> bool:
+    return PROFILE == "showcase" and SHOWCASE_DB == get_db_file()
+
+
+def is_desktop() -> bool:
+    return is_showcase() and DESKTOP_DB == get_db_file()
+
+
+def desktop_dir() -> Path:
+    # 各端口有独立的实例锁，避免两个调度线程共写计划。
+    return STATE_DIR / ("desktop" if PORT == 8003 else f"desktop-{PORT}")
 
 
 def get_upload_dir() -> Path:

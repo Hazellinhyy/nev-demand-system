@@ -15,7 +15,9 @@ from ...schemas.analysis import (
     RankingResponse,
     VehicleDetailResponse,
 )
+from ...schemas.assistant import MarketAnswer, MarketQuestion
 from ...schemas.energy_review import EnergyReview, ReviewFilter
+from ...schemas.freshness import FreshnessResponse
 from ...schemas.market import (
     DataQualityResponse,
     EnergyDistributionResponse,
@@ -31,6 +33,8 @@ from ...schemas.market import (
 )
 from ...services import market_analysis as analysis
 from ...services.energy_review import energy_review, export_rows
+from ...services.freshness import get_freshness
+from ...services.market_assistant import ask_market
 from ...services.market_service import (
     get_energy_distribution,
     get_filters,
@@ -92,6 +96,12 @@ def vehicles(
 @router.get("/api/energy-distribution", response_model=EnergyDistributionResponse)
 def energy_distribution():
     return get_energy_distribution()
+
+
+@router.get("/api/market/freshness", response_model=FreshnessResponse)
+def freshness():
+    """只读全站公开数据进度，不返回操作人、文件名、任务详情或错误原文。"""
+    return get_freshness()
 
 
 @router.get("/api/market/overview", response_model=MarketOverviewResponse)
@@ -283,3 +293,9 @@ def quality_issues(
 )
 def data_versions():
     return get_version_management()
+
+
+@router.post("/api/market/ask", response_model=MarketAnswer)
+def market_question(payload: MarketQuestion):
+    """只读公开样本和月报，不接收调用者传入的角色、模型或工具。"""
+    return ask_market(payload)

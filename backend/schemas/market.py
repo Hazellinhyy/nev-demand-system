@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 
 class VersionsResponse(BaseModel):
+    showcase: bool
     baseline_digest: str
     extended_digest: str
     baseline: str | None

@@ -1,0 +1,12 @@
+{
+  "month": "2026-11",
+  "source": "https://www.oweidata.com/carall",
+  "observed_at": "2026-12-29T16:58:27+08:00",
+  "row_count": 0,
+  "page_count": 0,
+  "sha256": null,
+  "sales": null,
+  "evidence": "empty_notice",
+  "status": "unpublished",
+  "message": "该月网页明确显示暂无记录，未计入销量。"
+}

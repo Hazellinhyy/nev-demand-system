@@ -262,7 +262,12 @@ function showData() {
                   >峰值 <b>{{ fmt(peak.sales) }}</b> 辆 · {{ peak.month }}</span
                 >
               </div>
-              <RouterLink :to="analysisLink()">进入市场分析 <ArrowUpRight :size="14" /></RouterLink>
+              <div class="toolbar">
+                <RouterLink :to="analysisLink('growth')"
+                  >增长拆解 <ArrowUpRight :size="14"
+                /></RouterLink>
+                <RouterLink :to="analysisLink()">进入市场分析 <ArrowUpRight :size="14" /></RouterLink>
+              </div>
             </div>
           </section>
           <EnergyMix :distribution="distribution" :expanded="false" note="区间累计销量（辆）">

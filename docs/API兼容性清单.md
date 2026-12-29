@@ -46,12 +46,12 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 | `GET` | `/api/vehicles` | 公开 | 可选 `q, energy_type, start, end, maker`，`limit=100`，范围 1–500 | `items` 含 `vehicle, maker, energy_type, total_sales, latest_month, latest_sales, ambiguous, vehicle_id` | 市场总览、市场分析、需求预测、模型评估与比较 |
 | `GET` | `/api/energy-distribution` | 公开 | 无 | `labels, sales, vehicles` | 保留原查询口径，兼容已有调用 |
 | `GET` | `/api/market/vehicle` | 公开 | 必填 `vehicle`，可选 `start, end, energy_type, variant, maker, vehicle_id, version_digest` | 车型、厂商、历史、价格、排名、份额、版本和预测可用性。`variant` 选择具体能源行，`energy_type` 限制参照市场 | 车型详情 |
-| `POST` | `/api/market/ask` | 公开 | JSON `question, version_digest, energy_type` | 公开月榜与充电月报的本机问答、来源和依据表 | 车市 AI 助手 |
+| `POST` | `/api/market/ask` | 公开 | JSON `question, version_digest, energy_type` | 公开月榜、动力增长贡献与充电月报的本机问答、来源和依据表 | 车市 AI 助手 |
 | `POST` | `/api/forecast/ask` | 分析 | 同上 | 允许额外检索滚动检验误差 | 车市 AI 助手 |
 | `GET` | `/api/market/freshness` | 公开 | 无，读取时不会触发联网 | `enabled, hours, mode, next_check, sales, charging` | 首页数据时效、能源局充电月报 |
-| `GET` | `/api/market/overview` | 公开 | 可选 `start, end, energy_type, maker, vehicle` | `scope, kpis, monthly, energy, top_vehicles, top_makers, meta, profile` | 市场总览、市场分析 |
+| `GET` | `/api/market/overview` | 公开 | 可选 `start, end, energy_type, maker, vehicle` | `scope, kpis, monthly, energy, growth, top_vehicles, top_makers, meta, profile` | 市场总览、市场分析 |
 | `GET` | `/api/market/ranking` | 公开 | 同总览筛选，可选 `version_digest, dim, q, sort, order, page, page_size` | `scope, dim, q, sort, order, page, page_size, pages, total, items, meta` | 市场分析 |
-| `GET` | `/api/market/export.csv` | 公开 | 同总览筛选，可选 `version_digest, dim, q, sort, order` | 带 UTF-8 BOM 的 CSV，导出全部匹配行，空结果返回提示行 | 市场分析 |
+| `GET` | `/api/market/export.csv` | 公开 | 同总览筛选，可选 `version_digest, dim, q, sort, order, comparison, sample` | 带 UTF-8 BOM 的 CSV，导出全部匹配行，空结果返回提示行 | 市场分析 |
 | `GET` | `/api/data-quality` | 公开 | 无 | `sales_rows, sales_start, sales_end, spec_rows, energy_match_rate, duplicate_keys, completeness_rate, warnings, coverage, specs_origin, raw_fields, continuity, anomalies, usability, field_quality, ingestion, live_validation, history, version_diff, provenance, metric_definitions, read_at, last_update_at, last_update_failed` | 数据质量 |
 | `GET` | `/api/admin/data-versions` | 管理 | 无 | `versions, version_diff, live_validation, last_task, governance`。整版发布与批次执行时间无可靠记录时为 `null`。各自独立保留入库和取证时间 | 数据版本、数据治理 |
 | `GET` | `/api/data-quality/energy-review` | 分析 | 必填 `version_digest`，可选 `review_digest,q,start,end,kind,gap,sort,order,page,page_size,fmt` | `version_key, version_digest, review_digest, sources, summary, gaps, monthly, total, page, page_size, items`。明细分类 `all/direct/alias/group/pending` 只影响行明细。支持 `records.csv` 和 `monthly.csv`，试算不改发布数据 | 数据质量 |
@@ -62,6 +62,7 @@ Vue 的 `#` 片段由浏览器解析。访问实验详情可直接打开 `/web/#
 - `start` 和 `end` 采用 `YYYY-MM`，含首尾月份。起始月晚于结束月返回 `400`。厂商按名称精确匹配，`vehicle` 使用完整车系名。查询候选时用 `/api/vehicles` 的 `q` 搜索车型或厂商。直接调用时省略 `energy_type` 包含全部能源，查看新能源样本请传 `新能源汽车`。
 - `scope` 返回实际命中行数、观测月份数及首末月。`kpis`、月销量、能源结构、车型与厂商前十使用相同筛选。车系数按名称去重，销量单位为辆。环比与同比只使用范围内上一自然月和去年同月，基数为零或缺失时返回 `null`。`profile` 统计当前版本全部样本，`meta` 含版本摘要、截止月份、在线更新时间和指标定义。无在线更新时间时 `updated_at` 为 `null`。
 - 榜单按车型（`dim=vehicle`，默认）、厂商（`dim=maker`）或品牌（`dim=brand`）查询。`q` 在榜单中查找名称或厂商，份额的分母仍为总览筛选范围内的总销量。默认 `sort=sales&order=desc`，可按 `name, sales, share, latest_sales, mom, yoy` 升降序排列，厂商榜另支持 `vehicles`。累计销量名次不随榜内搜索、排序或翻页改变。品牌未识别组无名次。`latest_month` 为共同末月，无当月观测时 `latest_sales` 和同期变化为空。`last_observation, last_observed_sales` 单列车系末次观测。详情的 `market_start, market_end` 为市场参照期。默认从第 1 页开始，每页 10 行，最多 100 行。导出沿用榜单搜索和排序，忽略分页，另支持月度（`dim=monthly`）和能源结构（`dim=energy`）导出。
+- 增长拆解使用总览的 `growth.yoy` 和 `growth.mom`。本期取指定止月，未指定时取筛选内最后观测月。基期为筛选内去年同月或上一自然月。分项见 `items`，同车系对照见 `matched.breakdown`。无观测时 `growth` 为空对象。导出选择 `dim=growth`，参数 `comparison=yoy`（默认）或 `mom`，`sample=all`（默认）或 `matched`。无法配对时不以全样本替代同车系。
 - 查询榜单和导出时可将总览的 `meta.version_digest` 作为 `version_digest` 传回，并保持 `X-NEV-Version` 一致。摘要须为 64 位小写十六进制值。与当前版本不符时返回 `409`，应重新获取总览再查询或导出。省略摘要时使用请求当时的版本。
 
 能源补证明细中，`kind=pending` 时可传 `gap` 筛选待核验原因。可选值为 `early, missing, maker, directory, identity, correction, unknown, conflict`，其他组合返回 400。按月份、关键词限定范围后，`gaps` 列出各原因的行数与涉及销量，`gap` 只过滤逐行结果及其 CSV。明细中 `trace` 可溯源到证据文件与行列，晚于销量月份的证据只供追踪。

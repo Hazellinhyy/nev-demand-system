@@ -175,7 +175,9 @@ def market_ranking(
 
 @router.get("/api/market/export.csv")
 def market_export(
-    dim: Literal["monthly", "vehicle", "maker", "brand", "energy"] = "vehicle",
+    dim: Literal["monthly", "vehicle", "maker", "brand", "energy", "growth"] = "vehicle",
+    comparison: Literal["yoy", "mom"] = "yoy",
+    sample: Literal["all", "matched"] = "all",
     version_digest: Optional[str] = Query(None, pattern=r"^[a-f0-9]{64}$"),
     q: str = Query("", max_length=120),
     sort: str = Query("sales", max_length=20),
@@ -189,6 +191,8 @@ def market_export(
     """导出文件与页面表格使用相同筛选条件和排行口径。"""
     name, rows = analysis.export_table(
         dim,
+        comparison=comparison,
+        sample=sample,
         version_digest=version_digest,
         q=q,
         sort=sort,

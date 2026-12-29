@@ -46,6 +46,38 @@ class EnergyShare(BaseModel):
     share: Optional[float] = None
 
 
+class SalesChange(BaseModel):
+    sales: int | None
+    base_sales: int | None
+    delta: int | None
+    growth_pct: float | None
+
+
+class EnergyChange(SalesChange):
+    energy_type: str
+    share_pct: float | None
+    base_share_pct: float | None
+    share_change_pp: float | None
+    contribution_pp: float | None
+
+
+class GrowthBreakdown(SalesChange):
+    month: str
+    base_month: str
+    comparison: Literal["mom", "yoy"]
+    items: list[EnergyChange]
+
+
+class MatchedGrowth(BaseModel):
+    count: int
+    changed_count: int
+    breakdown: GrowthBreakdown
+
+
+class MarketGrowth(GrowthBreakdown):
+    matched: MatchedGrowth | None
+
+
 class RankItem(BaseModel):
     rank: int | None
     name: str
@@ -100,6 +132,7 @@ class MarketOverviewResponse(BaseModel):
     kpis: MarketKpis
     monthly: list[MonthlyPoint]
     energy: list[EnergyShare]
+    growth: dict[Literal["mom", "yoy"], MarketGrowth]
     top_vehicles: list[RankItem]
     top_makers: list[RankItem]
     meta: MarketMeta

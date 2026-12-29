@@ -9,12 +9,13 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 from functools import lru_cache, partial
-from typing import Optional
+from typing import Literal, Optional
 
 import pandas as pd
 from fastapi import HTTPException
 
 from ..core.singleflight import singleflight
+from ..domain.energy_growth import energy_growth, matched_growth
 from ..domain.market_metrics import (
     VEHICLE_KEYS,
     energy_totals,
@@ -39,7 +40,7 @@ from .market_service import (
 
 RANK_SORTS = {"sales", "share", "latest_sales", "mom", "yoy", "name"}
 RANK_LABELS = {"vehicle": "车型", "maker": "厂商", "brand": "品牌"}
-EXPORT_DIMS = ("monthly", *RANK_LABELS, "energy")
+EXPORT_DIMS = ("monthly", *RANK_LABELS, "energy", "growth")
 UNIT = "辆"
 
 DEFINITIONS = {
@@ -178,6 +179,11 @@ def _profile(snapshot: MarketSnapshot) -> dict:
     }
 
 
+def _growth(rows: pd.DataFrame, month: str, comparison: Literal["mom", "yoy"]) -> dict:
+    result = energy_growth(rows, month, comparison)
+    return {**result, "matched": matched_growth(rows, result)}
+
+
 def _summarize(snapshot: MarketSnapshot, filters: MarketScope) -> MarketSummary:
     args = asdict(filters)
     energy_type = filters.energy_type
@@ -189,6 +195,8 @@ def _summarize(snapshot: MarketSnapshot, filters: MarketScope) -> MarketSummary:
     # 指定车型后车系数、厂商数仍按筛选结果统计，不为匹配名称而凑成 1。
     energy = energy_totals(d)
     energy_total = int(energy.sales.sum())
+    # 指定止月时严格核对该月，避免误把更早的末次观测当作指定月份的实绩。
+    month = filters.end or scope["end_month"]
     ranks = {dim: _rank(d, dim) for dim in ("vehicle", "maker")}
     result = {
         "scope": scope,
@@ -214,6 +222,12 @@ def _summarize(snapshot: MarketSnapshot, filters: MarketScope) -> MarketSummary:
             }
             for label, sales, vehicles in energy.itertuples(index=False, name=None)
         ],
+        "growth": {
+            "yoy": _growth(d, month, "yoy"),
+            "mom": _growth(d, month, "mom"),
+        }
+        if month and not d.empty
+        else {},
         "top_vehicles": ranks["vehicle"][:10],
         "top_makers": ranks["maker"][:10],
         "meta": _meta(snapshot, energy_type),
@@ -301,6 +315,8 @@ def export_table(
     q: str = "",
     sort: str = "sales",
     order: str = "desc",
+    comparison: Literal["yoy", "mom"] = "yoy",
+    sample: Literal["all", "matched"] = "all",
     version_digest: Optional[str] = None,
     **scope_args,
 ) -> tuple[str, list[dict]]:
@@ -309,7 +325,7 @@ def export_table(
         raise HTTPException(400, "不支持的导出内容")
     snapshot = _checked_snapshot(version_digest)
     filters = MarketScope.from_query(scope_args)
-    if dim in {"monthly", "energy"}:
+    if dim in {"monthly", "energy", "growth"}:
         data = _reader(snapshot)(filters).overview
         scope, total = data["scope"], data["kpis"]["total_sales"]
         if dim == "monthly":
@@ -323,6 +339,42 @@ def export_table(
                 for row in data["monthly"]
             ]
             title = "月度销量"
+        elif dim == "growth":
+            full = data["growth"].get(comparison)
+            matched = full and full["matched"]
+            result = full
+            if sample == "matched" and full:
+                if not matched or not matched["count"]:
+                    raise HTTPException(400, "两期没有可对照的同车系样本")
+                result = matched["breakdown"]
+            group = "同车系" if sample == "matched" else "全部样本"
+            label = "同比" if comparison == "yoy" else "环比"
+            title = f"动力销量增长拆解_{label}_{group}"
+            rows = [
+                {
+                    "对比方式": label,
+                    "样本口径": group,
+                    "可对照车系数": matched["count"] if matched else None,
+                    "动力分类改变的可匹配车系数": matched["changed_count"] if matched else None,
+                    "本期": result["month"],
+                    "基期": result["base_month"],
+                    "能源类型": item["energy_type"],
+                    "基期销量（辆）": item["base_sales"],
+                    "本期销量（辆）": item["sales"],
+                    "销量增减（辆）": item["delta"],
+                    "分类增速（%）": item["growth_pct"],
+                    "基期份额（%）": item["base_share_pct"],
+                    "本期份额（%）": item["share_pct"],
+                    "份额变化（百分点）": item["share_change_pp"],
+                    "增长贡献（百分点）": item["contribution_pp"],
+                    "基期样本总销量（辆）": result["base_sales"],
+                    "本期样本总销量（辆）": result["sales"],
+                    "样本增速（%）": result["growth_pct"],
+                    "份额口径": "各期分类销量除以当期样本总销量",
+                    "贡献口径": "分类销量增减除以基期样本总销量乘100，缺测或分母为零留空",
+                }
+                for item in (result["items"] if result else [])
+            ]
         else:
             rows = [
                 {
@@ -380,7 +432,7 @@ def export_table(
             "车型筛选": scope["vehicle"] or "不限",
             f"筛选范围总销量（{UNIT}）": total,
         }
-        if dim != "monthly":
+        if dim not in {"monthly", "growth"}:
             context["份额口径"] = (
                 "筛选内占比，分母为指定厂商或车型的筛选范围总销量"
                 if scope_args.get("maker") or scope_args.get("vehicle")

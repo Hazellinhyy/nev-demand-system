@@ -79,6 +79,32 @@ export interface MonthlyPoint {
   yoy: number | null
 }
 
+export type Comparison = 'yoy' | 'mom'
+
+interface SalesChange {
+  sales: number | null
+  base_sales: number | null
+  delta: number | null
+  growth_pct: number | null
+}
+
+export interface GrowthBreakdown extends SalesChange {
+  comparison: Comparison
+  month: string
+  base_month: string
+  items: (SalesChange & {
+    energy_type: string
+    share_pct: number | null
+    base_share_pct: number | null
+    share_change_pp: number | null
+    contribution_pp: number | null
+  })[]
+}
+
+export interface MarketGrowth extends GrowthBreakdown {
+  matched: { count: number; changed_count: number; breakdown: GrowthBreakdown } | null
+}
+
 export interface MarketMeta {
   version: string
   version_key: string
@@ -102,6 +128,7 @@ export interface MarketOverview {
     yoy: number | null
   }
   monthly: MonthlyPoint[]
+  growth: Partial<Record<Comparison, MarketGrowth>>
   energy: { energy_type: string; sales: number; vehicles: number; share: number | null }[]
   top_vehicles: RankItem[]
   top_makers: RankItem[]

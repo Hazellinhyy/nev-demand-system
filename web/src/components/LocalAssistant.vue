@@ -7,6 +7,7 @@ import {
   CircleHelp,
   Cpu,
   ListOrdered,
+  ChartBar,
   PlugZap,
   Scale,
   Sparkles,
@@ -48,6 +49,7 @@ const examples = computed(() => {
     { icon: ListOrdered, text: '最新月新能源车销量前三名是谁？' },
     { icon: PlugZap, text: '全国充电设施同比增长多少？' },
     { icon: CircleHelp, text: '销量能代表真实需求吗？' },
+    { icon: ChartBar, text: '哪种动力对样本销量同比增长贡献最大？' },
   ]
   if (session.analyst) items.push({ icon: Scale, text: 'Model Y 预测三个月哪种方法误差更小？' })
   return items

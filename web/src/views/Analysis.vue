@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { ArrowUpRight, ChevronRight, Download, Search } from '@lucide/vue'
 import { download, query } from '../api'
-import type { Ranking } from '../api/market'
+import type { Comparison, Ranking } from '../api/market'
 import { vehicleLink } from '../api/vehicle'
 import { useMarket } from '../composables/useMarket'
 import MonthlyTable from '../components/MonthlyTable.vue'
@@ -12,6 +12,7 @@ import { fmt, marketShare, signed, useAction, useLoad } from '../api/view'
 import { useSession } from '../stores/session'
 import AdminPagination from '../components/AdminPagination.vue'
 import EnergyMix from '../components/EnergyMix.vue'
+import EnergyGrowth from '../components/EnergyGrowth.vue'
 import Feedback from '../components/Feedback.vue'
 import LineChart from '../components/LineChart.vue'
 import MarketLayers from '../components/MarketLayers.vue'
@@ -22,12 +23,13 @@ import ViewToggle from '../components/ViewToggle.vue'
 
 defineOptions({ name: 'MarketAnalysis' })
 
-type Tab = 'monthly' | 'vehicle' | 'maker' | 'brand' | 'energy'
+type Tab = 'monthly' | 'vehicle' | 'maker' | 'brand' | 'growth' | 'energy'
 const tabs: { value: Tab; label: string }[] = [
   { value: 'monthly', label: '月度走势' },
   { value: 'vehicle', label: '车型销量' },
   { value: 'maker', label: '厂商销量' },
   { value: 'brand', label: '品牌销量' },
+  { value: 'growth', label: '增长拆解' },
   { value: 'energy', label: '能源结构' },
 ]
 const session = useSession()
@@ -74,6 +76,23 @@ const {
   distribution,
   trend,
 } = useMarket(listQuery)
+const comparison = computed<Comparison>(() => (route.query.comparison === 'mom' ? 'mom' : 'yoy'))
+const growth = computed(() => data.value?.growth?.[comparison.value])
+const matched = computed(() => route.query.sample === 'matched')
+const canExport = computed(() => {
+  if (ranked.value) return !!items.value.length && search.value.trim() === q.value
+  if (tab.value !== 'growth') return true
+  return matched.value ? !!growth.value?.matched?.count : !!growth.value?.items.length
+})
+function selectSample(value: boolean) {
+  return router.replace({ query: { ...route.query, sample: value ? 'matched' : undefined } })
+}
+function compare(value: Comparison) {
+  return router.replace({ query: { ...route.query, comparison: value } })
+}
+function includeBase(month: string) {
+  return router.replace({ query: { ...route.query, range: 'custom', start: month } })
+}
 function selectTab(value: Tab) {
   if (value === tab.value) return
   return router.replace({
@@ -120,6 +139,8 @@ const params = computed(() => ({
   ...filters.value,
   version_digest: data.value?.meta.version_digest,
   dim: tab.value,
+  comparison: tab.value === 'growth' ? comparison.value : undefined,
+  sample: tab.value === 'growth' && matched.value ? 'matched' : undefined,
   ...(ranked.value ? { q: q.value, sort: sort.value, order: order.value } : {}),
 }))
 function detailLink(item: Ranking['items'][number]) {
@@ -285,7 +306,10 @@ function exportCsv() {
   return perform(async (signal) => {
     const controller = new AbortController()
     const stop = watch(params, () => controller.abort())
-    const period = [scope.value?.start_month, scope.value?.end_month].filter(Boolean).join('_')
+    const period =
+      tab.value === 'growth' && growth.value
+        ? growth.value.base_month + '_' + growth.value.month
+        : [scope.value?.start_month, scope.value?.end_month].filter(Boolean).join('_')
     try {
       await download(
         '/api/market/export.csv' + query(params.value),
@@ -357,12 +381,7 @@ function exportCsv() {
                 返回上层
               </button>
               <ViewToggle v-model:view="view" />
-              <button
-                id="exportCsvBtn"
-                type="button"
-                :disabled="busy || (ranked && (!items.length || search.trim() !== q))"
-                @click="exportCsv"
-              >
+              <button id="exportCsvBtn" type="button" :disabled="busy || !canExport" @click="exportCsv">
                 <Download :size="15" />{{ busy ? '导出中…' : '导出 CSV' }}
               </button>
             </div>
@@ -403,6 +422,20 @@ function exportCsv() {
                 definition.yoy
               }}。上月或去年同月没有记录时，对应变化率显示为“—”，不按 0 计算。
             </p>
+          </template>
+
+          <template v-else-if="tab === 'growth'">
+            <EnergyGrowth
+              v-if="growth"
+              :result="growth"
+              :matched="matched"
+              :view="view"
+              :can-extend="!!start && start > growth.base_month && months.includes(growth.base_month)"
+              @compare="compare"
+              @sample="selectSample"
+              @extend="includeBase"
+            />
+            <p v-else class="notice">当前服务还没有增长拆解数据，请重启本机服务后再试。</p>
           </template>
 
           <template v-else-if="tab === 'energy'">

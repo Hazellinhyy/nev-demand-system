@@ -1,0 +1,248 @@
+{
+  "version": "最新发布版本",
+  "version_key": "extended",
+  "version_digest": "c5c762e0864024e6f5224731a475de3fa1dc174f7cfa49a633fc670277610a2d",
+  "cutoff": "2026-10",
+  "scope": {
+    "start": "2025-10",
+    "end": "2026-10",
+    "energy_type": "新能源汽车",
+    "maker": null,
+    "vehicle": null,
+    "vehicle_ambiguous": false,
+    "rows": 4445,
+    "months": 13,
+    "start_month": "2025-10",
+    "end_month": "2026-10"
+  },
+  "growth": {
+    "yoy": {
+      "sales": 1075923,
+      "base_sales": 1210639,
+      "delta": -134716,
+      "growth_pct": -11.127677,
+      "month": "2026-10",
+      "base_month": "2025-10",
+      "comparison": "yoy",
+      "items": [
+        {
+          "sales": 528888,
+          "base_sales": 665293,
+          "delta": -136405,
+          "growth_pct": -20.502996,
+          "energy_type": "纯电动",
+          "share_pct": 49.156678,
+          "base_share_pct": 54.953871,
+          "share_change_pp": -5.797194,
+          "contribution_pp": -11.26719
+        },
+        {
+          "sales": 371040,
+          "base_sales": 324978,
+          "delta": 46062,
+          "growth_pct": 14.173883,
+          "energy_type": "新能源（多种动力）",
+          "share_pct": 34.485739,
+          "base_share_pct": 26.84351,
+          "share_change_pp": 7.642229,
+          "contribution_pp": 3.804768
+        },
+        {
+          "sales": 135570,
+          "base_sales": 212165,
+          "delta": -76595,
+          "growth_pct": -36.101619,
+          "energy_type": "插电式混合动力",
+          "share_pct": 12.600344,
+          "base_share_pct": 17.525043,
+          "share_change_pp": -4.924698,
+          "contribution_pp": -6.326824
+        },
+        {
+          "sales": 40425,
+          "base_sales": 8203,
+          "delta": 32222,
+          "growth_pct": 392.807509,
+          "energy_type": "增程式",
+          "share_pct": 3.757239,
+          "base_share_pct": 0.677576,
+          "share_change_pp": 3.079663,
+          "contribution_pp": 2.66157
+        }
+      ],
+      "matched": {
+        "count": 226,
+        "changed_count": 10,
+        "breakdown": {
+          "sales": 552302,
+          "base_sales": 1021965,
+          "delta": -469663,
+          "growth_pct": -45.956858,
+          "month": "2026-10",
+          "base_month": "2025-10",
+          "comparison": "yoy",
+          "items": [
+            {
+              "sales": 363899,
+              "base_sales": 567727,
+              "delta": -203828,
+              "growth_pct": -35.902467,
+              "energy_type": "纯电动",
+              "share_pct": 65.887685,
+              "base_share_pct": 55.55249,
+              "share_change_pp": 10.335195,
+              "contribution_pp": -19.944714
+            },
+            {
+              "sales": 118965,
+              "base_sales": 282947,
+              "delta": -163982,
+              "growth_pct": -57.955023,
+              "energy_type": "新能源（多种动力）",
+              "share_pct": 21.539846,
+              "base_share_pct": 27.686565,
+              "share_change_pp": -6.146719,
+              "contribution_pp": -16.045755
+            },
+            {
+              "sales": 64919,
+              "base_sales": 163181,
+              "delta": -98262,
+              "growth_pct": -60.216569,
+              "energy_type": "插电式混合动力",
+              "share_pct": 11.754258,
+              "base_share_pct": 15.967377,
+              "share_change_pp": -4.213119,
+              "contribution_pp": -9.615006
+            },
+            {
+              "sales": 4519,
+              "base_sales": 8110,
+              "delta": -3591,
+              "growth_pct": -44.278668,
+              "energy_type": "增程式",
+              "share_pct": 0.818212,
+              "base_share_pct": 0.793569,
+              "share_change_pp": 0.024643,
+              "contribution_pp": -0.351382
+            }
+          ]
+        }
+      }
+    },
+    "mom": {
+      "sales": 1075923,
+      "base_sales": 1043797,
+      "delta": 32126,
+      "growth_pct": 3.077802,
+      "month": "2026-10",
+      "base_month": "2026-09",
+      "comparison": "mom",
+      "items": [
+        {
+          "sales": 528888,
+          "base_sales": 531914,
+          "delta": -3026,
+          "growth_pct": -0.568889,
+          "energy_type": "纯电动",
+          "share_pct": 49.156678,
+          "base_share_pct": 50.959526,
+          "share_change_pp": -1.802848,
+          "contribution_pp": -0.289903
+        },
+        {
+          "sales": 371040,
+          "base_sales": 353224,
+          "delta": 17816,
+          "growth_pct": 5.043825,
+          "energy_type": "新能源（多种动力）",
+          "share_pct": 34.485739,
+          "base_share_pct": 33.840297,
+          "share_change_pp": 0.645443,
+          "contribution_pp": 1.706845
+        },
+        {
+          "sales": 135570,
+          "base_sales": 134681,
+          "delta": 889,
+          "growth_pct": 0.660078,
+          "energy_type": "插电式混合动力",
+          "share_pct": 12.600344,
+          "base_share_pct": 12.902988,
+          "share_change_pp": -0.302644,
+          "contribution_pp": 0.08517
+        },
+        {
+          "sales": 40425,
+          "base_sales": 23978,
+          "delta": 16447,
+          "growth_pct": 68.592043,
+          "energy_type": "增程式",
+          "share_pct": 3.757239,
+          "base_share_pct": 2.29719,
+          "share_change_pp": 1.460049,
+          "contribution_pp": 1.57569
+        }
+      ],
+      "matched": {
+        "count": 352,
+        "changed_count": 0,
+        "breakdown": {
+          "sales": 1063693,
+          "base_sales": 1041900,
+          "delta": 21793,
+          "growth_pct": 2.091659,
+          "month": "2026-10",
+          "base_month": "2026-09",
+          "comparison": "mom",
+          "items": [
+            {
+              "sales": 527349,
+              "base_sales": 531291,
+              "delta": -3942,
+              "growth_pct": -0.741966,
+              "energy_type": "纯电动",
+              "share_pct": 49.577181,
+              "base_share_pct": 50.992514,
+              "share_change_pp": -1.415333,
+              "contribution_pp": -0.378347
+            },
+            {
+              "sales": 368658,
+              "base_sales": 352290,
+              "delta": 16368,
+              "growth_pct": 4.646172,
+              "energy_type": "新能源（多种动力）",
+              "share_pct": 34.658308,
+              "base_share_pct": 33.812266,
+              "share_change_pp": 0.846042,
+              "contribution_pp": 1.570976
+            },
+            {
+              "sales": 130836,
+              "base_sales": 134341,
+              "delta": -3505,
+              "growth_pct": -2.609032,
+              "energy_type": "插电式混合动力",
+              "share_pct": 12.300166,
+              "base_share_pct": 12.893848,
+              "share_change_pp": -0.593682,
+              "contribution_pp": -0.336405
+            },
+            {
+              "sales": 36850,
+              "base_sales": 23978,
+              "delta": 12872,
+              "growth_pct": 53.682542,
+              "energy_type": "增程式",
+              "share_pct": 3.464345,
+              "base_share_pct": 2.301372,
+              "share_change_pp": 1.162973,
+              "contribution_pp": 1.235435
+            }
+          ]
+        }
+      }
+    }
+  }
+}

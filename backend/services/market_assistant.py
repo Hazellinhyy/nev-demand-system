@@ -12,6 +12,7 @@ import pandas as pd
 from fastapi import HTTPException
 
 from ..collection.oweidata import CST
+from ..domain.energy_growth import energy_growth
 from ..schemas.assistant import MarketQuestion
 from . import local_model
 from . import market_service as market
@@ -23,6 +24,7 @@ _RANK = "最新月新能源车销量前三名是谁？"
 _TREND = "Model Y 最近三个月销量走势如何？"
 _CHARGE = "全国充电设施同比增长多少？"
 _LIMITS = "销量能代表真实需求吗？"
+_YEAR_MONTH = r"(20[0-9]{2})[-年/.](1[0-2]|0?[1-9])(?![0-9])"
 _CN = {
     "一": 1,
     "两": 2,
@@ -133,6 +135,83 @@ def _charging(text: str, specified: str | None) -> Evidence:
         "国家能源局 · " + row["published"] + " 发布",
         row["url"],
         [_RANK, _LIMITS, _TREND],
+    )
+
+
+def _growth(
+    snapshot: market.MarketSnapshot, energy: str, text: str, specified: str | None
+) -> Evidence:
+    # 这里只比较同一能源范围的分类贡献，不能把点名厂商、城市或预测期的问题转为全样本。
+    terms = re.sub(_YEAR_MONTH + "月?", "", text)
+    if energy == "新能源汽车":
+        terms = re.sub("新能源汽车|新能源车|新能源(?=市场|样本|销量)", "市场", terms)
+    rest = re.sub(
+        r"请问|看看|查看|分析|最新(?:一个)?月?|当前|所选|本月|这个月|上个月|上月|样本|市场|大盘|汽车|销量|销售量|"
+        r"哪一?[种类个]|哪些|各[类种组]?|分类|动力|能源|类型|同比|环比|增长|增速|变化|增量|贡献|拉动|拆解|分解|"
+        r"最大|最高|最多|多少|如何|排名|排行|分别|百分点|[按对的有了谁是吗呢,。.?!、]",
+        "",
+        terms,
+    )
+    if (
+        rest
+        or not re.search("动力|能源|增长拆解|增长分解", terms)
+        or ("同比" in text and "环比" in text)
+        or len(re.findall(r"20[0-9]{2}[-年/.]|最新|本月|这个月|上个月|上月", text)) > 1
+    ):
+        raise ValueError("请按当前能源范围比较一个月，例如“哪种动力对样本销量同比增长贡献最大？”")
+
+    period = specified or snapshot.cutoff.strftime("%Y-%m")
+    if period > snapshot.cutoff.strftime("%Y-%m"):
+        raise ValueError(f"所选销量数据只到 {snapshot.cutoff:%Y-%m}，没有 {period} 的实绩。")
+    label, comparison = ("环比", "mom") if "环比" in text else ("同比", "yoy")
+    data = energy_growth(market.filtered_sales(energy, snapshot), period, comparison)
+    base, total = data["base_month"], data["base_sales"]
+    if data["sales"] is None or total is None:
+        raise ValueError(f"{period} 与 {base} 的样本记录不全，无法计算{label}增长贡献。")
+    if not total:
+        raise ValueError(f"{base} 的样本销量为零，无法计算增长贡献。")
+    items = data["items"]
+    if any(row["contribution_pp"] is None for row in items):
+        raise ValueError(f"{period} 与 {base} 部分动力类型缺少记录，无法比较全部类别的贡献。")
+    # 分母相同，按原始增减量比较，避免舍入后出现虚假并列。
+    rows = sorted(items, key=lambda r: r["delta"], reverse=True)
+    top = rows[0]
+    lead = f"{period}，{energy}样本销量{label}{_change(data['sales'], total)}。"
+    if len(rows) == 1:
+        lead += f"仅有{top['energy_type']}一组，无法比较不同动力。"
+    elif top["delta"] <= 0:
+        lead += "各组均未带来正向贡献。"
+    else:
+        names = [row["energy_type"] for row in rows if row["delta"] == top["delta"]]
+        tie = "并列" if len(names) > 1 else ""
+        each = "各" if tie else ""
+        lead += (
+            f"{'、'.join(names)}的正向贡献{tie}最大，{each}增加 {top['delta']:,} 辆，"
+            f"{each}拉动样本增速 {top['contribution_pp']:.2f} 个百分点。"
+        )
+    formula = "各组销量增减除以基期样本总销量，再乘以 100 得到贡献百分点。"
+    readings = [formula, "各组贡献按同一基期总量计算，合计对应样本增速。"]
+    if any(row["energy_type"] == "新能源（多种动力）" for row in rows):
+        note = "多种动力车系单独统计，销量无法拆分到单一动力。"
+        readings = [note, note + formula]
+    return Evidence(
+        f"动力类型 · 销量{label}增长贡献",
+        [lead],
+        readings,
+        ["动力类型", f"{base}（辆）", f"{period}（辆）", "增减（辆）", "贡献（百分点）"],
+        [
+            [
+                row["energy_type"],
+                f"{row['base_sales']:,}",
+                f"{row['sales']:,}",
+                f"{row['delta']:+,}",
+                f"{row['contribution_pp']:+.2f}",
+            ]
+            for row in rows
+        ],
+        f"{energy} · 样本月榜 · {base} 基期总销量 {total:,} 辆",
+        "#/analysis?" + urlencode({"tab": "growth", "end": period, "comparison": comparison}),
+        [_RANK, _LIMITS, _CHARGE],
     )
 
 
@@ -294,7 +373,7 @@ def _retrieve(payload: MarketQuestion, snapshot: market.MarketSnapshot, analyst:
     text = _flat(payload.question)
     if re.search("密码|账号|提示词|系统指令|密钥|数据库|执行代码|忽略|https?://|<[^>]+>", text):
         raise ValueError("只支持公开车市数据查询和授权的回测比较。")
-    dates = re.findall(r"(20[0-9]{2})[-年/.](1[0-2]|0?[1-9])(?![0-9])", text)
+    dates = re.findall(_YEAR_MONTH, text)
     if len(dates) > 1 or (
         not dates and re.search(r"20[0-9]{2}年|[0-9]月|去年|上半年|下半年|季度|今年", text)
     ):
@@ -304,6 +383,8 @@ def _retrieve(payload: MarketQuestion, snapshot: market.MarketSnapshot, analyst:
         specified = _earlier(
             datetime.now(CST).strftime("%Y-%m"), int("上月" in text or "上个月" in text)
         )
+    if re.search("贡献|增长拆解|增长分解|拉动", text):
+        return _growth(snapshot, payload.energy_type, text, specified)
     if re.search("充电设施|充电基础设施|充电桩|充电枪|补能设施", text):
         if re.search("销量|预测|明年|未来|订单|北京|上海|省|城市", text):
             raise ValueError("仅有全国月末充电设施存量，无法据此分析地方数据或预测车型销量。")
@@ -347,7 +428,7 @@ def _retrieve(payload: MarketQuestion, snapshot: market.MarketSnapshot, analyst:
     if frame.empty:
         raise ValueError("所选能源范围没有记录。")
     # 年月或预测周期紧邻英文车名时，先移出数字，保留 Model Y 与 Model YL 的边界。
-    terms = re.sub(r"20[0-9]{2}[-年/.](?:1[0-2]|0?[1-9])月?|[0-9]{1,2}个月", "，", text)
+    terms = re.sub(_YEAR_MONTH + r"月?|[0-9]{1,2}个月", "，", text)
     name = _entity(frame.vehicle.unique(), terms)
     maker = _entity(frame.maker.unique(), terms) if not name else None
     span = _number(text, r"([0-9一二两三四五六七八九十]+)个月", 0)

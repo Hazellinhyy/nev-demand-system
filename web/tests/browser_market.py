@@ -264,6 +264,36 @@ def run(tab, url):
     expect(btn(tab, "返回上层")).to_have_count(0)
 
 
+def growth(tab, url):
+    tab.goto(url + "/web/")
+    tab.get_by_role("link", name="增长拆解").click()
+    panel = tab.locator("#energyGrowth")
+    expect(panel.locator(".summary")).to_contain_text("-11.13%")
+    expect(panel.locator(".cohort")).to_contain_text("226 个车系")
+    check_widths(tab, "动力增长贡献")
+    btn(panel, "环比").click()
+    expect(panel.locator(".insight")).to_contain_text("增加 889 辆")
+    expect(panel.locator(".insight")).to_contain_text("减少 3,505 辆")
+    btn(panel, "同车系").click()
+    expect(panel.locator(".summary")).to_contain_text("+2.09%")
+    btn(tab, "表格").click()
+    row = panel.locator("tbody tr").filter(has_text="插电式混合动力")
+    expect(row).to_contain_text("-3,505")
+    check_widths(tab, "同车系动力明细")
+    with tab.expect_download() as saved:
+        response(tab, "/api/market/export.csv", tab.locator("#exportCsvBtn").click)
+    with saved.value.path().open(encoding="utf-8-sig", newline="") as source:
+        rows = list(csv.DictReader(source))
+    item = next(r for r in rows if r["能源类型"] == "插电式混合动力")
+    assert item["对比方式"] == "环比" and item["样本口径"] == "同车系"
+    assert int(item["销量增减（辆）"]) == -3505
+    tab.goto(url + "/web/#/analysis?tab=growth&range=12")
+    expand = btn(panel, "将起月扩展至 2025-10")
+    expect(expand).to_be_visible()
+    response(tab, "/api/market/overview", expand.click)
+    expect(panel.locator(".summary")).to_contain_text("-11.13%")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", choices=["chrome", "msedge", "chromium"], default="chrome")
@@ -282,6 +312,7 @@ def main():
             run(tab, url)
             same_name(tab)
             same_page_history(tab, url)
+            growth(tab, url)
             missing_version(tab, url)
             assert not errors, errors
             print(

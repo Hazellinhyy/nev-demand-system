@@ -35,7 +35,7 @@ python3 start.py
 
 [Qwen2.5-1.5B 基座](https://huggingface.co/Qwen/Qwen2.5-1.5B) 由 Alibaba Cloud 发布，Copyright 2024 Alibaba Cloud，基座采用 Apache License 2.0。微调模型的公开分发由项目方确认。该说明不表示上游对本项目的认可。
 
-安装开发依赖并准备 Chromium 后，运行下面的隔离库测试。它检查五个问答的模型名与数据依据，以及无实绩时的处理。
+安装开发依赖并准备 Chromium 后，运行下面的隔离库测试。它检查六个问答的模型名与数据依据，以及无实绩时的处理。
 
 ```sh
 .venv/bin/python web/tests/browser_assistant.py --local-model --expect-model nev-qwen2.5:1.5b-toolcall-v5-r16

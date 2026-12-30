@@ -26,6 +26,7 @@ _TITLE = re.compile(r"电动汽车充电(?:基础)?设施(?:数据|总数|快速
 _PERIOD = re.compile(r"(20[0-9]{2})年(0?[1-9]|1[0-2])月")
 _COUNT = r"(?:达到|达|为)?([0-9]{1,6}(?:\.[0-9])?)万个"
 _SEED = config.ROOT / "data" / "industry" / "charging.json"
+_HISTORY = _SEED.with_name("charging_history.json")
 _LOCK = threading.Lock()
 
 
@@ -108,8 +109,16 @@ def _cache() -> Path:
     return cache / "charging.json"
 
 
-def _read() -> tuple[dict[str, ChargingMonth], str | None, str]:
+def _seed_rows() -> dict[str, ChargingMonth]:
     rows = _rows(json.loads(_SEED.read_text(encoding="utf-8")))
+    history = _rows(json.loads(_HISTORY.read_text(encoding="utf-8")))
+    if any(row != rows[key] for key, row in history.items() if key in rows):
+        raise ValueError("充电设施历史与随附月报冲突")
+    return history | rows
+
+
+def _read() -> tuple[dict[str, ChargingMonth], str | None, str]:
+    rows = _seed_rows()
     if not config.is_desktop() or not _cache().exists():
         return rows, None, "idle"
     record = json.loads(_cache().read_text(encoding="utf-8"))
@@ -140,7 +149,7 @@ def charging_summary() -> dict:
         rows, stamp, status = _read()
     except (OSError, ValueError):
         try:
-            rows = _rows(json.loads(_SEED.read_text(encoding="utf-8")))
+            rows = _seed_rows()
         except (OSError, ValueError):
             rows = {}
         return _payload(rows, None, "error")

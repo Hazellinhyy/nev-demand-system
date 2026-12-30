@@ -61,10 +61,11 @@ def test_public_freshness_uses_latest_release_and_15_official_months(client):
     assert series["status"] == "idle" and series["checked_at"] is None
     items = series["items"]
     assert [item["month"] for item in items] == [
-        *(f"2025-{m:02d}" for m in range(9, 13)),
+        *(f"2025-{m:02d}" for m in range(6, 13)),
         *(f"2026-{m:02d}" for m in range(1, 12)),
     ]
-    assert items[0]["total"] == 1806.3
+    assert items[0]["total"] == 1610.0
+    assert items[3]["total"] == 1806.3
     assert items[-1] == {
         "month": "2026-11",
         "published": "2026-12-22",

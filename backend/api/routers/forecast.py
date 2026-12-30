@@ -59,7 +59,7 @@ def forecast_context(
     energy_type: str | None = Query(None, max_length=50),
     user=Depends(require_analyst),
 ):
-    """比较同车、同起点下日历与市场信号的增量价值，不修改原模型或发布记录。"""
+    """同车、同起点核对政策、充电、价格与关注度的历史误差，不修改正式预测。"""
     return run_context_study(vehicle, energy_type, int(horizon), version_digest)
 
 

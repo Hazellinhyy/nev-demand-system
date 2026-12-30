@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { ArrowDownToLine, ChartNoAxesCombined, FlaskConical } from '@lucide/vue'
 import { api, query } from '../api'
+import type { FactorStudy } from '../api/factors'
+import FactorResults from './FactorResults.vue'
 import { sourceLink, type ChargingMonth } from '../api/freshness'
 import { fmt, pct, useLoad } from '../api/view'
 import { horizons, type VehicleHistory } from '../composables/useForecastVehicle'
@@ -37,6 +39,7 @@ interface Study {
     price_used: boolean
   }[]
   charging_at_origin: Record<string, ChargingMonth | null>
+  factors: FactorStudy
   price_count: number
   price_reason: string | null
   price_folds: number
@@ -156,6 +159,7 @@ function exportStudy() {
           <p>{{ summary }}</p>
           <small>比较的是月销量。每次只用起点及以前的观测，不使用未来报价或其他车系的未来销量。</small>
         </div>
+        <FactorResults :key="data.horizon" :study="data.factors" :folds="data.folds" />
         <div>
           <h3>同一批月份，哪种方法误差更小？</h3>
           <p class="note">各列越低越好。点击方法查看当时的预测和实绩。所有回归使用同一套固定参数。</p>
@@ -203,7 +207,7 @@ function exportStudy() {
           </div>
         </div>
         <p id="priceEvidence" class="note">
-          报价取区间中点，无法代表成交价。{{
+          本表的车系报价取区间中点。上方外部因素使用汽车制造业出厂价格环比，两者都无法代表本车成交价。{{
             data.price_reason ||
             (data.price_folds
               ? '共 ' + data.price_folds + ' 次回测使用报价，其他窗口沿用市场模型。'
@@ -256,7 +260,7 @@ function exportStudy() {
         <details id="originReports">
           <summary>每个预测起点能看到哪一期充电月报？</summary>
           <p class="note">
-            只展示起点月末前已公布的国家能源局月报。全国充电枪存量反映补能环境，历史覆盖有限，未参与拟合和评分。
+            下表为起点月末前已公布的全国充电枪总量。上方外部因素检验只使用其中公共充电枪存量的环比变化，须能核实连续两个月的原文。
           </p>
           <div class="table-wrap">
             <table>

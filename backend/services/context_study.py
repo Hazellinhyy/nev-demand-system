@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from ..domain.forecasting.context import evaluate
 from . import market_service
 from .charging import charging_summary
+from .factor_sources import attach_factors, factor_book
 from .market_context import build_context
 
 TARGET = "样本车系月销量（辆），作为市场需求的代理观测"
@@ -46,11 +47,13 @@ def compare_context(
 
 
 def with_publications(study: dict) -> dict:
-    """各起点只展示月末已公开的最近一份补能月报。该表不作为模型输入。"""
+    """同一次读取同时支撑月报证据和按发布日期对齐的增量回测。"""
     items = charging_summary()["items"]
+    book, metadata = factor_book(study["as_of"], items)
     origins = [w["train_end"] for w in study["windows"]] + [study["as_of"]]
     return {
         **study,
+        "factors": attach_factors(study, book, metadata),
         "charging_at_origin": {
             month: next((item for item in reversed(items) if item["published"][:7] <= month), None)
             for month in origins

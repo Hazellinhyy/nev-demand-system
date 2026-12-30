@@ -103,6 +103,23 @@ def _ridge(features: np.ndarray, targets: np.ndarray) -> float:
     return float(mean + x_next @ beta)
 
 
+def _own_features(sales: np.ndarray) -> np.ndarray:
+    history = np.lib.stride_tricks.sliding_window_view(sales, _HISTORY)
+    return np.column_stack(
+        (
+            history[:, -1],
+            history[:, -3:].mean(axis=1),
+            history.mean(axis=1),
+            history[:, -6:].std(axis=1),
+        )
+    )
+
+
+def _calendar_features(own: np.ndarray, months: np.ndarray, step: int) -> np.ndarray:
+    angle = ((months[_HISTORY - 1 :] + step) % 12) * (math.pi / 6)
+    return np.column_stack((own, np.sin(angle), np.cos(angle)))
+
+
 def _forecast(
     months: np.ndarray,
     sales: np.ndarray,
@@ -116,23 +133,14 @@ def _forecast(
         "average": _predict_named(sales, horizon, "移动平均").tolist(),
         "seasonal": _predict_named(sales, horizon, "季节性朴素").tolist(),
     }
-    history = np.lib.stride_tricks.sliding_window_view(sales, _HISTORY)
-    own = np.column_stack(
-        (
-            history[:, -1],
-            history[:, -3:].mean(axis=1),
-            history.mean(axis=1),
-            history[:, -6:].std(axis=1),
-        )
-    )
+    own = _own_features(sales)
     start = _HISTORY - 1
     quotes, groups = prices[start:], sources[start:]
     price_issue = _price_issue(quotes[:-horizon], groups[:-horizon])
     for step in range(1, horizon + 1):
         # 只有日历可以前推。训练行 t 的标签必须为已知的 t+step，最后一行仅用于外推。
         target = sales[start + step :]
-        angle = ((months[start:] + step) % 12) * (math.pi / 6)
-        calendar = np.column_stack((own, np.sin(angle), np.cos(angle)))
+        calendar = _calendar_features(own, months, step)
         context = np.column_stack((calendar, market[start:]))
         for key, features in (("sales", own), ("calendar", calendar), ("market", context)):
             paths.setdefault(key, []).append(_ridge(features, target))

@@ -113,6 +113,80 @@ class ContextWindow(BaseModel):
     price_used: bool
 
 
+class FactorMetrics(BaseModel):
+    mae: float
+    rmse: float
+    wape: float | None
+
+
+class PairedScore(BaseModel):
+    baseline: FactorMetrics
+    augmented: FactorMetrics
+    average: FactorMetrics
+    wins: int
+    mae_saved: float
+    wape_saved: float | None
+
+
+class FactorPath(BaseModel):
+    origin: str
+    months: list[str]
+    prediction: list[float]
+    reason: str
+    features: list[dict[str, float]]
+
+
+class FactorWindow(FactorPath):
+    actual: list[int]
+    baseline: list[float]
+    average: list[float]
+
+
+class FactorTest(BaseModel):
+    key: Literal["policy", "charging", "price", "attention", "combined"]
+    windows: list[FactorWindow]
+    current: FactorPath
+    folds: int
+    points: int
+    score: PairedScore | None
+    common_score: PairedScore | None
+
+
+class FactorSignal(BaseModel):
+    month: str
+    available: str
+    value: float
+    url: str
+
+
+class CohortRow(BaseModel):
+    key: Literal["policy", "charging", "price", "attention", "combined"]
+    wape: float = Field(ge=0, allow_inf_nan=False)
+    wins: int = Field(ge=0)
+
+
+class FactorCohort(BaseModel):
+    vehicles: int = Field(gt=0)
+    points: int = Field(gt=0)
+    origins: list[str]
+    baseline: float = Field(ge=0, allow_inf_nan=False)
+    average: float = Field(ge=0, allow_inf_nan=False)
+    rows: list[CohortRow]
+
+
+class FactorStudy(BaseModel):
+    protocol: str
+    reason: str
+    digest: str
+    definitions: dict[str, str]
+    issues: dict[str, str]
+    events: list[dict[str, Any]]
+    series: dict[str, list[FactorSignal]]
+    at_origin: dict[str, dict[str, FactorSignal | None]]
+    results: list[FactorTest]
+    cohort: FactorCohort | None
+
+
 class ContextResponse(BaseModel):
     """同窗比较所用的真实输入、逐折预测及使用完整历史生成的外推。"""
 
@@ -127,6 +201,7 @@ class ContextResponse(BaseModel):
     limitation: str
     inputs: ContextHistory
     charging_at_origin: dict[str, ChargingMonth | None]
+    factors: FactorStudy
     price_break: str
     forecast_labels: list[str]
     horizon: int

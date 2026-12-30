@@ -1,1 +1,0 @@
-import{I as e}from"./index-BY5_CAeh.js";const t={name:"table-2",size:24,node:[["path",{d:"M3 9h18",key:"1pudct"}],["path",{d:"M9 3v18",key:"fh3hqa"}],["rect",{x:"3",y:"3",width:"18",height:"18",rx:"2",key:"h1oib"}]]},h=e(t);export{h as T};
